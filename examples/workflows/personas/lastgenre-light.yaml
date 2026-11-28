@@ -1,0 +1,50 @@
+# Persona B: a MusicBrainz purist. Trusts beets' tags, uses lastgenre as is (no buckets),
+# keeps beets' own path formats from the beets config, and wants exactly one look at each
+# album before it lands in the library. Albums lastgenre found no genre for are asked
+# about; everything else is automatic.
+#
+# Probe for: one review gate, beets plugins doing the work, Rifferr only orchestrating.
+name: lastgenre-light
+description: Import into staging, fetch genres with lastgenre, ask only for missing genres, one final look, then move.
+vars:
+  inbox:
+    description: New albums
+  staging:
+    description: Where imported albums wait for the final look
+  library:
+    description: The music library
+input: "{{ vars.inbox }}"
+on:
+  schedule: "0 3 * * *"
+steps:
+  - id: import
+    uses: beets.import
+    with:
+      path: "{{ run.input }}"
+      mode: auto
+  - id: to-staging
+    uses: library.move
+    apply: auto
+    with:
+      directory: "{{ vars.staging }}"
+      # No `paths:`: beets' own path formats from the profile's beets config.
+  # VM run: redundant with beets' default `lastgenre: {auto: yes}`, which already set the
+  # genres during import ("no field changes"). Kept for configs with auto: no.
+  - id: genres
+    uses: beets.command
+    with:
+      command: lastgenre
+  - id: genre-missing
+    uses: tags.choose
+    with:
+      query: "^genres::."
+      show: [albumartist, album, year]
+      custom: [genres]
+  - id: art
+    uses: covers.search
+    with:
+      choose: auto
+  - id: final-move
+    uses: library.move
+    with:
+      directory: "{{ vars.library }}"

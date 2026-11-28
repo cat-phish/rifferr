@@ -1,0 +1,61 @@
+# Persona A: "just file it". Downloads arrive from a download client's webhook; beets
+# imports and moves them into its own library directory (the profile's beets config sets
+# `directory:` and `import: {move: yes}`). Nobody reviews anything except albums beets
+# can't match. Covers are fetched and used without asking; a phone notification says what
+# came in.
+#
+# Probe for: can Rifferr be a thin, fully automatic layer over plain beets?
+name: minimal-unattended
+description: Import, add covers, notify. Only unmatched albums wait for a person.
+vars:
+  inbox:
+    description: Folder the download client finishes albums into
+on:
+  watch:
+    path: "{{ vars.inbox }}"
+    settle: 2m
+  # A download client (e.g. Lidarr's "On Import" webhook) can start a run too.
+  # GAP? Lidarr sends file paths (trackFiles.0.path), not the album folder.
+  webhook:
+    name: downloads
+    input: trackFiles.0.path
+    within: "{{ vars.inbox }}"
+input: "{{ vars.inbox }}"
+steps:
+  - id: import
+    uses: beets.import
+    with:
+      path: "{{ run.input }}"
+      mode: auto
+      # beets moves files into its library itself; no library.move step needed.
+      # GAP (VM run 2026-11-28): beets moves only the music. Cue sheets, rip logs and
+      # folder.jpg stay behind in the inbox, so covers.search can't adopt the local
+      # cover, and empty-inbox logs them as "left" while the run still succeeds.
+      # A beets user expects copyartifacts-style behavior; library.move has it
+      # (`artifacts`), a beets-side move doesn't.
+      options: { move: yes, write: yes }
+  - id: art
+    uses: covers.search
+    with:
+      choose: auto
+      # Default on_none is review: with nothing found, the album waits for a person
+      # even in an "unattended" workflow (VM run: Bananaman & Blitz).
+      on_none: skip
+  - id: art-size
+    uses: covers.resize
+    with:
+      max: 1000
+  - id: empty-inbox
+    uses: files.cleanup
+    with:
+      path: "{{ run.input }}"
+      mode: delete
+      remove_root: true
+  # GAP (VM run): with no notification targets in the profile, this step "sends" to
+  # nobody and succeeds (sent: "", messages: 1); validate doesn't warn.
+  - id: tell
+    uses: notify
+    with:
+      per: album
+      title: "Imported: $albumartist – $album"
+      body: "$year · $label"

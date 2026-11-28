@@ -1,0 +1,55 @@
+# Persona C: a classical collector. Folders are Composer/Work (Year) [Performer]/,
+# the album artist is the performer, and every album must have a composer. beets'
+# `parentwork` plugin fills `parentwork` and `parentwork_composer` from
+# MusicBrainz. Box sets with several composers file under "Various Composers".
+#
+# Probe for: item-level fields that decide album-level folders, and a domain with
+# different conventions from rock/pop.
+name: classical
+description: Import classical albums, fetch works, ask for a missing composer, file by composer and work.
+vars:
+  inbox:
+    description: New classical albums
+  library:
+    description: Classical library
+input: "{{ vars.inbox }}"
+steps:
+  - id: import
+    uses: beets.import
+    with:
+      path: "{{ run.input }}"
+      mode: auto
+  - id: works
+    uses: beets.command
+    with:
+      command: parentwork
+  # GAP (checked on beets 2.14.1): composer is an item field, and album templates can't
+  # see item fields, so `$composer` here stays the literal text "$composer". An album
+  # needs one composer for its folder: the most common one of its tracks, or "Various
+  # Composers" when they differ. Album facts only count items (rf_<name>); there's no
+  # fact or template function that gives an item value aggregated over the album.
+  - id: album-composer
+    uses: tags.script
+    apply: auto
+    with:
+      scope: album
+      idempotence: fail
+      actions:
+        - name: composer-from-tracks
+          when: "^albumcomposer::."
+          set: { albumcomposer: "$composer" }
+  - id: composer-missing
+    uses: tags.choose
+    with:
+      query: "^albumcomposer::."
+      show: [albumartist, album, composer]
+      custom: [albumcomposer]
+  - id: final-move
+    uses: library.move
+    with:
+      directory: "{{ vars.library }}"
+      paths:
+        - query: default
+          format: >-
+            $albumcomposer/%if{$parentwork,$parentwork,$album}%if{$original_year, ($original_year)}
+            [$albumartist]/%ifgreater{$disctotal,1,%unpad{$disc}-}$track. $title
