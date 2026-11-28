@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { trustWorkflow } from "./trust";
 
 test("LANES_15 one album waits at a review gate while the other finishes", async ({ page }) => {
   const token = process.env.RIFFERR_E2E_TOKEN ?? "";
@@ -12,7 +13,7 @@ test("LANES_15 one album waits at a review gate while the other finishes", async
     .click();
   await page.getByRole("main").getByRole("link", { name: "Edit workflows" }).click();
   await page.getByRole("main").getByRole("link", { name: "lanes-flow" }).click();
-  await page.getByRole("button", { name: "Trust this workflow" }).click();
+  await trustWorkflow(page);
   await page.getByRole("textbox", { name: /inbox/ }).fill(inbox);
   await page.getByRole("button", { name: "Start run" }).click();
   await expect(page).toHaveURL(/\/runs\/[0-9A-Z]{26}\?profile=main$/);

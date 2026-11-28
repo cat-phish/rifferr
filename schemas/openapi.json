@@ -203,6 +203,47 @@
         "title": "AIPreviewBody",
         "type": "object"
       },
+      "AIReviewBody": {
+        "additionalProperties": false,
+        "properties": {
+          "sha256": {
+            "description": "Hash of the content shown to the user",
+            "maxLength": 64,
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sha256"
+        ],
+        "title": "AIReviewBody",
+        "type": "object"
+      },
+      "AIReviewStatus": {
+        "additionalProperties": false,
+        "description": "Whether the profile can ask, and the cached review for this hash if any\n(AI-SAFETY-REVIEW-6, -9). Never contacts a provider.",
+        "properties": {
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "review": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AIWorkflowReview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "configured"
+        ],
+        "title": "AIReviewStatus",
+        "type": "object"
+      },
       "AISectionInfo": {
         "additionalProperties": false,
         "properties": {
@@ -284,6 +325,48 @@
           "mode"
         ],
         "title": "AISuggestStep",
+        "type": "object"
+      },
+      "AIWorkflowReview": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "rejections": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Rejections",
+            "type": "array"
+          },
+          "review": {
+            "$ref": "#/components/schemas/WorkflowReview"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sha256",
+          "provider",
+          "model",
+          "created_at",
+          "review",
+          "rejections"
+        ],
+        "title": "AIWorkflowReview",
         "type": "object"
       },
       "Accepted": {
@@ -2503,6 +2586,42 @@
         "description": "Empty: mutating requests are JSON (F-SECURITY).",
         "properties": {},
         "title": "ClearKeyBody",
+        "type": "object"
+      },
+      "Concern": {
+        "properties": {
+          "severity": {
+            "enum": [
+              "info",
+              "warning",
+              "danger"
+            ],
+            "title": "Severity",
+            "type": "string"
+          },
+          "step_id": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step Id"
+          },
+          "text": {
+            "maxLength": 1000,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "severity",
+          "text"
+        ],
+        "title": "Concern",
         "type": "object"
       },
       "CoverDecided": {
@@ -7724,6 +7843,26 @@
         "title": "Stamp",
         "type": "object"
       },
+      "StepExplanation": {
+        "properties": {
+          "explanation": {
+            "maxLength": 1000,
+            "title": "Explanation",
+            "type": "string"
+          },
+          "step_id": {
+            "maxLength": 200,
+            "title": "Step Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "step_id",
+          "explanation"
+        ],
+        "title": "StepExplanation",
+        "type": "object"
+      },
       "StepState": {
         "additionalProperties": false,
         "properties": {
@@ -8617,6 +8756,37 @@
           "message"
         ],
         "title": "WorkflowError",
+        "type": "object"
+      },
+      "WorkflowReview": {
+        "description": "The output schema (AI-SAFETY-REVIEW-3).",
+        "properties": {
+          "concerns": {
+            "items": {
+              "$ref": "#/components/schemas/Concern"
+            },
+            "maxItems": 50,
+            "title": "Concerns",
+            "type": "array"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/StepExplanation"
+            },
+            "maxItems": 200,
+            "title": "Steps",
+            "type": "array"
+          },
+          "summary": {
+            "maxLength": 2000,
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "summary"
+        ],
+        "title": "WorkflowReview",
         "type": "object"
       },
       "WorkflowSave": {
@@ -15191,6 +15361,279 @@
         "summary": "Save Workflow",
         "tags": [
           "workflows"
+        ]
+      }
+    },
+    "/api/workflows/{name}/ai-review": {
+      "get": {
+        "description": "The stored review for this content, if any (AI-SAFETY-REVIEW-6). Read from its own\ntable, not the AI cache, so it doesn't expire. Contacts no one.",
+        "operationId": "get_review_api_workflows__name__ai_review_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "profile",
+            "required": true,
+            "schema": {
+              "title": "Profile",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sha256",
+            "required": true,
+            "schema": {
+              "title": "Sha256",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AIReviewStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Get Review",
+        "tags": [
+          "ai"
+        ]
+      },
+      "post": {
+        "description": "Ask the AI to explain this content (AI-SAFETY-REVIEW-4). Advisory only: nothing\nhere touches trust (AI-SAFETY-REVIEW-8).",
+        "operationId": "run_review_api_workflows__name__ai_review_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "profile",
+            "required": true,
+            "schema": {
+              "title": "Profile",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AIReviewBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AIWorkflowReview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Run Review",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/workflows/{name}/ai-review/preview": {
+      "post": {
+        "description": "Exactly what the review would send (AI-SAFETY-REVIEW-5, AI-CORE-18).",
+        "operationId": "preview_review_api_workflows__name__ai_review_preview_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "profile",
+            "required": true,
+            "schema": {
+              "title": "Profile",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AIReviewBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AIPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Preview Review",
+        "tags": [
+          "ai"
         ]
       }
     },

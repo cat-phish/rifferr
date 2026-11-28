@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { trustWorkflow } from "./trust";
 
 test("UI_SHELL_13 two-step workflow: sign in, review, trust, start, watch the log", async ({
   page,
@@ -25,7 +26,7 @@ test("UI_SHELL_13 two-step workflow: sign in, review, trust, start, watch the lo
   await expect(review).toContainText("beets.import");
   await expect(review.getByTestId("safety")).toContainText("command");
   await expect(page.getByRole("button", { name: "Start run" })).toBeDisabled();
-  await review.getByRole("button", { name: "Trust this workflow" }).click();
+  await trustWorkflow(page, review.getByRole("button", { name: "Trust this workflow" }));
   await expect(review).toBeHidden();
 
   await page.getByRole("textbox", { name: /inbox/ }).fill(inbox);

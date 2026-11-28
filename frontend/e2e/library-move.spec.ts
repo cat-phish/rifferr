@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { trustWorkflow } from "./trust";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 
@@ -19,7 +20,7 @@ test("LIBRARY_MOVE_16 a move waits for review with old and new folders; acceptin
     .click();
   await page.getByRole("main").getByRole("link", { name: "Edit workflows" }).click();
   await page.getByRole("main").getByRole("link", { name: "move-flow" }).click();
-  await page.getByRole("button", { name: "Trust this workflow" }).click();
+  await trustWorkflow(page);
   await page.getByRole("textbox", { name: /inbox/ }).fill(inbox);
   await page.getByRole("textbox", { name: /library/ }).fill(library);
   await page.getByRole("button", { name: "Start run" }).click();

@@ -212,7 +212,7 @@ suggestions on the genre-bucket choice) → F-SETTINGS (AI section) → F-AI-CHA
 - [x] F-SETTINGS: Drafted 2026-11-26. Approved and Implemented 2026-11-26.
 - [ ] F-AI-CHAT: not drafted yet.
 - [x] F-WORKFLOW-EDIT: Drafted 2026-11-28 (B-078, raw YAML; author: CodeMirror 6, GUI step editor later as B-115). Approved and Implemented 2026-11-28.
-- [ ] F-AI-SAFETY-REVIEW: Drafted and Approved 2026-11-28 (architecture §10; author: on demand, and Trust asks first when AI is set up and no review exists).
+- [x] F-AI-SAFETY-REVIEW: Drafted and Approved 2026-11-28 (architecture §10; author: on demand, and Trust asks first when AI is set up and no review exists). Implemented 2026-11-28; reviews kept in their own table, not the AI cache.
 
 ## M5 — Reference workflow and packaging
 

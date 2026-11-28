@@ -59,3 +59,6 @@ export type InboxFolder = S["InboxFolder"];
 export type InboxEntry = S["InboxEntry"];
 export type RecentImport = S["RecentImport"];
 export type ImportedAlbum = S["ImportedAlbum"];
+export type AIPreview = S["AIPreview"];
+export type AIReviewStatus = S["AIReviewStatus"];
+export type AIWorkflowReview = S["AIWorkflowReview"];

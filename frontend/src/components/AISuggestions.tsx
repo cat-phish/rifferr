@@ -16,7 +16,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, ok } from "../api/client";
 import type { components } from "../api/schema";
-import type { ChoiceReview, QueueItem, RunEvent } from "../api/types";
+import type { AIPreview, ChoiceReview, QueueItem, RunEvent } from "../api/types";
 import { useAppEventListener } from "../lib/appEvents";
 
 type S = components["schemas"];
@@ -216,25 +216,30 @@ export function AIRequestPreview({
   return (
     <Modal opened={opened} onClose={onClose} title={title} size="lg">
       {preview.error && <Alert color="red">{preview.error.message}</Alert>}
-      {p && (
-        <Stack gap="xs" data-testid="ai-preview">
-          <Text size="sm">
-            To {p.provider} ({p.model}) at {p.host ?? "the provider's default host"}
-            {p.cached ? "; the answer is cached, so nothing would be sent" : ""}.
-          </Text>
-          <Text size="xs" c="dimmed">
-            About {p.estimated_input_tokens} input tokens, up to {p.max_output_tokens} output tokens
-            {p.estimated_cost_max != null
-              ? `; at most ${p.estimated_cost_max} ${p.currency ?? ""} (estimate)`
-              : ""}
-            .
-          </Text>
-          <ScrollArea.Autosize mah={400}>
-            <Code block>{`${p.system}\n\n${p.user}`}</Code>
-          </ScrollArea.Autosize>
-        </Stack>
-      )}
+      {p && <AIPreviewDetails p={p} />}
     </Modal>
+  );
+}
+
+/** One AI preview: provider, host, estimate and the exact text (AI-CORE-18). */
+export function AIPreviewDetails({ p }: { p: AIPreview }) {
+  return (
+    <Stack gap="xs" data-testid="ai-preview">
+      <Text size="sm">
+        To {p.provider} ({p.model}) at {p.host ?? "the provider's default host"}
+        {p.cached ? "; the answer is cached, so nothing would be sent" : ""}.
+      </Text>
+      <Text size="xs" c="dimmed">
+        About {p.estimated_input_tokens} input tokens, up to {p.max_output_tokens} output tokens
+        {p.estimated_cost_max != null
+          ? `; at most ${p.estimated_cost_max} ${p.currency ?? ""} (estimate)`
+          : ""}
+        .
+      </Text>
+      <ScrollArea.Autosize mah={400}>
+        <Code block>{`${p.system}\n\n${p.user}`}</Code>
+      </ScrollArea.Autosize>
+    </Stack>
   );
 }
 

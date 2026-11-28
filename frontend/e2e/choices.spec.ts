@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { trustWorkflow } from "./trust";
 
 test("TAGS_CHOOSE_12 choose a non-suggested option, enter a custom value, undo the run", async ({
   page,
@@ -11,7 +12,7 @@ test("TAGS_CHOOSE_12 choose a non-suggested option, enter a custom value, undo t
     .click();
   await page.getByRole("main").getByRole("link", { name: "Edit workflows" }).click();
   await page.getByRole("main").getByRole("link", { name: "choose-flow" }).click();
-  await page.getByRole("button", { name: "Trust this workflow" }).click();
+  await trustWorkflow(page);
   await page
     .getByRole("textbox", { name: /inbox/ })
     .fill(process.env.RIFFERR_E2E_CHOICES_INBOX ?? "");

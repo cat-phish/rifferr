@@ -1,11 +1,12 @@
 import { expect, test } from "@playwright/test";
+import { trustWorkflow } from "./trust";
 
 test("AI_SUGGEST_12 Ask AI on a choice card, then choose a new value it suggested", async ({
   page,
 }) => {
   await page.goto(`/auth/exchange?token=${process.env.RIFFERR_E2E_TOKEN ?? ""}`);
   await page.goto("/workflows/ai-flow?profile=main&tab=details");
-  await page.getByRole("button", { name: "Trust this workflow" }).click();
+  await trustWorkflow(page);
   await page.getByRole("textbox", { name: /inbox/ }).fill(process.env.RIFFERR_E2E_AI_INBOX ?? "");
   await page.getByRole("button", { name: "Start run" }).click();
   await expect(page).toHaveURL(/\/runs\/[0-9A-Z]{26}\?profile=main$/);

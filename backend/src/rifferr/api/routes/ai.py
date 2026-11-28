@@ -19,12 +19,34 @@ from rifferr.ai.base import AITaskResult
 from rifferr.ai.jobs import AIJob, Work
 from rifferr.ai.runner import AIPreview, AITaskError, usage_json
 from rifferr.ai.service import AIService
+from rifferr.ai.tasks.workflow_review import (
+    MAX_REVIEW_CHARS,
+    REVIEW_TASK,
+    SafetyFindingIn,
+    WorkflowReview,
+    WorkflowReviewInput,
+    review_size,
+)
 from rifferr.api.errors import ERROR_RESPONSES, ApiError, not_found
 from rifferr.api.models import _Model  # pyright: ignore[reportPrivateUsage]
-from rifferr.api.routes.workflows import get_profile
+from rifferr.api.routes.workflows import (
+    Checked,
+    check,
+    find_workflow,
+    get_profile,
+    validate_result,
+)
 from rifferr.api.state import ServerState, State, publish_profile_event
-from rifferr.appdb import AppChoiceReviews, ChoiceBusyError, ChoiceResolvedError
+from rifferr.appdb import (
+    AppChoiceReviews,
+    AppWorkflowReviews,
+    ChoiceBusyError,
+    ChoiceResolvedError,
+    StoredWorkflowReview,
+)
+from rifferr.core.ai import AINotConfiguredError
 from rifferr.core.choices import SUGGEST_TASK, ChoiceAI, ChoiceReview, ChoiceSuggestInput
+from rifferr.core.workflow import expand
 
 router = APIRouter(prefix="/api", tags=["ai"])
 
@@ -310,3 +332,141 @@ async def suggest_bulk(body: ChoiceSuggestBulkBody, state: State) -> ChoiceSugge
         profile, SUGGEST_TASK, [(r.id, work(r)) for r in targets], concurrency=concurrency
     )
     return ChoiceSuggestStarted(job=job.id, total=job.total)
+
+
+# -- workflow safety review (F-AI-SAFETY-REVIEW) ---------------------------------------
+
+
+class AIReviewBody(_Model):
+    sha256: str = Field(max_length=64, description="Hash of the content shown to the user")
+
+
+class AIWorkflowReview(_Model):
+    sha256: str
+    provider: str
+    model: str
+    created_at: datetime
+    review: WorkflowReview
+    rejections: list[str]
+
+
+class AIReviewStatus(_Model):
+    """Whether the profile can ask, and the cached review for this hash if any
+    (AI-SAFETY-REVIEW-6, -9). Never contacts a provider."""
+
+    configured: bool
+    review: AIWorkflowReview | None = None
+
+
+def _review_input(state: ServerState, profile: str, name: str, sha256: str) -> WorkflowReviewInput:
+    """The current file as the task input; 409 if it isn't the reviewed content."""
+    p = get_profile(state, profile)
+    c: Checked = check(state, p, name, find_workflow(state, profile, name), {})
+    if c.sha256 != sha256:
+        raise ApiError(
+            409, "hash_mismatch", "the workflow changed since it was shown; review it again"
+        )
+    if c.workflow is None:
+        raise ApiError(422, "validation_failed", "the workflow doesn't load; fix it first")
+    findings = validate_result(state, p, c).safety
+    called = {f.path: f.yaml for f in c.called(state)}
+    ids = [s.id for s in c.workflow.steps]
+    if c.calls is not None:
+        for f in c.calls.files.values():
+            if f.workflow is not None:
+                ids += [s.id for s in f.workflow.steps]
+        ids += [s.id for s in expand(c.workflow, c.calls).steps]
+    inp = WorkflowReviewInput(
+        name=name,
+        text=c.text,
+        called=called,
+        findings=[SafetyFindingIn(**f.model_dump()) for f in findings],
+        step_ids=list(dict.fromkeys(ids)),
+    )
+    if review_size(inp) > MAX_REVIEW_CHARS:  # AI-SAFETY-REVIEW-12: refused before sending
+        raise ApiError(
+            413,
+            "too_large",
+            f"the workflow and the files it calls are larger than "
+            f"{MAX_REVIEW_CHARS // 1024} KiB of text, too much to send for a review",
+        )
+    return inp
+
+
+def _review_task(service: AIService) -> Any:
+    task = service.task(REVIEW_TASK)
+    if task is None:
+        raise ApiError(503, "ai_unavailable", f"AI task '{REVIEW_TASK}' is not installed")
+    return task
+
+
+def _review_out(r: StoredWorkflowReview) -> AIWorkflowReview:
+    return AIWorkflowReview(
+        sha256=r.sha256,
+        provider=r.provider,
+        model=r.model,
+        created_at=datetime.fromisoformat(r.created_at),
+        review=WorkflowReview.model_validate(r.review),
+        rejections=r.rejections,
+    )
+
+
+def _configured(state: ServerState, profile: str) -> bool:
+    try:
+        get_profile(state, profile).ai.provider(None)
+    except AINotConfiguredError:
+        return False
+    return True
+
+
+@router.get("/workflows/{name}/ai-review", response_model=AIReviewStatus, responses=ERROR_RESPONSES)
+async def get_review(name: str, profile: str, sha256: str, state: State) -> AIReviewStatus:
+    """The stored review for this content, if any (AI-SAFETY-REVIEW-6). Read from its own
+    table, not the AI cache, so it doesn't expire. Contacts no one."""
+    find_workflow(state, profile, name)  # 404 for an unknown workflow
+    stored = AppWorkflowReviews(state.db).get(profile, sha256)
+    return AIReviewStatus(
+        configured=state.ai is not None and _configured(state, profile),
+        review=_review_out(stored) if stored is not None else None,
+    )
+
+
+@router.post(
+    "/workflows/{name}/ai-review/preview", response_model=AIPreview, responses=ERROR_RESPONSES
+)
+async def preview_review(name: str, profile: str, body: AIReviewBody, state: State) -> AIPreview:
+    """Exactly what the review would send (AI-SAFETY-REVIEW-5, AI-CORE-18)."""
+    service = ai_service(state)
+    inp = _review_input(state, profile, name, body.sha256)
+    try:
+        return service.runtime(profile).preview(_review_task(service), inp)
+    except AITaskError as exc:
+        raise ApiError(400, "ai_unavailable", exc.message) from None
+
+
+@router.post(
+    "/workflows/{name}/ai-review", response_model=AIWorkflowReview, responses=ERROR_RESPONSES
+)
+async def run_review(name: str, profile: str, body: AIReviewBody, state: State) -> AIWorkflowReview:
+    """Ask the AI to explain this content (AI-SAFETY-REVIEW-4). Advisory only: nothing
+    here touches trust (AI-SAFETY-REVIEW-8)."""
+    service = ai_service(state)
+    inp = _review_input(state, profile, name, body.sha256)
+    try:
+        result = await service.runtime(profile).run_task(
+            _review_task(service), inp, target=f"{name}@{body.sha256}"
+        )
+    except AITaskError as exc:
+        raise ApiError(502, "ai_failed", exc.message) from None
+    stored = StoredWorkflowReview(
+        profile=profile,
+        sha256=body.sha256,
+        workflow=name,
+        provider=result.provider,
+        model=result.model,
+        review=result.value.model_dump(mode="json"),
+        rejections=[f"{r.value}: {r.reason}" for r in result.rejected],
+        created_at=_now().isoformat(),
+    )
+    AppWorkflowReviews(state.db).put(stored)
+    return _review_out(stored)

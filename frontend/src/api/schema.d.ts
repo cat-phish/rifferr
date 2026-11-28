@@ -1498,6 +1498,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/workflows/{name}/ai-review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Review
+         * @description The stored review for this content, if any (AI-SAFETY-REVIEW-6). Read from its own
+         *     table, not the AI cache, so it doesn't expire. Contacts no one.
+         */
+        get: operations["get_review_api_workflows__name__ai_review_get"];
+        put?: never;
+        /**
+         * Run Review
+         * @description Ask the AI to explain this content (AI-SAFETY-REVIEW-4). Advisory only: nothing
+         *     here touches trust (AI-SAFETY-REVIEW-8).
+         */
+        post: operations["run_review_api_workflows__name__ai_review_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workflows/{name}/ai-review/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Review
+         * @description Exactly what the review would send (AI-SAFETY-REVIEW-5, AI-CORE-18).
+         */
+        post: operations["preview_review_api_workflows__name__ai_review_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/workflows/{name}/trust": {
         parameters: {
             query?: never;
@@ -1651,6 +1697,24 @@ export interface components {
             /** Task */
             task: string;
         };
+        /** AIReviewBody */
+        AIReviewBody: {
+            /**
+             * Sha256
+             * @description Hash of the content shown to the user
+             */
+            sha256: string;
+        };
+        /**
+         * AIReviewStatus
+         * @description Whether the profile can ask, and the cached review for this hash if any
+         *     (AI-SAFETY-REVIEW-6, -9). Never contacts a provider.
+         */
+        AIReviewStatus: {
+            /** Configured */
+            configured: boolean;
+            review?: components["schemas"]["AIWorkflowReview"] | null;
+        };
         /** AISectionInfo */
         AISectionInfo: {
             /**
@@ -1684,6 +1748,23 @@ export interface components {
             step_id: string;
             /** Workflow */
             workflow: string;
+        };
+        /** AIWorkflowReview */
+        AIWorkflowReview: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Model */
+            model: string;
+            /** Provider */
+            provider: string;
+            /** Rejections */
+            rejections: string[];
+            review: components["schemas"]["WorkflowReview"];
+            /** Sha256 */
+            sha256: string;
         };
         /** Accepted */
         Accepted: {
@@ -2543,6 +2624,18 @@ export interface components {
          * @description Empty: mutating requests are JSON (F-SECURITY).
          */
         ClearKeyBody: Record<string, never>;
+        /** Concern */
+        Concern: {
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "info" | "warning" | "danger";
+            /** Step Id */
+            step_id?: string | null;
+            /** Text */
+            text: string;
+        };
         /**
          * CoverDecided
          * @description ``job_id`` is the worker job that sets the cover (``choose``); ``None`` otherwise.
@@ -4586,6 +4679,13 @@ export interface components {
              */
             format: string;
         };
+        /** StepExplanation */
+        StepExplanation: {
+            /** Explanation */
+            explanation: string;
+            /** Step Id */
+            step_id: string;
+        };
         /** StepState */
         StepState: {
             /**
@@ -4956,6 +5056,18 @@ export interface components {
             message: string;
             /** Path */
             path: string;
+        };
+        /**
+         * WorkflowReview
+         * @description The output schema (AI-SAFETY-REVIEW-3).
+         */
+        WorkflowReview: {
+            /** Concerns */
+            concerns?: components["schemas"]["Concern"][];
+            /** Steps */
+            steps?: components["schemas"]["StepExplanation"][];
+            /** Summary */
+            summary: string;
         };
         /** WorkflowSave */
         WorkflowSave: {
@@ -9662,6 +9774,195 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ValidateResult"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_review_api_workflows__name__ai_review_get: {
+        parameters: {
+            query: {
+                profile: string;
+                sha256: string;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIReviewStatus"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    run_review_api_workflows__name__ai_review_post: {
+        parameters: {
+            query: {
+                profile: string;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AIReviewBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIWorkflowReview"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    preview_review_api_workflows__name__ai_review_preview_post: {
+        parameters: {
+            query: {
+                profile: string;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AIReviewBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIPreview"];
                 };
             };
             /** @description Bad Request */

@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
 import { type Locator, type Page, expect, test } from "@playwright/test";
+import { trustWorkflow } from "./trust";
 
 /** A PNG header with a size: enough for Rifferr's checks (magic bytes, IHDR). */
 function pngHeader(width: number, height: number): number[] {
@@ -122,7 +123,7 @@ test("COVER_PICKER_1 COVER_PICKER_13 COVER_PICKER_17 review queue: choose a past
     .click();
   await page.getByRole("main").getByRole("link", { name: "Edit workflows" }).click();
   await page.getByRole("main").getByRole("link", { name: "cover-flow" }).click();
-  await page.getByRole("button", { name: "Trust this workflow" }).click();
+  await trustWorkflow(page);
   await page
     .getByRole("textbox", { name: /inbox/ })
     .fill(process.env.RIFFERR_E2E_COVERS_INBOX ?? "");

@@ -1,12 +1,10 @@
 from __future__ import annotations
 
-import logging
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Query
-from pydantic import JsonValue
 
 from rifferr.api.errors import ERROR_RESPONSES, ApiError, not_found
 from rifferr.api.models import (
@@ -23,7 +21,7 @@ from rifferr.api.models import (
     WorkflowStepInfo,
     WorkflowSummary,
 )
-from rifferr.api.state import ServerState, State
+from rifferr.api.state import ServerState, State, publish_profile_event
 from rifferr.beets_config import enabled_plugins
 from rifferr.core.profile import Profile, ProfileError, ProfileLoadError, env_backed_vars
 from rifferr.core.workflow import (
@@ -39,13 +37,10 @@ from rifferr.core.workflow import (
 )
 from rifferr.core.workflow.yamldoc import YamlSyntaxError
 from rifferr.core.workflow.yamldoc import parse as parse_yaml
-from rifferr.engine.events import profile_stream
 from rifferr.engine.executor import may_wait
 from rifferr.profile_store import WORKFLOWS_DIR, atomic_write, load_profile, profile_dir
 from rifferr.trust import WorkflowFileError, read_workflow_file, workflow_hash
 from rifferr.workflow_calls import called_trust, read_calls
-
-log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/workflows", tags=["workflows"])
 
@@ -309,15 +304,6 @@ def _target(state: ServerState, profile: str, name: str) -> Path:
     return profile_dir(state.config_root, profile) / WORKFLOWS_DIR / f"{name}.yaml"
 
 
-def _emit(state: ServerState, profile: str, type_: str, data: dict[str, JsonValue]) -> None:
-    try:
-        event = state.db.append_next(profile_stream(profile), type_, data)
-    except Exception:
-        log.exception("could not store %s", type_)
-        return
-    state.hub.publish(event)
-
-
 @router.put("/{name}", response_model=ValidateResult, responses=ERROR_RESPONSES)
 async def save_workflow(
     name: str, body: WorkflowSave, profile: Annotated[str, Query()], state: State
@@ -346,7 +332,9 @@ async def save_workflow(
     path.parent.mkdir(parents=True, exist_ok=True)
     atomic_write(path, data)
     sha = workflow_hash(data)
-    _emit(state, profile, "workflow.saved", {"profile": profile, "name": name, "sha256": sha})
+    publish_profile_event(
+        state, profile, "workflow.saved", {"profile": profile, "name": name, "sha256": sha}
+    )
     if state.triggers is not None:  # WORKFLOW-EDIT-7: disarm an untrusted change now
         await state.triggers.reconcile()
     return validate_result(state, p, check_text(state, p, name, path, body.yaml, sha, {}))

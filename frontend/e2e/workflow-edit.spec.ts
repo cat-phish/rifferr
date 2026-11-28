@@ -43,7 +43,20 @@ test("WORKFLOW_EDIT_14 _10 _6 new workflow: error marker, save, trust again", as
   await expect(page.getByText("Saved.")).toBeVisible();
   const review = page.getByTestId("review");
   await expect(review).toContainText("# made in the browser"); // written as typed
-  await review.getByRole("button", { name: /Trust this workflow/ }).click();
+  // F-AI-SAFETY-REVIEW: Trust asks first; Run AI review shows what is sent, then the
+  // explanation below the static report. After that, Trust doesn't ask again.
+  const trust = review.getByRole("button", { name: /Trust this workflow/ });
+  await expect(page.getByTestId("ai-review-start")).toBeVisible();
+  await trust.click();
+  await page.getByRole("button", { name: "Run AI review" }).click();
+  await expect(page.getByTestId("ai-preview")).toContainText("<<<workflow file edited>>>");
+  await page.getByTestId("ai-send").click();
+  const explained = page.getByTestId("ai-review-body");
+  await expect(explained).toContainText("Runs echo once per album");
+  await expect(explained).toContainText("[hello]");
+  await expect(review.getByTestId("safety")).toContainText("[hello]"); // still shown
+  await trust.click();
+  await expect(page.getByText("Trust without an AI review?")).toBeHidden();
   await expect(review).toBeHidden();
 
   await page.goto("/workflow-files?profile=main");

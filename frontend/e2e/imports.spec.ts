@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { trustWorkflow } from "./trust";
 
 test("IMPORT_UI_15 an unmatched album waits; search by ID, import, the lane goes on", async ({
   page,
@@ -14,7 +15,7 @@ test("IMPORT_UI_15 an unmatched album waits; search by ID, import, the lane goes
     .click();
   await page.getByRole("main").getByRole("link", { name: "Edit workflows" }).click();
   await page.getByRole("main").getByRole("link", { name: "import-flow" }).click();
-  await page.getByRole("button", { name: "Trust this workflow" }).click();
+  await trustWorkflow(page);
   await page.getByRole("textbox", { name: /inbox/ }).fill(inbox);
   await page.getByRole("button", { name: "Start run" }).click();
   await expect(page).toHaveURL(/\/runs\/[0-9A-Z]{26}\?profile=main$/);

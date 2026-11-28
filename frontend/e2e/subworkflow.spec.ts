@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { trustWorkflow } from "./trust";
 
 test("SUBWORKFLOW_13 the trust prompt lists the called file and trusts both", async ({ page }) => {
   const token = process.env.RIFFERR_E2E_TOKEN ?? "";
@@ -20,7 +21,10 @@ test("SUBWORKFLOW_13 the trust prompt lists the called file and trusts both", as
   await expect(review.getByTestId("safety")).toContainText("[greet/say]");
   await expect(review.getByTestId("safety")).toContainText("in call-shared.yaml");
   await expect(page.getByRole("button", { name: "Start run" })).toBeDisabled();
-  await review.getByRole("button", { name: "Trust this workflow and 1 called file" }).click();
+  await trustWorkflow(
+    page,
+    review.getByRole("button", { name: "Trust this workflow and 1 called file" }),
+  );
   await expect(review).toBeHidden();
 
   await page.getByRole("button", { name: "Start run" }).click();

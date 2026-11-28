@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { trustWorkflow } from "./trust";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 
@@ -16,7 +17,7 @@ test("FILES_CLEANUP_14 a cleanup waits for review; Delete removes the listed fil
     .click();
   await page.getByRole("main").getByRole("link", { name: "Edit workflows" }).click();
   await page.getByRole("main").getByRole("link", { name: "cleanup-flow" }).click();
-  await page.getByRole("button", { name: "Trust this workflow" }).click();
+  await trustWorkflow(page);
   await page.getByRole("textbox", { name: /inbox/ }).fill(inbox);
   await page.getByRole("button", { name: "Start run" }).click();
   await expect(page).toHaveURL(/\/runs\/[0-9A-Z]{26}\?profile=main$/);

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { trustWorkflow } from "./trust";
 
 test("REVIEW_QUEUE_18 review queue: partial accept, continue the gate, undo the run", async ({
   page,
@@ -16,7 +17,7 @@ test("REVIEW_QUEUE_18 review queue: partial accept, continue the gate, undo the 
   await page.getByRole("main").getByRole("link", { name: "Edit workflows" }).click();
   await page.getByRole("main").getByRole("link", { name: "review-flow" }).click();
   // Every workflow file from outside Rifferr is reviewed and trusted first (SECURITY-12).
-  await page.getByRole("button", { name: "Trust this workflow" }).click();
+  await trustWorkflow(page);
   await page.getByRole("textbox", { name: /inbox/ }).fill(inbox);
   await page.getByRole("button", { name: "Start run" }).click();
   await expect(page).toHaveURL(/\/runs\/[0-9A-Z]{26}\?profile=main$/);

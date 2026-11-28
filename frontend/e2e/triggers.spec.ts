@@ -1,4 +1,5 @@
 import { cpSync } from "node:fs";
+import { trustWorkflow } from "./trust";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 
@@ -19,7 +20,7 @@ test("TRIGGERS_9 a folder dropped into a watched folder starts a run", async ({ 
   const watch = page.getByTestId("trigger-watch");
   await expect(watch).toContainText("disabled");
   await expect(watch).toContainText("untrusted");
-  await page.getByRole("button", { name: "Trust this workflow" }).click();
+  await trustWorkflow(page);
   await expect(watch).toContainText("armed", { timeout: 15_000 });
   await expect(watch).toContainText(watched);
 

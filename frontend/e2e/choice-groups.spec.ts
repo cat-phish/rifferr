@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { trustWorkflow } from "./trust";
 
 test("CHOICE_GROUPS_11 group three albums, untick one, choose a bucket, undo the run", async ({
   page,
@@ -11,7 +12,7 @@ test("CHOICE_GROUPS_11 group three albums, untick one, choose a bucket, undo the
     .click();
   await page.getByRole("main").getByRole("link", { name: "Edit workflows" }).click();
   await page.getByRole("main").getByRole("link", { name: "groups-flow" }).click();
-  await page.getByRole("button", { name: "Trust this workflow" }).click();
+  await trustWorkflow(page);
   await page
     .getByRole("textbox", { name: /inbox/ })
     .fill(process.env.RIFFERR_E2E_GROUPS_INBOX ?? "");

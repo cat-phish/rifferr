@@ -1,9 +1,10 @@
-import { Alert, Badge, Button, Code, Group, Paper, Stack, Text, Title } from "@mantine/core";
+import { Alert, Badge, Button, Code, Group, Modal, Paper, Stack, Text, Title } from "@mantine/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useParams } from "react-router";
 import { ApiError, api, ok } from "../api/client";
 import type { WorkflowDetail } from "../api/types";
+import { AIWorkflowReview, useAIReviewStatus } from "../components/AIWorkflowReview";
 import { ErrorList } from "../components/ErrorList";
 import { SafetyReport } from "../components/SafetyReport";
 import { StartRun } from "../components/StartRun";
@@ -60,6 +61,11 @@ export function WorkflowPage() {
 export function Review({ wf, profile }: { wf: WorkflowDetail; profile: string }) {
   const queryClient = useQueryClient();
   const [changed, setChanged] = useState(false);
+  const [askFirst, setAskFirst] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const ai = useAIReviewStatus(profile, wf.name, wf.sha256);
+  // AI-SAFETY-REVIEW-9: with AI set up and no review of this version, Trust asks first.
+  const unreviewed = ai.data?.configured === true && ai.data.review == null;
   const report = useQuery({
     queryKey: ["safety", profile, wf.name, wf.sha256],
     queryFn: async () =>
@@ -128,6 +134,14 @@ export function Review({ wf, profile }: { wf: WorkflowDetail; profile: string })
         ))}
         <Title order={4}>Safety report</Title>
         {report.data !== undefined && <SafetyReport findings={report.data.safety} />}
+        <AIWorkflowReview
+          profile={profile}
+          name={wf.name}
+          sha256={wf.sha256}
+          status={ai.data}
+          previewOpen={previewOpen}
+          setPreviewOpen={setPreviewOpen}
+        />
         {(changed || stale) && (
           <Alert color="yellow">The file changed since it was shown. Review it again.</Alert>
         )}
@@ -138,7 +152,8 @@ export function Review({ wf, profile }: { wf: WorkflowDetail; profile: string })
         <Group>
           <Button
             onClick={() => {
-              trust.mutate();
+              if (unreviewed) setAskFirst(true);
+              else trust.mutate();
             }}
             loading={trust.isPending}
             disabled={report.data === undefined || stale}
@@ -149,6 +164,47 @@ export function Review({ wf, profile }: { wf: WorkflowDetail; profile: string })
           </Button>
         </Group>
       </Stack>
+      <Modal
+        opened={askFirst}
+        onClose={() => {
+          setAskFirst(false);
+        }}
+        title="Trust without an AI review?"
+      >
+        <Stack>
+          <Text size="sm">
+            You haven&apos;t run the AI review for this version. It can explain what the workflow
+            does before you trust it.
+          </Text>
+          <Group justify="flex-end">
+            <Button
+              variant="default"
+              onClick={() => {
+                setAskFirst(false);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="light"
+              onClick={() => {
+                setAskFirst(false);
+                trust.mutate();
+              }}
+            >
+              Trust anyway
+            </Button>
+            <Button
+              onClick={() => {
+                setAskFirst(false);
+                setPreviewOpen(true);
+              }}
+            >
+              Run AI review
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
     </Paper>
   );
 }

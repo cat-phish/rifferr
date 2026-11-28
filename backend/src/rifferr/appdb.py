@@ -11,6 +11,7 @@ import json
 import re
 import sqlite3
 from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -2371,3 +2372,64 @@ class AppPruneDecisions:
             self.release(decision)
             cancelled.append(decision.id)
         return cancelled
+
+
+@dataclass(frozen=True)
+class StoredWorkflowReview:
+    """One row of ``workflow_ai_reviews`` (F-AI-SAFETY-REVIEW). ``review`` is the task's
+    validated answer as JSON."""
+
+    profile: str
+    sha256: str
+    workflow: str
+    provider: str
+    model: str
+    review: dict[str, Any]
+    rejections: list[str]
+    created_at: str
+
+
+class AppWorkflowReviews:
+    """The latest AI review of each workflow content hash, per profile. Unlike the AI
+    cache it never expires or prunes (AI-SAFETY-REVIEW-6, -9); trust never reads it."""
+
+    def __init__(self, db: AppDB) -> None:
+        self.db = db
+
+    @property
+    def _conn(self) -> sqlite3.Connection:
+        return self.db._conn  # pyright: ignore[reportPrivateUsage]
+
+    def put(self, r: StoredWorkflowReview) -> None:
+        self._conn.execute(
+            "INSERT OR REPLACE INTO workflow_ai_reviews (profile, sha256, workflow, provider,"
+            " model, review, rejections, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                r.profile,
+                r.sha256,
+                r.workflow,
+                r.provider,
+                r.model,
+                json.dumps(r.review, ensure_ascii=False),
+                json.dumps(r.rejections, ensure_ascii=False),
+                r.created_at,
+            ),
+        )
+
+    def get(self, profile: str, sha256: str) -> StoredWorkflowReview | None:
+        row = self._conn.execute(
+            "SELECT * FROM workflow_ai_reviews WHERE profile = ? AND sha256 = ?",
+            (profile, sha256),
+        ).fetchone()
+        if row is None:
+            return None
+        return StoredWorkflowReview(
+            profile=row["profile"],
+            sha256=row["sha256"],
+            workflow=row["workflow"],
+            provider=row["provider"],
+            model=row["model"],
+            review=json.loads(row["review"]),
+            rejections=json.loads(row["rejections"]),
+            created_at=row["created_at"],
+        )

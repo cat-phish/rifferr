@@ -1,5 +1,5 @@
 # F-AI-SAFETY-REVIEW: Advisory AI review of a workflow before trusting
-Status: Approved
+Status: Implemented
 Milestone: M4
 
 ## Context
@@ -32,13 +32,17 @@ panel and in the editor (F-WORKFLOW-EDIT).
   its called files, and MUST record the drop as a rejection (AI-CORE-10).
 - AI-SAFETY-REVIEW-4: `POST /api/workflows/{name}/ai-review?profile= {sha256}` MUST run the task on
   the file's current content. If the file's hash isn't `sha256` it MUST answer 409
-  `hash_mismatch` and send nothing. The answer is cached under the content hash
-  (AI-CORE-16), so the same content isn't sent twice.
+  `hash_mismatch` and send nothing. The AI cache (AI-CORE-16) keeps the same content from
+  being sent twice. A successful review MUST also be stored in the app DB table
+  `workflow_ai_reviews`, keyed by profile and content hash (the latest wins). It is kept
+  apart from the AI cache, so cache expiry, pruning or a model change never makes a reviewed
+  version look unreviewed. Trust never reads that table (AI-SAFETY-REVIEW-8).
 - AI-SAFETY-REVIEW-5: Before the first send for a hash, the UI MUST show the AI preview
   (AI-CORE-18): the provider, the model and exactly the text that will be sent. The request
   goes only after the user confirms.
-- AI-SAFETY-REVIEW-6: `GET /api/workflows/{name}/ai-review?profile=&sha256=` MUST return the cached
-  review for that hash, or 404 if none exists. It MUST NOT call a provider.
+- AI-SAFETY-REVIEW-6: `GET /api/workflows/{name}/ai-review?profile=&sha256=` MUST return
+  `{configured, review}`: whether the profile has a usable AI provider, and the stored review
+  for that hash (AI-SAFETY-REVIEW-4) or `null`. It MUST NOT call a provider.
 - AI-SAFETY-REVIEW-7: The UI MUST show the AI review below the static report, under a heading that
   says it is an AI explanation and can be wrong or misled. The static report MUST stay fully
   shown and above it, whatever the AI says, and no AI text may restyle or hide a static
@@ -47,7 +51,7 @@ panel and in the editor (F-WORKFLOW-EDIT).
   takes no AI input, and an AI review, its absence or a failed one never changes what trust
   does (SECURITY-12).
 - AI-SAFETY-REVIEW-9: When the profile has an AI provider configured (AI-CORE-5) and
-  `GET …/ai-review` for the shown hash is 404, pressing **Trust** MUST first ask:
+  `GET …/ai-review` for the shown hash has `review: null`, pressing **Trust** MUST first ask:
   "You haven't run the AI review for this version." with **Run AI review**, **Trust
   anyway** and **Cancel**. Run AI review starts AI-SAFETY-REVIEW-5 and doesn't trust. Trust anyway
   trusts as today. Without a configured provider, Trust MUST NOT show this question.
@@ -82,14 +86,20 @@ class WorkflowReviewInput(BaseModel):     # task input (AI-SAFETY-REVIEW-1)
     findings: list[SafetyFinding]
 
 # POST /api/workflows/{name}/ai-review?profile=  {sha256}  -> AIWorkflowReview
-# GET  /api/workflows/{name}/ai-review?profile=&sha256=     -> AIWorkflowReview | 404
+# POST /api/workflows/{name}/ai-review/preview?profile=  {sha256}  -> AIPreview (AI-CORE-18)
+# GET  /api/workflows/{name}/ai-review?profile=&sha256=     -> AIReviewStatus
+# a failed review: 502 ai_failed
 class AIWorkflowReview(_Model):
     sha256: str
     provider: str
     model: str
-    created_at: datetime
+    cached: bool
     review: WorkflowReview
     rejections: list[str]
+
+class AIReviewStatus(_Model):
+    configured: bool
+    review: AIWorkflowReview | None
 ```
 
 UI states on the review-and-trust panel:
@@ -138,10 +148,10 @@ may register its own review task under another id. The trust panel uses only
   trail?
 
 ## Tasks
-- [ ] `workflow.review` task: input build, system text, schema, step-id validate
-- [ ] `POST` and `GET /api/workflows/{name}/ai-review`
-- [ ] regenerate schemas and TS client
-- [ ] trust panel: Explain with AI, preview, running, done, failed
-- [ ] trust confirmation when AI is set up and no review exists (AI-SAFETY-REVIEW-9)
-- [ ] tests with the fake LLM provider, including an injection comment in the fixture
-- [ ] Playwright: preview, review shown under the static report, trust confirmation
+- [x] `workflow.review` task: input build, system text, schema, step-id validate
+- [x] `POST` and `GET /api/workflows/{name}/ai-review`
+- [x] regenerate schemas and TS client
+- [x] trust panel: Explain with AI, preview, running, done, failed
+- [x] trust confirmation when AI is set up and no review exists (AI-SAFETY-REVIEW-9)
+- [x] tests with the fake LLM provider, including an injection comment in the fixture
+- [x] Playwright: preview, review shown under the static report, trust confirmation

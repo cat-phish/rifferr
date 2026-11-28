@@ -387,6 +387,11 @@ async function startAIStub(): Promise<{ port: number; close: () => void }> {
       { choice: "Street Punk", confidence: 0.4, rationale: "Close to street punk." },
     ],
   };
+  const review = {
+    summary: "Runs echo once per album; nothing leaves the machine.",
+    steps: [{ step_id: "hello", explanation: "Prints hi." }],
+    concerns: [{ step_id: "hello", severity: "info", text: "Runs a shell command." }],
+  };
   const server = createServer((req, res) => {
     let body = "";
     req.on("data", (chunk: Buffer) => {
@@ -394,7 +399,12 @@ async function startAIStub(): Promise<{ port: number; close: () => void }> {
     });
     req.on("end", () => {
       // The Settings page's Test connection (F-SETTINGS SETTINGS-7) asks for {"ok": true}.
-      const content = body.includes("connection test") ? { ok: true } : answer;
+      // The workflow safety review (F-AI-SAFETY-REVIEW) gets an explanation.
+      const content = body.includes("connection test")
+        ? { ok: true }
+        : body.includes("music-import workflow file")
+          ? review
+          : answer;
       res.setHeader("content-type", "application/json");
       res.end(
         JSON.stringify({
