@@ -12,8 +12,10 @@ from rifferr.ai.tasks.workflow_review import (
     WorkflowReviewTask,
 )
 from rifferr.ai.testing import FakeAIProvider, all_text
+from rifferr.engine import StepTypeRegistry
 from rifferr.engine.events import profile_stream
 from rifferr.profile_store import config_root, profile_dir
+from rifferr.steps.tagscript import TagScriptStep
 from tests.api.conftest import Api
 from tests.api.test_ai_suggest_api import AI_SECTION
 
@@ -199,3 +201,105 @@ async def test_AI_SAFETY_REVIEW_12_too_large_is_refused(api: Api) -> None:
     r = await api.client.post("/api/workflows/t/ai-review", params=Q, json={"sha256": sha})
     assert (r.status_code, r.json()["error"]["code"]) == (413, "too_large")
     assert fake.requests == []
+
+
+async def test_AI_SAFETY_REVIEW_13_trust_record_notes_the_review(api: Api) -> None:
+    fake = configure(api)
+    api.add_workflow("t", SHELL)
+    await api.client.post("/api/workflows/t/trust", params=Q, json={"sha256": SHA})
+    record = api.state.db.trust_record(SHA, "main")
+    assert record is not None
+    assert record["ai_review_at"] is None  # trusted without a review
+    fake.script(answer())
+    r = await api.client.post("/api/workflows/t/ai-review", params=Q, json={"sha256": SHA})
+    await api.client.post("/api/workflows/t/trust", params=Q, json={"sha256": SHA})
+    record = api.state.db.trust_record(SHA, "main")
+    assert record is not None
+    assert record["ai_review_at"] is not None
+    assert record["ai_review_at"].startswith(r.json()["created_at"][:19])
+
+
+SCRIPTED = """\
+name: s
+steps:
+  - {id: tidy, uses: tags.script, with: {script: tidy.yaml}}
+  - {id: dyn, uses: tags.script, with: {script: '{{ vars.which }}.yaml'}}
+  - {id: out, uses: tags.script, with: {script: missing.yaml}}
+vars:
+  which: {default: tidy}
+"""
+TIDY = "actions:\n  - name: ep-suffix\n    set: {album: '$album (EP)'}\n"
+
+
+async def test_AI_SAFETY_REVIEW_1_sends_named_script_files(api: Api) -> None:
+    fake = configure(api)
+    scripts = profile_dir(config_root(), "main") / "scripts"
+    scripts.mkdir(exist_ok=True)
+    (scripts / "tidy.yaml").write_text(TIDY)
+    api.add_workflow("s", SCRIPTED)
+    sha = hashlib.sha256(SCRIPTED.encode()).hexdigest()
+    r = await api.client.post("/api/workflows/s/ai-review/preview", params=Q, json={"sha256": sha})
+    assert r.status_code == 200, r.text
+    preview = r.json()
+    assert "<<<script file scripts/tidy.yaml>>>" in preview["user"]
+    assert "ep-suffix" in preview["user"]
+    assert "script file scripts/tidy.yaml" in preview["sends"]
+    # A templated or missing name isn't read, but the model is told about it.
+    assert "couldn't send" in preview["user"]
+    assert "scripts/{{ vars.which }}.yaml" in preview["user"]
+    assert "scripts/missing.yaml" in preview["user"]
+    assert preview["user"].count("<<<script file") == 1
+    assert fake.requests == []
+
+
+async def test_AI_SAFETY_REVIEW_1_script_outside_the_folder_is_not_read(api: Api) -> None:
+    configure(api)
+    secret = profile_dir(config_root(), "main") / "profile.yaml"
+    text = "name: x\nsteps:\n  - {id: a, uses: tags.script, with: {script: ../profile.yaml}}\n"
+    api.add_workflow("x", text)
+    sha = hashlib.sha256(text.encode()).hexdigest()
+    r = await api.client.post("/api/workflows/x/ai-review/preview", params=Q, json={"sha256": sha})
+    assert r.status_code == 200, r.text
+    assert secret.read_text() not in r.json()["user"]
+    assert "<<<script file" not in r.json()["user"]
+    assert "scripts/../profile.yaml" in r.json()["user"]  # listed as not sent
+
+
+async def test_AI_SAFETY_REVIEW_14_editing_a_script_makes_the_review_out_of_date(
+    api: Api,
+) -> None:
+    fake = configure(api)
+    # The test registry has no tags.script; this workflow must validate to be trusted.
+    state = api.state
+    types = [state.registry.step_type(n) for n in state.registry.names()]
+    state.registry = StepTypeRegistry([*types, TagScriptStep()])
+    scripts = profile_dir(config_root(), "main") / "scripts"
+    scripts.mkdir(exist_ok=True)
+    (scripts / "tidy.yaml").write_text(TIDY)
+    text = "name: s\nsteps:\n  - {id: tidy, uses: tags.script, with: {script: tidy.yaml}}\n"
+    api.add_workflow("s", text)
+    sha = hashlib.sha256(text.encode()).hexdigest()
+    get = {"profile": "main", "sha256": sha}
+    fake.script(answer(steps=[], concerns=[]))
+    r = await api.client.post("/api/workflows/s/ai-review", params=Q, json={"sha256": sha})
+    assert r.json()["current"] is True
+    assert (await api.client.get("/api/workflows/s/ai-review", params=get)).json()["review"][
+        "current"
+    ] is True
+
+    (scripts / "tidy.yaml").write_text(TIDY + "  - {name: more, delete: [comments]}\n")
+    review = (await api.client.get("/api/workflows/s/ai-review", params=get)).json()["review"]
+    assert review is not None  # still shown, marked out of date
+    assert review["current"] is False
+    # Trusting now doesn't note the old review (AI-SAFETY-REVIEW-13).
+    t = await api.client.post("/api/workflows/s/trust", params=Q, json={"sha256": sha})
+    assert t.status_code == 200, t.text
+    record = api.state.db.trust_record(sha, "main")
+    assert record is not None
+    assert record["ai_review_at"] is None
+    # A new review covers the edited script.
+    fake.script(answer(steps=[], concerns=[]))
+    await api.client.post("/api/workflows/s/ai-review", params=Q, json={"sha256": sha})
+    assert "delete: [comments]" in fake.requests[-1].user
+    review = (await api.client.get("/api/workflows/s/ai-review", params=get)).json()["review"]
+    assert review["current"] is True

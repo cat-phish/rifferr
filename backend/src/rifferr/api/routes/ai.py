@@ -47,6 +47,8 @@ from rifferr.appdb import (
 from rifferr.core.ai import AINotConfiguredError
 from rifferr.core.choices import SUGGEST_TASK, ChoiceAI, ChoiceReview, ChoiceSuggestInput
 from rifferr.core.workflow import expand
+from rifferr.profile_store import profile_dir
+from rifferr.review_inputs import review_inputs
 
 router = APIRouter(prefix="/api", tags=["ai"])
 
@@ -345,6 +347,10 @@ class AIWorkflowReview(_Model):
     sha256: str
     provider: str
     model: str
+    current: bool = Field(
+        description="False when the workflow, a file it calls or a script it names changed "
+        "since the review (AI-SAFETY-REVIEW-14)"
+    )
     created_at: datetime
     review: WorkflowReview
     rejections: list[str]
@@ -358,8 +364,11 @@ class AIReviewStatus(_Model):
     review: AIWorkflowReview | None = None
 
 
-def _review_input(state: ServerState, profile: str, name: str, sha256: str) -> WorkflowReviewInput:
-    """The current file as the task input; 409 if it isn't the reviewed content."""
+def _review_input(
+    state: ServerState, profile: str, name: str, sha256: str
+) -> tuple[WorkflowReviewInput, str]:
+    """The current file as the task input, and the fingerprint of everything sent
+    (AI-SAFETY-REVIEW-14); 409 if it isn't the reviewed content."""
     p = get_profile(state, profile)
     c: Checked = check(state, p, name, find_workflow(state, profile, name), {})
     if c.sha256 != sha256:
@@ -369,7 +378,7 @@ def _review_input(state: ServerState, profile: str, name: str, sha256: str) -> W
     if c.workflow is None:
         raise ApiError(422, "validation_failed", "the workflow doesn't load; fix it first")
     findings = validate_result(state, p, c).safety
-    called = {f.path: f.yaml for f in c.called(state)}
+    inputs = review_inputs(profile_dir(state.config_root, profile), c.sha256, c.workflow, c.calls)
     ids = [s.id for s in c.workflow.steps]
     if c.calls is not None:
         for f in c.calls.files.values():
@@ -379,7 +388,9 @@ def _review_input(state: ServerState, profile: str, name: str, sha256: str) -> W
     inp = WorkflowReviewInput(
         name=name,
         text=c.text,
-        called=called,
+        called=inputs.called,
+        scripts=inputs.scripts,
+        unsent_scripts=inputs.unsent_scripts,
         findings=[SafetyFindingIn(**f.model_dump()) for f in findings],
         step_ids=list(dict.fromkeys(ids)),
     )
@@ -390,7 +401,18 @@ def _review_input(state: ServerState, profile: str, name: str, sha256: str) -> W
             f"the workflow and the files it calls are larger than "
             f"{MAX_REVIEW_CHARS // 1024} KiB of text, too much to send for a review",
         )
-    return inp
+    return inp, inputs.key
+
+
+def current_inputs_key(state: ServerState, profile: str, name: str, sha256: str) -> str | None:
+    """The fingerprint of what a review of this content would be sent now, or ``None`` when
+    the file no longer has this hash or doesn't load."""
+    p = get_profile(state, profile)
+    c = check(state, p, name, find_workflow(state, profile, name), {})
+    if c.sha256 != sha256 or c.workflow is None:
+        return None
+    folder = profile_dir(state.config_root, profile)
+    return review_inputs(folder, c.sha256, c.workflow, c.calls).key
 
 
 def _review_task(service: AIService) -> Any:
@@ -400,9 +422,10 @@ def _review_task(service: AIService) -> Any:
     return task
 
 
-def _review_out(r: StoredWorkflowReview) -> AIWorkflowReview:
+def _review_out(r: StoredWorkflowReview, *, current: bool) -> AIWorkflowReview:
     return AIWorkflowReview(
         sha256=r.sha256,
+        current=current,
         provider=r.provider,
         model=r.model,
         created_at=datetime.fromisoformat(r.created_at),
@@ -425,9 +448,12 @@ async def get_review(name: str, profile: str, sha256: str, state: State) -> AIRe
     table, not the AI cache, so it doesn't expire. Contacts no one."""
     find_workflow(state, profile, name)  # 404 for an unknown workflow
     stored = AppWorkflowReviews(state.db).get(profile, sha256)
+    out = None
+    if stored is not None:
+        key = current_inputs_key(state, profile, name, sha256)
+        out = _review_out(stored, current=key is not None and key == stored.inputs_sha256)
     return AIReviewStatus(
-        configured=state.ai is not None and _configured(state, profile),
-        review=_review_out(stored) if stored is not None else None,
+        configured=state.ai is not None and _configured(state, profile), review=out
     )
 
 
@@ -437,7 +463,7 @@ async def get_review(name: str, profile: str, sha256: str, state: State) -> AIRe
 async def preview_review(name: str, profile: str, body: AIReviewBody, state: State) -> AIPreview:
     """Exactly what the review would send (AI-SAFETY-REVIEW-5, AI-CORE-18)."""
     service = ai_service(state)
-    inp = _review_input(state, profile, name, body.sha256)
+    inp, _ = _review_input(state, profile, name, body.sha256)
     try:
         return service.runtime(profile).preview(_review_task(service), inp)
     except AITaskError as exc:
@@ -451,7 +477,7 @@ async def run_review(name: str, profile: str, body: AIReviewBody, state: State) 
     """Ask the AI to explain this content (AI-SAFETY-REVIEW-4). Advisory only: nothing
     here touches trust (AI-SAFETY-REVIEW-8)."""
     service = ai_service(state)
-    inp = _review_input(state, profile, name, body.sha256)
+    inp, key = _review_input(state, profile, name, body.sha256)
     try:
         result = await service.runtime(profile).run_task(
             _review_task(service), inp, target=f"{name}@{body.sha256}"
@@ -467,6 +493,7 @@ async def run_review(name: str, profile: str, body: AIReviewBody, state: State) 
         review=result.value.model_dump(mode="json"),
         rejections=[f"{r.value}: {r.reason}" for r in result.rejected],
         created_at=_now().isoformat(),
+        inputs_sha256=key,
     )
     AppWorkflowReviews(state.db).put(stored)
-    return _review_out(stored)
+    return _review_out(stored, current=True)

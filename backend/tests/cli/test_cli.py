@@ -15,7 +15,7 @@ import pytest
 
 from rifferr.api.app import ApiSettings
 from rifferr.api.security import token_file_path
-from rifferr.appdb import AppDB
+from rifferr.appdb import AppDB, AppWorkflowReviews, StoredWorkflowReview
 from rifferr.cli.client import (
     ServerInfo,
     connect,
@@ -25,7 +25,9 @@ from rifferr.cli.client import (
 )
 from rifferr.cli.run import format_event, parse_vars
 from rifferr.cli.serve import RedactTokens, exchange_url, startup_lines
+from rifferr.core.workflow import load_workflow
 from rifferr.profile_store import app_db_path, config_root, profile_dir
+from rifferr.review_inputs import review_inputs
 from rifferr.trust import workflow_hash
 from tests.cli.conftest import (
     ECHO,
@@ -530,6 +532,39 @@ def test_CLI_12_trust_yes_records_the_hash(
     assert workflow_hash(ECHO) in out
     assert "safety:" in out
     assert _trusted(ECHO)
+
+
+def test_AI_SAFETY_REVIEW_13_cli_trust_notes_the_review(tmp_path: Path) -> None:
+    make_profile(tmp_path)
+    path = add_workflow("echo", ECHO)
+    sha = workflow_hash(ECHO)
+    db = AppDB(app_db_path())
+    try:
+        AppWorkflowReviews(db).put(
+            StoredWorkflowReview(
+                profile="main",
+                sha256=sha,
+                workflow="echo",
+                provider="fake",
+                model="m1",
+                review={"summary": "s", "steps": [], "concerns": []},
+                rejections=[],
+                created_at="2026-11-28T12:00:00+00:00",
+                inputs_sha256=review_inputs(
+                    profile_dir(config_root(), "main"), sha, load_workflow(ECHO, "")[0], None
+                ).key,
+            )
+        )
+    finally:
+        db.close()
+    assert cli("trust", str(path), "--yes", "--profile", "main") == 0
+    db = AppDB(app_db_path())
+    try:
+        record = db.trust_record(sha, "main")
+    finally:
+        db.close()
+    assert record is not None
+    assert record["ai_review_at"] == "2026-11-28T12:00:00+00:00"
 
 
 def test_CLI_12_no_terminal_no_yes_refuses(

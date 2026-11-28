@@ -64,8 +64,9 @@ export function Review({ wf, profile }: { wf: WorkflowDetail; profile: string })
   const [askFirst, setAskFirst] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const ai = useAIReviewStatus(profile, wf.name, wf.sha256);
-  // AI-SAFETY-REVIEW-9: with AI set up and no review of this version, Trust asks first.
-  const unreviewed = ai.data?.configured === true && ai.data.review == null;
+  // AI-SAFETY-REVIEW-9, -14: with AI set up and no current review of this version (a
+  // script it names may have changed since), Trust asks first.
+  const unreviewed = ai.data?.configured === true && ai.data.review?.current !== true;
   const report = useQuery({
     queryKey: ["safety", profile, wf.name, wf.sha256],
     queryFn: async () =>

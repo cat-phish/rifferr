@@ -76,6 +76,7 @@ export function AIWorkflowReview({
 
   if (status === undefined || !status.configured) return null;
   const review = status.review ?? null;
+  const outdated = review !== null && !review.current;
   const send = (): void => {
     setPreviewOpen(false);
     setCancelled(false);
@@ -90,7 +91,13 @@ export function AIWorkflowReview({
         it. The safety report above is what Rifferr found itself; read it whatever the AI says. The
         AI never trusts a workflow.
       </Text>
-      {review === null && !run.isPending && (
+      {outdated && (
+        <Alert color="yellow" data-testid="ai-review-outdated">
+          Out of date: the workflow, a workflow it calls or a script it uses changed since this
+          review. Run it again to cover the current files.
+        </Alert>
+      )}
+      {(review === null || outdated) && !run.isPending && (
         <Group>
           <Button
             variant="light"

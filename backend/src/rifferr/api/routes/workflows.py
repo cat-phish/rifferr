@@ -22,6 +22,7 @@ from rifferr.api.models import (
     WorkflowSummary,
 )
 from rifferr.api.state import ServerState, State, publish_profile_event
+from rifferr.appdb import AppWorkflowReviews
 from rifferr.beets_config import enabled_plugins
 from rifferr.core.profile import Profile, ProfileError, ProfileLoadError, env_backed_vars
 from rifferr.core.workflow import (
@@ -39,6 +40,7 @@ from rifferr.core.workflow.yamldoc import YamlSyntaxError
 from rifferr.core.workflow.yamldoc import parse as parse_yaml
 from rifferr.engine.executor import may_wait
 from rifferr.profile_store import WORKFLOWS_DIR, atomic_write, load_profile, profile_dir
+from rifferr.review_inputs import review_inputs
 from rifferr.trust import WorkflowFileError, read_workflow_file, workflow_hash
 from rifferr.workflow_calls import called_trust, read_calls
 
@@ -372,9 +374,18 @@ async def trust_workflow(
                 409, "hash_mismatch", f"called workflow '{rel}' changed since it was reviewed"
             )
     workflows = profile_dir(state.config_root, profile) / WORKFLOWS_DIR
-    state.db.trust(c.sha256, str(path), "ui", profile)  # SEC-63: in this profile only
+    # AI-SAFETY-REVIEW-13: note whether this content had an AI review; it covered the
+    # called files too. A record only: it doesn't change what trust does.
+    # Only a review that is still current counts (AI-SAFETY-REVIEW-14).
+    review = AppWorkflowReviews(state.db).get(profile, c.sha256)
+    at = None
+    if review is not None and c.workflow is not None:
+        folder = profile_dir(state.config_root, profile)
+        key = review_inputs(folder, c.sha256, c.workflow, c.calls).key
+        at = review.created_at if key == review.inputs_sha256 else None
+    state.db.trust(c.sha256, str(path), "ui", profile, ai_review_at=at)  # SEC-63: this profile
     for rel, sha in body.called.items():
-        state.db.trust(sha, str(workflows / rel), "ui", profile)
+        state.db.trust(sha, str(workflows / rel), "ui", profile, ai_review_at=at)
     if state.triggers is not None:  # TRIGGERS-2: arm now, not at the next check
         await state.triggers.reconcile()
     return TrustResult(name=name, sha256=c.sha256, called=dict(body.called))

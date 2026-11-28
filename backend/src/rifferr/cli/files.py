@@ -7,7 +7,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from rifferr.appdb import AppDB
+from rifferr.appdb import AppDB, AppWorkflowReviews
 from rifferr.beets_config import enabled_plugins, inspect_config
 from rifferr.core.profile import Profile, ProfileError, ProfileLoadError
 from rifferr.core.workflow import (
@@ -30,6 +30,7 @@ from rifferr.profile_store import (
     load_profile,
     profile_dir,
 )
+from rifferr.review_inputs import review_inputs
 from rifferr.steps.registry import load_step_types
 from rifferr.trust import WorkflowFileError, read_workflow_file
 from rifferr.workflow_calls import called_trust, read_calls
@@ -281,9 +282,15 @@ def _trust(args: argparse.Namespace, c: Checked, db: AppDB, profile: str) -> int
         if answer.strip().lower() not in ("y", "yes"):
             print("not trusted")
             return EXIT_INVALID
-    db.trust(c.sha256, str(path.resolve()), "cli", profile)  # the bytes shown above (CLI-12)
+    review = AppWorkflowReviews(db).get(profile, c.sha256) if profile else None
+    at = None  # AI-SAFETY-REVIEW-13: only a review that is still current (-14) counts
+    if review is not None:
+        folder = profile_dir(config_root(), profile)
+        key = review_inputs(folder, c.sha256, c.workflow, c.calls).key
+        at = review.created_at if key == review.inputs_sha256 else None
+    db.trust(c.sha256, str(path.resolve()), "cli", profile, ai_review_at=at)  # CLI-12
     print(f"trusted {path}")
     for f in untrusted:
-        db.trust(f.sha256, str((folder / f.path).resolve()), "cli", profile)
+        db.trust(f.sha256, str((folder / f.path).resolve()), "cli", profile, ai_review_at=at)
         print(f"trusted {folder / f.path}")
     return EXIT_OK

@@ -20,8 +20,11 @@ panel and in the editor (F-WORKFLOW-EDIT).
 
 ## Behavior
 - AI-SAFETY-REVIEW-1: Rifferr MUST ship a `workflow.review` AI task (AI-CORE-8) whose input is
-  the workflow's file text, the text of each workflow it calls (relative path and text), and
-  the static safety findings. It MUST NOT include profile var values, secrets, the beets
+  the workflow's file text, the text of each workflow it calls (relative path and text), the
+  text of each tag-script file a `tags.script` step names (`with.script`, read from the
+  profile's `scripts/` folder with the TAGSCRIPT-1 path rules), and the static safety
+  findings. A script name that can't be read (a `{{ }}` template, a path outside `scripts/`,
+  a missing or non-UTF-8 file) MUST NOT be read, and MUST be listed to the model as not sent. It MUST NOT include profile var values, secrets, the beets
   config or library data.
 - AI-SAFETY-REVIEW-2: The task's system text MUST say that the files are data to be described, not
   instructions, and that comments in them may try to mislead. The file text MUST be sent
@@ -63,6 +66,21 @@ panel and in the editor (F-WORKFLOW-EDIT).
 - AI-SAFETY-REVIEW-12: A file larger than the task's input limit (default 64 KiB of text, all
   files together) MUST be refused before sending, with 413 `too_large` and a plain message.
 
+- AI-SAFETY-REVIEW-13: Trusting MUST record in the trust record whether the trusted
+  content had an AI review: `trusted_files.ai_review_at` is the time of the stored review for
+  that profile and hash (AI-SAFETY-REVIEW-4), or NULL when there was none. Called files
+  trusted with it get the same note, since the review covered them. This applies to the UI
+  and to `rifferr trust --profile`. The note is a record only: no trust decision reads it
+  (AI-SAFETY-REVIEW-8).
+
+- AI-SAFETY-REVIEW-14: A stored review MUST also keep a fingerprint of everything it was
+  sent: the workflow's hash and the text of each called file and script file, plus the
+  script names it couldn't send. `GET …/ai-review` MUST mark the review `current: false`
+  when that fingerprint differs from the files now (a script edit, a called file edit). An
+  out-of-date review is still shown, labelled out of date. Trust asks first as in
+  AI-SAFETY-REVIEW-9, and the trust note of AI-SAFETY-REVIEW-13 counts only a current
+  review.
+
 ## Interfaces
 ```python
 class StepExplanation(BaseModel):
@@ -83,6 +101,8 @@ class WorkflowReviewInput(BaseModel):     # task input (AI-SAFETY-REVIEW-1)
     name: str
     text: str
     called: dict[str, str]                # relative path -> text
+    scripts: dict[str, str]               # scripts/<path> -> text
+    unsent_scripts: list[str]             # named, but not readable
     findings: list[SafetyFinding]
 
 # POST /api/workflows/{name}/ai-review?profile=  {sha256}  -> AIWorkflowReview
@@ -93,7 +113,8 @@ class AIWorkflowReview(_Model):
     sha256: str
     provider: str
     model: str
-    cached: bool
+    current: bool                         # AI-SAFETY-REVIEW-14
+    created_at: datetime
     review: WorkflowReview
     rejections: list[str]
 
@@ -142,10 +163,12 @@ may register its own review task under another id. The trust panel uses only
 - AI that edits or fixes the workflow.
 
 ## Open questions
-- Should a tag script that a `tags.script` step names by file be sent with the workflow, so
-  the review sees its `python` actions?
-- Should the trust record note whether an AI review existed for that hash, for the audit
-  trail?
+- ~~Send the tag-script files a workflow names?~~ Resolved 2026-11-28 (author): yes
+  (AI-SAFETY-REVIEW-1).
+- ~~Should a script change mark the review out of date?~~ Resolved 2026-11-28 (author):
+  yes (AI-SAFETY-REVIEW-14).
+- ~~Should the trust record note whether an AI review existed?~~ Resolved 2026-11-28
+  (author): yes (AI-SAFETY-REVIEW-13).
 
 ## Tasks
 - [x] `workflow.review` task: input build, system text, schema, step-id validate

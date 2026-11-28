@@ -1756,6 +1756,11 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /**
+             * Current
+             * @description False when the workflow, a file it calls or a script it names changed since the review (AI-SAFETY-REVIEW-14)
+             */
+            current: boolean;
             /** Model */
             model: string;
             /** Provider */

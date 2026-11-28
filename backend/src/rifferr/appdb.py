@@ -521,18 +521,34 @@ class AppDB:
     # -- trust (F-SECURITY) ----------------------------------------------------
 
     def trust(
-        self, sha256: str, path_hint: str, trusted_by: str, profile: str | None = None
+        self,
+        sha256: str,
+        path_hint: str,
+        trusted_by: str,
+        profile: str | None = None,
+        *,
+        ai_review_at: str | None = None,
     ) -> None:
         """Record an explicit user decision to trust this exact content (SECURITY-12) in
         ``profile``; ``None`` or "" trusts it in every profile (SEC-63: only ``rifferr
-        trust`` without ``--profile``, which says so)."""
+        trust`` without ``--profile``, which says so). ``ai_review_at``: when the content's
+        AI review ran, if it had one; a note for the record only (AI-SAFETY-REVIEW-13)."""
         self._conn.execute(
-            "INSERT INTO trusted_files (sha256, profile, path_hint, trusted_at, trusted_by)"
-            " VALUES (?, ?, ?, ?, ?) ON CONFLICT (sha256, profile) DO UPDATE SET"
-            " path_hint = excluded.path_hint, trusted_at = excluded.trusted_at,"
-            " trusted_by = excluded.trusted_by",
-            (sha256, profile or "", path_hint, _now(), trusted_by),
+            "INSERT INTO trusted_files (sha256, profile, path_hint, trusted_at, trusted_by,"
+            " ai_review_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (sha256, profile) DO UPDATE"
+            " SET path_hint = excluded.path_hint, trusted_at = excluded.trusted_at,"
+            " trusted_by = excluded.trusted_by, ai_review_at = excluded.ai_review_at",
+            (sha256, profile or "", path_hint, _now(), trusted_by, ai_review_at),
         )
+
+    def trust_record(self, sha256: str, profile: str) -> dict[str, str | None] | None:
+        """The trust row for this content in exactly ``profile`` ("" for every profile)."""
+        row = self._conn.execute(
+            "SELECT path_hint, trusted_at, trusted_by, ai_review_at FROM trusted_files"
+            " WHERE sha256 = ? AND profile = ?",
+            (sha256, profile),
+        ).fetchone()
+        return dict(row) if row is not None else None
 
     def is_trusted(self, sha256: str, profile: str | None = None) -> bool:
         """Whether this content is trusted in ``profile``: trusted there or in every
@@ -2387,6 +2403,8 @@ class StoredWorkflowReview:
     review: dict[str, Any]
     rejections: list[str]
     created_at: str
+    inputs_sha256: str = ""
+    """Fingerprint of everything the review was sent (AI-SAFETY-REVIEW-14)."""
 
 
 class AppWorkflowReviews:
@@ -2403,7 +2421,8 @@ class AppWorkflowReviews:
     def put(self, r: StoredWorkflowReview) -> None:
         self._conn.execute(
             "INSERT OR REPLACE INTO workflow_ai_reviews (profile, sha256, workflow, provider,"
-            " model, review, rejections, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            " model, review, rejections, created_at, inputs_sha256)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 r.profile,
                 r.sha256,
@@ -2413,6 +2432,7 @@ class AppWorkflowReviews:
                 json.dumps(r.review, ensure_ascii=False),
                 json.dumps(r.rejections, ensure_ascii=False),
                 r.created_at,
+                r.inputs_sha256,
             ),
         )
 
@@ -2432,4 +2452,5 @@ class AppWorkflowReviews:
             review=json.loads(row["review"]),
             rejections=json.loads(row["rejections"]),
             created_at=row["created_at"],
+            inputs_sha256=row["inputs_sha256"],
         )

@@ -25,6 +25,7 @@ const REVIEW: AIWorkflowReview = {
   sha256: SHA,
   provider: "fake",
   model: "m1",
+  current: true,
   created_at: "2026-11-28T12:00:00Z",
   review: {
     summary: "Posts each album's path to example.invalid.",
@@ -150,4 +151,15 @@ test("AI_SAFETY_REVIEW_10 a failed review shows the error and Trust stays", asyn
   expect(await screen.findByTestId("ai-review-error")).toHaveTextContent("HTTP 401: bad key");
   expect(screen.getByRole("button", { name: "Trust this workflow" })).toBeEnabled();
   expect(screen.getByTestId("ai-review-start")).toHaveTextContent("Try again");
+});
+
+test("AI_SAFETY_REVIEW_14 an out-of-date review is shown as such and Trust asks again", async () => {
+  const { calls } = setup({ configured: true, review: { ...REVIEW, current: false } });
+  renderApp(URL);
+  expect(await screen.findByTestId("ai-review-outdated")).toHaveTextContent("Out of date");
+  expect(screen.getByTestId("ai-review-body")).toBeInTheDocument();
+  expect(screen.getByTestId("ai-review-start")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Trust this workflow" }));
+  expect(await screen.findByText("Trust without an AI review?")).toBeInTheDocument();
+  expect(trusts(calls)).toHaveLength(0);
 });

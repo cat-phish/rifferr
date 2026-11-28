@@ -335,6 +335,11 @@
             "title": "Created At",
             "type": "string"
           },
+          "current": {
+            "description": "False when the workflow, a file it calls or a script it names changed since the review (AI-SAFETY-REVIEW-14)",
+            "title": "Current",
+            "type": "boolean"
+          },
           "model": {
             "title": "Model",
             "type": "string"
@@ -362,6 +367,7 @@
           "sha256",
           "provider",
           "model",
+          "current",
           "created_at",
           "review",
           "rejections"

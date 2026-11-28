@@ -1,8 +1,9 @@
 """The ``workflow.review`` AI task: an advisory explanation of a workflow before trusting
 (F-AI-SAFETY-REVIEW).
 
-The model sees the workflow file, the files it calls and the static safety findings, and
-nothing else: no var values, secrets, beets config or library data (AI-SAFETY-REVIEW-1).
+The model sees the workflow file, the files it calls, the tag-script files its
+``tags.script`` steps name, and the static safety findings, and nothing else: no var
+values, secrets, beets config or library data (AI-SAFETY-REVIEW-1).
 Its answer never sets trust and never hides a static finding (AI-SAFETY-REVIEW-7, -8).
 """
 
@@ -55,6 +56,8 @@ class WorkflowReviewInput(BaseModel):
     name: str = Field(max_length=200)
     text: str
     called: dict[str, str] = Field(default_factory=dict[str, str])  # relative path -> text
+    scripts: dict[str, str] = Field(default_factory=dict[str, str])  # scripts/<path> -> text
+    unsent_scripts: list[str] = Field(default_factory=list[str])  # named but not readable
     findings: list[SafetyFindingIn] = Field(default_factory=list[SafetyFindingIn])
     step_ids: list[str] = Field(default_factory=list[str])
 
@@ -85,7 +88,8 @@ class WorkflowReview(BaseModel):
 
 
 def review_size(inp: WorkflowReviewInput) -> int:
-    return len(inp.text) + sum(len(t) for t in inp.called.values())
+    files = [*inp.called.values(), *inp.scripts.values()]
+    return len(inp.text) + sum(len(t) for t in files)
 
 
 def _block(label: str, text: str) -> str:
@@ -97,13 +101,14 @@ def _block(label: str, text: str) -> str:
 
 class WorkflowReviewTask:
     id = REVIEW_TASK
-    prompt_version = 1
+    prompt_version = 2
     input_model = WorkflowReviewInput
     output_model = WorkflowReview
 
     def sends(self, inp: WorkflowReviewInput) -> list[str]:
         sent = [f"workflow file {inp.name}"]
         sent += [f"called workflow {path}" for path in inp.called]
+        sent += [f"script file {path}" for path in inp.scripts]
         sent.append("static safety findings")
         return sent
 
@@ -115,6 +120,12 @@ class WorkflowReviewTask:
             raise ValueError(f"the files are larger than {MAX_REVIEW_CHARS // 1024} KiB of text")
         parts = [_block(f"workflow file {inp.name}", inp.text)]
         parts += [_block(f"called workflow {path}", text) for path, text in inp.called.items()]
+        parts += [_block(f"script file {path}", text) for path, text in inp.scripts.items()]
+        if inp.unsent_scripts:
+            parts.append(
+                "Script files the steps name that the app couldn't send (a template in the "
+                "name, or not found): " + ", ".join(inp.unsent_scripts)
+            )
         if inp.findings:
             listed = "\n".join(
                 f"- [{f.step_id}] {f.kind}: {f.detail}"
