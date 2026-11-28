@@ -785,6 +785,36 @@ class ChoiceDecisionBody(_Model):
     )
 
 
+class ChoiceGroupDecisionBody(_Model):
+    """Decide several choice reviews of one step together (F-CHOICE-GROUPS CHOICE-GROUPS-6,
+    -7). ``option`` is an option's **label** (the reviews' keys differ), or ``custom`` with
+    ``values``. Each review is decided as if alone."""
+
+    ids: list[str] = Field(min_length=1, max_length=500)
+    decision: ChoiceDecision
+    option: str | None = Field(default=None, max_length=200)
+    values: dict[str, FieldValue] | None = Field(default=None, max_length=100)
+    note: str | None = Field(default=None, max_length=2000)
+
+
+ChoiceGroupOutcome = Literal["queued", "decided", "failed", "already_resolved"]
+
+
+class ChoiceGroupResult(_Model):
+    """One review's outcome: ``queued`` (its ``choice_apply`` job applies the choice; an
+    album the choice doesn't change gets no ChangeSet), ``decided`` (skip/reject), or why it
+    wasn't decided. Failed and already-resolved reviews stay as they were."""
+
+    id: str
+    result: ChoiceGroupOutcome
+    job_id: str | None = None
+    reason: str | None = None
+
+
+class ChoiceGroupDecided(_Model):
+    results: list[ChoiceGroupResult]
+
+
 class ChoiceDecided(_Model):
     """``job_id`` is the worker job that applies the choice (``choose``); ``None``
     otherwise."""

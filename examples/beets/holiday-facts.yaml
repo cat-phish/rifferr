@@ -1,0 +1,28 @@
+# Holiday keywords for the reference workflow's `holiday-check` step (F-CHOICE-GROUPS).
+# Copy the `rifferr:` section into your profile's beets config (the folder `beets.beetsdir`
+# in profile.yaml names), merging it with any `rifferr:` keys already there.
+#
+# Each entry is a named album fact (C-ALBUM-FACTS ALBUM-FACTS-2): a beets item query, and
+# `rf_<name>` counts the album's tracks it matches. Items carry the album name, so one query
+# covers both the album name and the track titles; the artist is not checked. `(?i)` makes
+# it ignore case and `\b` matches whole words only. The terms are joined with ` , ` (beets'
+# OR) and quoted, because the regexes contain spaces.
+#
+# Words left out because they flag too many ordinary titles (add them to a list if your
+# library is different):
+#   Christmas: holiday, snow, winter, december, carol, bells, angel(s), star, gift(s),
+#     merry, elf, elves, jul, advent, stocking(s), santa on its own (Santa Monica, Santa Cruz)
+#   Halloween, horror words (very common in punk, goth, metal and psychobilly titles):
+#     ghost(s), ghoul(s), zombie(s), witch(es), vampire(s), werewolf, haunted, haunting,
+#     graveyard, cemetery, pumpkin(s), goblin(s), skeleton(s), creature, thriller,
+#     night of the living dead
+rifferr:
+  album_facts:
+    christmas_hits: >-
+      'title::(?i)\b(christmas|xmas|x-mas|noel|noël|navidad|weihnacht(en)?|kerstmis|yule(tide)?|santa claus|santa baby|saint nick|st\.? nick|sleigh|jingle bells?|mistletoe|reindeer|rudolph|frosty the snowman|nutcracker|silent night|o holy night|deck the halls?|wassail|carols|caroll?ing|nativity|little drummer boy|happy holidays|holiday season|season.?s greetings|winter wonderland|let it snow|twelve days|krampus|grinch|scrooge|chestnuts|tinsel|north pole|hanukk?ah|chanukk?ah)\b'
+      ,
+      'album::(?i)\b(christmas|xmas|x-mas|noel|noël|navidad|weihnacht(en)?|kerstmis|yule(tide)?|santa claus|santa baby|saint nick|st\.? nick|sleigh|jingle bells?|mistletoe|reindeer|rudolph|frosty the snowman|nutcracker|silent night|o holy night|deck the halls?|wassail|carols|caroll?ing|nativity|little drummer boy|happy holidays|holiday season|season.?s greetings|winter wonderland|let it snow|twelve days|krampus|grinch|scrooge|chestnuts|tinsel|north pole|hanukk?ah|chanukk?ah)\b'
+    halloween_hits: >-
+      'title::(?i)\b(hallowe.?en|samhain|all hallows|trick[- ]or[- ]treat(ing)?|jack[- ]o.?[- ]lanterns?|monster mash|d[ií]a de (los )?muertos|october 31(st)?|spook(y|iest))\b'
+      ,
+      'album::(?i)\b(hallowe.?en|samhain|all hallows|trick[- ]or[- ]treat(ing)?|jack[- ]o.?[- ]lanterns?|monster mash|d[ií]a de (los )?muertos|october 31(st)?|spook(y|iest))\b'

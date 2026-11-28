@@ -23,6 +23,8 @@ CustomKind = Literal["text", "list"]
 
 #: The option key of free entry (TAGS-CHOOSE-1).
 CUSTOM = "custom"
+#: How many matching tracks a card lists before "and N more" (CHOICE-GROUPS-12).
+MATCHED_TRACKS_MAX = 20
 
 _FROZEN = ConfigDict(frozen=True, extra="forbid")
 
@@ -94,6 +96,19 @@ class LearnSettings(BaseModel):
     )
 
 
+class MatchedTrack(BaseModel):
+    """A track of the album that ``show_tracks`` matched (CHOICE-GROUPS-12)."""
+
+    model_config = _FROZEN
+
+    item_id: str
+    label: str = Field(description='Track label, "3. Title" (REVIEW-4)')
+    title: str
+    facts: list[str] = Field(
+        default_factory=list[str], description="The named facts this track matched"
+    )
+
+
 class ChoiceReview(BaseModel):
     """An album waiting in the review queue for a choice (TAGS-CHOOSE-3)."""
 
@@ -123,6 +138,23 @@ class ChoiceReview(BaseModel):
     )
     learn: LearnSettings | None = None
     on_reject: ChoiceOnReject = "stop"
+    group_by: str | None = Field(
+        default=None, description="Album field the review queue can group by (CHOICE-GROUPS-1)"
+    )
+    group_value: str | None = Field(
+        default=None, description="The album's group_by value when the review was created"
+    )
+    album: str | None = Field(default=None, description="The album's name, for a group card")
+    year: int | None = Field(default=None, description="The album's year, for a group card")
+    matched_tracks: list[MatchedTrack] = Field(
+        default_factory=list[MatchedTrack],
+        description="Tracks show_tracks matched, at most MATCHED_TRACKS_MAX (CHOICE-GROUPS-12)",
+    )
+    matched_more: int = Field(default=0, description="Matching tracks beyond the list")
+    matched_all: bool = Field(default=False, description="Every track matched")
+    matched_facts: list[str] = Field(
+        default_factory=list[str], description="Facts any track matched, in show_tracks order"
+    )
     state: ChoiceState = "pending"
     created_at: datetime
     decided_by: str | None = None

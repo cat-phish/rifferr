@@ -33,6 +33,8 @@ class ConfigReport:
     unreadable: list[str] = field(default_factory=list)
     plugins: list[str] = field(default_factory=list)
     """Every plugin the config files enable, in order (S-LIBRARY-MOVE LIBRARY-MOVE-6a)."""
+    album_facts: list[str] = field(default_factory=list)
+    """Names under ``rifferr.album_facts`` (ALBUM-FACTS-2), for validation (CHOICE-GROUPS-13)."""
 
     @property
     def needs_trust(self) -> bool:
@@ -58,6 +60,7 @@ def inspect_config(beetsdir: Path) -> ConfigReport:
     keys: list[str] = []
     bad: list[str] = []
     plugins: list[str] = []
+    facts: list[str] = []
     queue = [beetsdir / "config.yaml"]
     seen: set[Path] = set()
     yaml = YAML(typ="safe")
@@ -92,11 +95,15 @@ def inspect_config(beetsdir: Path) -> ConfigReport:
         used = sorted(CODE_PLUGINS.intersection(_plugins(doc.get("plugins"))))
         if used:
             keys.append(f"{name}: plugins: {', '.join(used)}")
+        section = doc.get("rifferr")
+        named = section.get("album_facts") if isinstance(section, dict) else None
+        if isinstance(named, dict):
+            facts += [str(n) for n in named if str(n) not in facts]
         for inc in _plugins(doc.get("include")):
             queue.append((beetsdir / inc).resolve())
     if queue:
         bad.append("too many include files")
-    return ConfigReport(digest.hexdigest(), files, keys, bad, plugins)
+    return ConfigReport(digest.hexdigest(), files, keys, bad, plugins, facts)
 
 
 def enabled_plugins(beetsdir: str | Path | None) -> list[str]:

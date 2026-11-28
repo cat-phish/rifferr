@@ -193,6 +193,11 @@ class LibraryBackend(Protocol):
         built-in ones and the backend's named item counts, all integers."""
         ...
 
+    def album_fact_queries(self) -> Mapping[str, str]:
+        """The named item counts of ALBUM-FACTS-2: fact name (without ``rf_``) → the item
+        query it counts. Read-only (F-CHOICE-GROUPS CHOICE-GROUPS-12)."""
+        ...
+
     def artist_names(self) -> ArtistNames:
         """The artist-name rules facts use (ALBUM-FACTS-7); empty when none are set."""
         ...

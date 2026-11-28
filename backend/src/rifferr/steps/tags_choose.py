@@ -29,6 +29,7 @@ from rifferr.core.changeset import (
 )
 from rifferr.core.choices import (
     CUSTOM,
+    MATCHED_TRACKS_MAX,
     SUGGEST_TASK,
     ChoiceAI,
     ChoiceAISuggestion,
@@ -38,6 +39,7 @@ from rifferr.core.choices import (
     CustomField,
     CustomKind,
     LearnSettings,
+    MatchedTrack,
     SuggestMode,
     SuggestOption,
     SuggestRule,
@@ -45,7 +47,9 @@ from rifferr.core.choices import (
 )
 from rifferr.core.snapshot import AlbumSnapshot, FieldValue, label
 from rifferr.core.workflow.template_fields import TEMPLATE_EXTRA
+from rifferr.core.workflow.validation import ALBUM_FACTS_REF
 from rifferr.engine import StepContext, StepFailure, StepResult
+from rifferr.engine.review import track_labels
 from rifferr.engine.steps import AIUnavailableError, ChoiceRequest
 from rifferr.steps.tagscript import proposal
 from rifferr.tagscript.evaluator import ScriptResult, run_script
@@ -94,6 +98,27 @@ class ChoiceAIParams(BaseModel):
     mode: SuggestMode | None = Field(
         default=None, description="off | unsure | always; Settings can override it"
     )
+
+
+class ShowTracks(BaseModel):
+    """``with.show_tracks``: which of the album's tracks the card lists (CHOICE-GROUPS-12).
+    Exactly one of ``query`` and ``facts``."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    query: str | None = Field(default=None, min_length=1, description="A backend item query")
+    facts: list[str] = Field(
+        default_factory=list[str],
+        description="Named album facts (ALBUM-FACTS-2, without rf_); their queries are used",
+    )
+
+    @model_validator(mode="after")
+    def _one(self) -> Self:
+        if (self.query is None) == (not self.facts):
+            raise ValueError("give exactly one of query and facts")
+        if len(set(self.facts)) != len(self.facts):
+            raise ValueError("facts must be unique")
+        return self
 
 
 class TagsChooseParams(BaseModel):
@@ -147,6 +172,15 @@ class TagsChooseParams(BaseModel):
     )
     ai: ChoiceAIParams | None = Field(
         default=None, description="Offer AI suggestions on the review (F-AI-SUGGEST)"
+    )
+    group_by: FieldName = Field(
+        default="albumartist",
+        description="Album field the review queue can group these reviews by (CHOICE-GROUPS-1)",
+    )
+    show_tracks: ShowTracks | None = Field(
+        default=None,
+        description="List the album's tracks a query or named facts match (CHOICE-GROUPS-12)",
+        json_schema_extra={"x-rifferr-ref": ALBUM_FACTS_REF},
     )
 
     @field_validator("options_from")
@@ -357,6 +391,7 @@ class TagsChooseStep:
                 raise StepFailure(str(exc)) from None
             if params.learn and rules.target is None:
                 raise StepFailure(f"rules file {params.options_from}: learn needs a target")
+        track_queries = _track_queries(params.show_tracks, backend)
         asked = applied = skipped = 0
         choices: list[dict[str, Any]] = []
         for album in ctx.albums():
@@ -365,7 +400,7 @@ class TagsChooseStep:
             try:
                 if params.query is not None and not _matches(backend, params.query, album):
                     continue
-                outcome = await self._album(ctx, params, rules, album)
+                outcome = await self._album(ctx, params, rules, album, track_queries)
             except (QueryError, TemplateError) as exc:
                 ctx.fail_target(album.id, str(exc))
                 continue
@@ -395,6 +430,7 @@ class TagsChooseStep:
         params: TagsChooseParams,
         rules: RulesFile | None,
         album: AlbumSnapshot,
+        track_queries: list[tuple[str | None, str]],
     ) -> dict[str, Any] | None:
         backend = ctx.backend
         offers = _Offers()
@@ -497,6 +533,7 @@ class TagsChooseStep:
                                  offers.offers)  # fmt: skip
             if _auto(ctx, params.ai, ai_input):
                 ai = await _ask(ctx, ai_input, album.id)
+        matched = _matched_tracks(backend, album, track_queries)
         review_id = ctx.request_choice(
             ChoiceRequest(
                 album_id=album.id,
@@ -516,11 +553,95 @@ class TagsChooseStep:
                 on_reject=params.on_reject,
                 ai_input=ai_input,
                 ai=ai,
+                group_by=params.group_by,
+                group_value=_group_value(album.fields.get(params.group_by)),
+                album=_text(album.fields.get("album")),
+                year=_year(album.fields.get("year")),
+                matched_tracks=matched.tracks,
+                matched_more=matched.more,
+                matched_all=matched.all,
+                matched_facts=matched.facts,
             )
         )
         if ai is not None:
             record["ai_suggestions"] = [x.label for x in ai.suggestions]
         return {**record, "review_id": review_id, "chosen": None, "decided_by": None}
+
+
+def _track_queries(
+    show: ShowTracks | None, backend: LibraryBackend
+) -> list[tuple[str | None, str]]:
+    """(fact name or None, item query) pairs for ``show_tracks`` (CHOICE-GROUPS-12, -13)."""
+    if show is None:
+        return []
+    if show.query is not None:
+        return [(None, show.query)]
+    known = backend.album_fact_queries()
+    missing = [f for f in show.facts if f not in known]
+    if missing:
+        names = ", ".join(sorted(known)) or "none"
+        raise StepFailure(
+            f"show_tracks: unknown album fact {', '.join(missing)} (configured: {names})"
+        )
+    return [(f, known[f]) for f in show.facts]
+
+
+class _Matched:
+    def __init__(self) -> None:
+        self.tracks: list[MatchedTrack] = []
+        self.more = 0
+        self.all = False
+        self.facts: list[str] = []
+
+
+def _matched_tracks(
+    backend: LibraryBackend, album: AlbumSnapshot, queries: list[tuple[str | None, str]]
+) -> _Matched:
+    """The album's tracks ``queries`` match, by track label (CHOICE-GROUPS-12). A query
+    that doesn't parse raises QueryError, failing this album only (CHOICE-GROUPS-13)."""
+    out = _Matched()
+    if not queries:
+        return out
+    labels = track_labels(album)
+    hits: list[MatchedTrack] = []
+    for item in album.items:
+        facts = [name for name, query in queries if backend.matches(query, item)]
+        if not facts:
+            continue
+        names = [f for f in facts if f is not None]
+        hits.append(
+            MatchedTrack(
+                item_id=item.id,
+                label=labels.get(item.id, item.id),
+                title=_text(item.fields.get("title")) or "",
+                facts=names,
+            )
+        )
+        out.facts += [f for f in names if f not in out.facts]
+    order = [name for name, _ in queries]
+    out.facts.sort(key=order.index)
+    out.all = bool(hits) and len(hits) == len(album.items)
+    out.tracks = hits[:MATCHED_TRACKS_MAX]
+    out.more = len(hits) - len(out.tracks)
+    return out
+
+
+def _text(value: FieldValue) -> str | None:
+    if value is None or value == "" or isinstance(value, list):
+        return None
+    return str(value)
+
+
+def _year(value: FieldValue) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else None
+
+
+def _group_value(value: FieldValue) -> str | None:
+    """The value a review is grouped by; empty is None (its own group, CHOICE-GROUPS-3)."""
+    if isinstance(value, list):
+        parts = [str(v) for v in value if v not in (None, "")]
+        return "; ".join(parts) or None
+    return _text(value)
 
 
 def _json(value: FieldValue) -> JsonValue:
@@ -602,4 +723,4 @@ async def _ask(ctx: StepContext, inp: ChoiceSuggestInput, album_id: str) -> Choi
     )
 
 
-__all__ = ["CUSTOM", "TagsChooseParams", "TagsChooseStep"]
+__all__ = ["ALBUM_FACTS_REF", "CUSTOM", "ShowTracks", "TagsChooseParams", "TagsChooseStep"]

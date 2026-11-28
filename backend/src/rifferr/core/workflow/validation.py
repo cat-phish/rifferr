@@ -37,15 +37,19 @@ def validate(
     doc: RoundTripDoc | None = None,
     notify_targets: Collection[str] | None = None,
     calls: Calls | None = None,
+    album_facts: Collection[str] | None = None,
 ) -> list[ValidationError]:
     """Every problem with ``wf``. Profile-dependent checks run only when
     ``profile_vars`` is given; capability checks only when ``backend_caps`` is;
     notification target names only when ``notify_targets`` is (S-NOTIFY NOTIFY-13);
+    album fact names only when ``album_facts`` is (F-CHOICE-GROUPS CHOICE-GROUPS-13);
     called workflows (S-SUBWORKFLOW) only when ``calls`` is: their own problems
     follow the caller's, located in their files."""
     errors = _validate_one(
         wf, registry, backend_caps, profile_vars, doc, notify_targets, calls, called=False
     )
+    if album_facts is not None:
+        errors += _check_album_facts(wf, registry, album_facts, doc or RoundTripDoc.detached())
     if calls is None:
         return errors
     errors += calls.errors
@@ -215,6 +219,46 @@ def _check_notify_targets(
                         d.error(
                             ("steps", i, "with", key, j),
                             f"unknown notification target '{v}' (this profile has: {names})",
+                        )
+                    )
+    return errors
+
+
+ALBUM_FACTS_REF = "album-facts"
+"""``json_schema_extra={"x-rifferr-ref": ALBUM_FACTS_REF}`` marks a step parameter naming
+album facts (ALBUM-FACTS-2): a list of names, or a mapping with a ``facts`` list."""
+
+
+def _check_album_facts(
+    wf: Workflow, registry: StepRegistry, known: Collection[str], d: RoundTripDoc
+) -> list[ValidationError]:
+    errors: list[ValidationError] = []
+    for i, step in enumerate(wf.steps):
+        info = registry.get(step.uses)
+        if info is None:
+            continue
+        for name, field in info.params_model.model_fields.items():
+            extra = field.json_schema_extra
+            if not isinstance(extra, dict):
+                continue
+            if cast(dict[str, Any], extra).get("x-rifferr-ref") != ALBUM_FACTS_REF:
+                continue
+            key = field.alias or name
+            value = step.with_.get(key)
+            path: Path = ("steps", i, "with", key)
+            if isinstance(value, Mapping):
+                value = cast(Mapping[str, Any], value).get("facts")
+                path = (*path, "facts")
+            if not isinstance(value, list):
+                continue
+            for j, v in enumerate(cast(list[Any], value)):
+                if isinstance(v, str) and "{{" not in v and v not in known:
+                    names = ", ".join(sorted(known)) or "none"
+                    errors.append(
+                        d.error(
+                            (*path, j),
+                            f"unknown album fact '{v}': name it under rifferr.album_facts in "
+                            f"the profile's beets config (configured: {names})",
                         )
                     )
     return errors

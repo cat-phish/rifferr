@@ -270,6 +270,10 @@ class BeetsBackend:
             album.fields, [i.fields for i in album.items], self.artist_names(), counts
         )
 
+    def album_fact_queries(self) -> Mapping[str, str]:
+        """``rifferr.album_facts`` of the beets config (CHOICE-GROUPS-12)."""
+        return album_fact_config.queries()
+
     def artist_names(self) -> ArtistNames:
         """ALBUM-FACTS-7: ``rifferr.artist_names``, re-read when the file changes."""
         return album_fact_config.load_names(album_fact_config.names_path(self.beetsdir))

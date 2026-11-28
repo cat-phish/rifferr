@@ -263,6 +263,28 @@ steps:
         context: [albumartist, album, year, label]
         guidance: rules/genre-guidance.md
         max_suggestions: 3
+      # On the review page, "Group by albumartist" puts an artist's waiting albums on one
+      # card, to put them all into one bucket at once (F-CHOICE-GROUPS).
+      group_by: albumartist
+  # Holiday albums: deciding a whole artist at once would put a seasonal album into the
+  # artist's usual bucket. An album whose name or any track title has a holiday keyword
+  # waits here, with the matching tracks listed; picking the holiday replaces the bucket
+  # (author, 2026-11-28), Skip keeps it. The keywords are named album facts in the
+  # profile's beets config: copy examples/beets/holiday-facts.yaml there first.
+  - id: holiday-check
+    uses: tags.choose
+    with:
+      query: "rf_christmas_hits:1.. ^genres:Christmas , rf_halloween_hits:1.. ^genres:Halloween"
+      show: [genres, subgenres]
+      show_tracks: { facts: [christmas_hits, halloween_hits] }
+      options:
+        - label: Christmas
+          suggest: { when: "rf_christmas_hits:1.." }
+          actions: [{ set: { genres: [Christmas] } }]
+        - label: Halloween
+          suggest: { when: "rf_halloween_hits:1.." }
+          actions: [{ set: { genres: [Halloween] } }]
+      custom: [genres]
   # Checklist line 6, album art: albums without art get a cover from the providers in
   # the profile's `covers` settings (Cover Art Archive, local images, iTunes and Deezer
   # by default). Every such album waits in the review queue with the ranked covers, best

@@ -402,6 +402,10 @@ class FakeBackend:
         }
         return album_facts(album.fields, [i.fields for i in album.items], self.names, counts)
 
+    def album_fact_queries(self) -> Mapping[str, str]:
+        """``fact_queries`` (CHOICE-GROUPS-12)."""
+        return dict(self.fact_queries)
+
     def artist_names(self) -> ArtistNames:
         """``names``, which tests set (ALBUM-FACTS-7)."""
         return self.names

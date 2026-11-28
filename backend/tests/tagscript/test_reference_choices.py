@@ -215,5 +215,5 @@ def test_TAGS_CHOOSE_9_genre_rules_file_parses_and_ranks() -> None:
 
 
 def test_TAGS_CHOOSE_1_reference_steps_validate() -> None:
-    for step_id in ("artist-names", "album-kind", "dates-missing", "genre-bucket"):
+    for step_id in ("artist-names", "album-kind", "dates-missing", "genre-bucket", "holiday-check"):
         step_params(step_id)

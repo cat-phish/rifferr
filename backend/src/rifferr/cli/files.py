@@ -98,7 +98,12 @@ def check_file(path: Path, registry: StepTypeRegistry, profile: Profile | None) 
         else path.parent
     )
     calls = read_calls(folder, wf, doc, path)
-    errors = validate(wf, registry, None, profile_vars, doc=doc, calls=calls)
+    facts = (
+        inspect_config(Path(profile.beets.beetsdir)).album_facts
+        if profile is not None and profile.beets.beetsdir
+        else None
+    )
+    errors = validate(wf, registry, None, profile_vars, doc=doc, calls=calls, album_facts=facts)
     return Checked(path, text, sha, wf, errors, calls, folder)
 
 

@@ -724,6 +724,14 @@ class Engine:
             known_name_actions=list(request.known_name_actions),
             learn=request.learn,
             on_reject=request.on_reject,
+            group_by=request.group_by,
+            group_value=request.group_value,
+            album=request.album,
+            year=request.year,
+            matched_tracks=list(request.matched_tracks),
+            matched_more=request.matched_more,
+            matched_all=request.matched_all,
+            matched_facts=list(request.matched_facts),
             created_at=self.clock.now(),
             ai_input=request.ai_input,
         )
@@ -738,6 +746,7 @@ class Engine:
             "options": len(review.options),
             "suggested": review.suggested,
             "ai_suggestions": len(review.ai.suggestions) if review.ai else 0,
+            "group_value": review.group_value,  # CHOICE-GROUPS-9
         }
         self._emit(run, "choice.requested", spec.id, data)
         return review.id

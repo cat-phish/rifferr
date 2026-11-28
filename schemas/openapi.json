@@ -1264,6 +1264,162 @@
         "title": "ChoiceDecisionBody",
         "type": "object"
       },
+      "ChoiceGroupDecided": {
+        "additionalProperties": false,
+        "properties": {
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/ChoiceGroupResult"
+            },
+            "title": "Results",
+            "type": "array"
+          }
+        },
+        "required": [
+          "results"
+        ],
+        "title": "ChoiceGroupDecided",
+        "type": "object"
+      },
+      "ChoiceGroupDecisionBody": {
+        "additionalProperties": false,
+        "description": "Decide several choice reviews of one step together (F-CHOICE-GROUPS CHOICE-GROUPS-6,\n-7). ``option`` is an option's **label** (the reviews' keys differ), or ``custom`` with\n``values``. Each review is decided as if alone.",
+        "properties": {
+          "decision": {
+            "enum": [
+              "choose",
+              "skip",
+              "reject"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Ids",
+            "type": "array"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "option": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Option"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "maxProperties": 100,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Values"
+          }
+        },
+        "required": [
+          "ids",
+          "decision"
+        ],
+        "title": "ChoiceGroupDecisionBody",
+        "type": "object"
+      },
+      "ChoiceGroupResult": {
+        "additionalProperties": false,
+        "description": "One review's outcome: ``queued`` (its ``choice_apply`` job applies the choice; an\nalbum the choice doesn't change gets no ChangeSet), ``decided`` (skip/reject), or why it\nwasn't decided. Failed and already-resolved reviews stay as they were.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "result": {
+            "enum": [
+              "queued",
+              "decided",
+              "failed",
+              "already_resolved"
+            ],
+            "title": "Result",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "result"
+        ],
+        "title": "ChoiceGroupResult",
+        "type": "object"
+      },
       "ChoiceOffer": {
         "additionalProperties": false,
         "description": "One option offered for an album (TAGS-CHOOSE-1).",
@@ -1447,6 +1603,18 @@
             ],
             "description": "What an AI suggestion request sends (AI-SUGGEST-2)"
           },
+          "album": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The album's name, for a group card",
+            "title": "Album"
+          },
           "album_id": {
             "title": "Album Id",
             "type": "string"
@@ -1508,6 +1676,30 @@
               }
             ],
             "title": "Decided By"
+          },
+          "group_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Album field the review queue can group by (CHOICE-GROUPS-1)",
+            "title": "Group By"
+          },
+          "group_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The album's group_by value when the review was created",
+            "title": "Group Value"
           },
           "id": {
             "title": "Id",
@@ -1582,6 +1774,34 @@
             ],
             "description": "What the decision added to a rules file (TAGS-CHOOSE-10, -13)",
             "title": "Learned"
+          },
+          "matched_all": {
+            "default": false,
+            "description": "Every track matched",
+            "title": "Matched All",
+            "type": "boolean"
+          },
+          "matched_facts": {
+            "description": "Facts any track matched, in show_tracks order",
+            "items": {
+              "type": "string"
+            },
+            "title": "Matched Facts",
+            "type": "array"
+          },
+          "matched_more": {
+            "default": 0,
+            "description": "Matching tracks beyond the list",
+            "title": "Matched More",
+            "type": "integer"
+          },
+          "matched_tracks": {
+            "description": "Tracks show_tracks matched, at most MATCHED_TRACKS_MAX (CHOICE-GROUPS-12)",
+            "items": {
+              "$ref": "#/components/schemas/MatchedTrack"
+            },
+            "title": "Matched Tracks",
+            "type": "array"
           },
           "message": {
             "anyOf": [
@@ -1685,6 +1905,18 @@
             ],
             "description": "Key of the suggested option",
             "title": "Suggested"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The album's year, for a group card",
+            "title": "Year"
           }
         },
         "required": [
@@ -4919,6 +5151,40 @@
           "medium"
         ],
         "title": "MatchThresholds",
+        "type": "object"
+      },
+      "MatchedTrack": {
+        "additionalProperties": false,
+        "description": "A track of the album that ``show_tracks`` matched (CHOICE-GROUPS-12).",
+        "properties": {
+          "facts": {
+            "description": "The named facts this track matched",
+            "items": {
+              "type": "string"
+            },
+            "title": "Facts",
+            "type": "array"
+          },
+          "item_id": {
+            "title": "Item Id",
+            "type": "string"
+          },
+          "label": {
+            "description": "Track label, \"3. Title\" (REVIEW-4)",
+            "title": "Label",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "label",
+          "title"
+        ],
+        "title": "MatchedTrack",
         "type": "object"
       },
       "MoveConflict": {
@@ -9286,6 +9552,78 @@
         "summary": "Suggest Estimate",
         "tags": [
           "ai"
+        ]
+      }
+    },
+    "/api/choices/decisions": {
+      "post": {
+        "description": "Decide the choice reviews a person ticked on a group card (F-CHOICE-GROUPS\nCHOICE-GROUPS-6 to -8). Each review is decided as if alone, through the same path as\n``POST /choices/{id}/decision``: one ``choice_apply`` job and ChangeSet per album. An\nalbum that doesn't offer the chosen option runs that option's actions (from a review\nthat offers it) on its own values. With ``learn``, the rules file is updated once.",
+        "operationId": "decide_choice_group_api_choices_decisions_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChoiceGroupDecisionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChoiceGroupDecided"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Decide Choice Group",
+        "tags": [
+          "review"
         ]
       }
     },

@@ -2260,6 +2260,12 @@
           "title": "Custom",
           "type": "array"
         },
+        "group_by": {
+          "default": "albumartist",
+          "description": "Album field the review queue can group these reviews by (CHOICE-GROUPS-1)",
+          "title": "Group By",
+          "type": "string"
+        },
         "known_name": {
           "anyOf": [
             {
@@ -2369,6 +2375,19 @@
           },
           "title": "Show",
           "type": "array"
+        },
+        "show_tracks": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/With_tags_choose__ShowTracks"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "List the album's tracks a query or named facts match (CHOICE-GROUPS-12)",
+          "x-rifferr-ref": "album-facts"
         },
         "when_single": {
           "default": "review",
@@ -3508,6 +3527,36 @@
         "set"
       ],
       "title": "SetAction",
+      "type": "object"
+    },
+    "With_tags_choose__ShowTracks": {
+      "additionalProperties": false,
+      "description": "``with.show_tracks``: which of the album's tracks the card lists (CHOICE-GROUPS-12).\nExactly one of ``query`` and ``facts``.",
+      "properties": {
+        "facts": {
+          "description": "Named album facts (ALBUM-FACTS-2, without rf_); their queries are used",
+          "items": {
+            "type": "string"
+          },
+          "title": "Facts",
+          "type": "array"
+        },
+        "query": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A backend item query",
+          "title": "Query"
+        }
+      },
+      "title": "ShowTracks",
       "type": "object"
     },
     "With_tags_choose__SplitAction": {

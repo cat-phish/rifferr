@@ -16,7 +16,7 @@ import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Literal, cast
+from typing import Any, Literal, cast
 
 from pydantic import JsonValue, ValidationError
 
@@ -37,7 +37,7 @@ from rifferr.appdb import (
     Job,
 )
 from rifferr.core.changeset import ChangeSet
-from rifferr.core.choices import ChoiceDecision
+from rifferr.core.choices import ChoiceDecision, ChoiceReview
 from rifferr.core.covers import CoverChoice
 from rifferr.core.files import CleanupChoice
 from rifferr.core.imports import ImportAction
@@ -755,9 +755,19 @@ class WorkerSupervisor:
         note: str | None = None,
         by: str | None = None,
         ai_suggestion: int | None = None,
+        borrowed: tuple[str, list[dict[str, Any]]] | None = None,
+        grouped_by: str | None = None,
+        learn: bool = True,
+        learn_unmatched: list[str] | None = None,
+        checked: bool = False,
+        settle_run: bool = True,
     ) -> str | None:
-        """Answer a choice review (TAGS-CHOOSE-5, -6). ``choose`` queues the worker job that
-        applies the option (or the custom values) as one ChangeSet and returns its id;
+        """Answer a choice review (TAGS-CHOOSE-5, -6). A grouped decision
+        (F-CHOICE-GROUPS CHOICE-GROUPS-6, -8) may pass ``borrowed`` (label, actions) for an
+        album that doesn't offer the chosen option, ``grouped_by`` for the rationale, and
+        ``learn``/``learn_unmatched`` so the rules file is updated once.
+        ``choose`` queues the worker job that applies the option (or the custom values)
+        as one ChangeSet and returns its id;
         ``skip`` lets the album go on unchanged and ``reject`` follows the review's
         ``on_reject`` (``None``). Raises ``KeyError`` (unknown), ``ChoiceResolvedError``
         (decided already), ``ChoiceBusyError`` (a job holds it) or ``ValueError`` while
@@ -768,11 +778,9 @@ class WorkerSupervisor:
         found = store.get(review_id)
         if found is None:
             raise KeyError(review_id)
-        job = self.db.job_for_run(found.run_id)
-        if found.state == "pending" and (job is None or job.state != "waiting_review"):
-            state = job.state if job is not None else "missing"
-            raise ValueError(f"run {found.run_id} is {state}; the choice can't be decided yet")
-        if decision == "choose":
+        if not checked:
+            self.choice_decidable(found)
+        if decision == "choose" and borrowed is None:
             decision_actions(
                 found,
                 option=option,
@@ -791,6 +799,17 @@ class WorkerSupervisor:
                 "by": by,
                 "ai_suggestion": ai_suggestion,
             }
+            if borrowed is not None:
+                payload["borrowed"] = {
+                    "label": borrowed[0],
+                    "actions": cast(JsonValue, borrowed[1]),
+                }
+            if grouped_by is not None:
+                payload["grouped_by"] = grouped_by
+            if not learn:
+                payload["learn"] = False
+            if learn_unmatched is not None:
+                payload["learn_unmatched"] = cast(JsonValue, list(learn_unmatched))
             queued = self.db.submit_job(claimed.profile, "choice_apply", payload, claimed.run_id)
             store.set_claim(review_id, queued.id)
             await self._wake(claimed.profile)
@@ -819,11 +838,24 @@ class WorkerSupervisor:
             },
         )
         lanes.resolve_hold(run_id, review_id)
+        if settle_run:
+            await self.settle_run(run_id, claimed.profile)
+        return None
+
+    def choice_decidable(self, review: ChoiceReview) -> None:
+        """Raise ``ValueError`` while ``review``'s run isn't suspended yet: the step that
+        opened it may still be running (TAGS-CHOOSE-3)."""
+        job = self.db.job_for_run(review.run_id)
+        if review.state == "pending" and (job is None or job.state != "waiting_review"):
+            state = job.state if job is not None else "missing"
+            raise ValueError(f"run {review.run_id} is {state}; the choice can't be decided yet")
+
+    async def settle_run(self, run_id: str, profile: str) -> None:
+        """Requeue or finish a waiting run whose holds were resolved here (LANES-7, -8)."""
         if settle(self.db, run_id, lambda t, step, d: self._emit_run(run_id, t, step, d)) == (
             "requeued"
         ):
-            await self._wake(claimed.profile)
-        return None
+            await self._wake(profile)
 
     # -- move conflicts (S-LIBRARY-MOVE) ----------------------------------------------
 

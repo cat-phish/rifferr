@@ -867,14 +867,26 @@ class Worker:
         emit = self._changeset_emitter(review.run_id, review.step_id)
         changeset_id: str | None = None
         learned: list[str] = []
+        borrowed = payload.get("borrowed")
+        grouped_by = payload.get("grouped_by")
+        grouped = f", grouped by {grouped_by}" if isinstance(grouped_by, str) else ""
         try:
-            label, actions = decision_actions(
-                review,
-                option=option if isinstance(option, str) else None,
-                values=values,
-                known_name=known_name,
-                escape=self.backend.escape_template,
-            )
+            if isinstance(borrowed, dict):  # CHOICE-GROUPS-6: an option this album lacks
+                label = str(borrowed.get("label"))
+                raw_actions = borrowed.get("actions")
+                actions = (
+                    [cast(dict[str, Any], a) for a in raw_actions if isinstance(a, dict)]
+                    if isinstance(raw_actions, list)
+                    else []
+                )
+            else:
+                label, actions = decision_actions(
+                    review,
+                    option=option if isinstance(option, str) else None,
+                    values=values,
+                    known_name=known_name,
+                    escape=self.backend.escape_template,
+                )
             offer = review.option(option) if isinstance(option, str) else None
             remembers = (
                 review.known_name_value
@@ -893,7 +905,7 @@ class Worker:
                 if made is not None:
                     snapshots = SnapshotIndex()
                     snapshots.add([album])
-                    rationale = f"{label} ({from_ai}chosen in review)" + (
+                    rationale = f"{label} ({from_ai}chosen in review{grouped})" + (
                         f": {note}" if note else ""
                     )  # AI-SUGGEST-6: says when the choice was an AI suggestion
                     built = build_changesets(
@@ -927,8 +939,21 @@ class Worker:
                         if outcome.state != "applied":
                             raise ValueError(f"the change was {outcome.state}")
                         changeset_id = cs.id
-            if option == CUSTOM and not known_name and review.learn is not None:
-                learned += self._learn(review, values or {})
+            if (
+                option == CUSTOM
+                and not known_name
+                and review.learn is not None
+                and payload.get("learn") is not False
+            ):
+                unmatched = payload.get("learn_unmatched")
+                if isinstance(unmatched, list):  # CHOICE-GROUPS-8: the group's union, once
+                    review_learn = review.learn.model_copy(
+                        update={"unmatched": [str(v) for v in unmatched]}
+                    )
+                    learned += self._learn(review.model_copy(update={"learn": review_learn}),
+                                           values or {})  # fmt: skip
+                else:
+                    learned += self._learn(review, values or {})
         except Exception as exc:  # the album is gone, or the library refused: still waiting
             log.warning("choice review %s: applying failed: %s", review_id, exc)
             self.choices.set_claim(review_id, None)

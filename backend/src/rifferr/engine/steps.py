@@ -27,6 +27,7 @@ from rifferr.core.choices import (
     ChoiceSuggestInput,
     CustomField,
     LearnSettings,
+    MatchedTrack,
 )
 from rifferr.core.covers import CoverQuery, RankedCandidate
 from rifferr.core.files import BusyFolder, CleanupChoice, CleanupEntry, CleanupOptions
@@ -246,6 +247,14 @@ class ChoiceRequest:
     on_reject: ChoiceOnReject = "stop"
     ai_input: ChoiceSuggestInput | None = None  # F-AI-SUGGEST AI-SUGGEST-2
     ai: ChoiceAI | None = None  # suggestions asked when the review opened (AI-SUGGEST-8)
+    group_by: str | None = None  # F-CHOICE-GROUPS CHOICE-GROUPS-1
+    group_value: str | None = None
+    album: str | None = None
+    year: int | None = None
+    matched_tracks: list[MatchedTrack] = field(default_factory=list[MatchedTrack])
+    matched_more: int = 0  # CHOICE-GROUPS-12
+    matched_all: bool = False
+    matched_facts: list[str] = field(default_factory=list[str])
 
 
 #: The engine's side of ``ctx.request_choice``: request -> review id.

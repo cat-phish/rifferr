@@ -7,7 +7,7 @@ Current values come from the profile's read-only worker (WORKER-11).
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Query
 
@@ -18,6 +18,9 @@ from rifferr.api.models import (
     ChangeSetDetail,
     ChoiceDecided,
     ChoiceDecisionBody,
+    ChoiceGroupDecided,
+    ChoiceGroupDecisionBody,
+    ChoiceGroupResult,
     CleanupDecided,
     CleanupDecisionBody,
     CurrentValues,
@@ -64,7 +67,7 @@ from rifferr.appdb import (
     PruneBusyError,
     PruneResolvedError,
 )
-from rifferr.core.choices import ChoiceReview
+from rifferr.core.choices import CUSTOM, ChoiceReview
 from rifferr.core.files import CleanupDecision
 from rifferr.core.imports import ImportDecision
 from rifferr.core.moves import MoveConflict
@@ -421,6 +424,105 @@ async def hold_gate_edits(gate_id: str, body: GateEditsBody, state: State) -> Re
         return gates.set_edits(gate_id, body.edits)
     except GateResolvedError as exc:
         raise ApiError(409, "already_resolved", str(exc)) from None
+
+
+@router.post(
+    "/choices/decisions",
+    response_model=ChoiceGroupDecided,
+    responses=ERROR_RESPONSES,
+)
+async def decide_choice_group(body: ChoiceGroupDecisionBody, state: State) -> ChoiceGroupDecided:
+    """Decide the choice reviews a person ticked on a group card (F-CHOICE-GROUPS
+    CHOICE-GROUPS-6 to -8). Each review is decided as if alone, through the same path as
+    ``POST /choices/{id}/decision``: one ``choice_apply`` job and ChangeSet per album. An
+    album that doesn't offer the chosen option runs that option's actions (from a review
+    that offers it) on its own values. With ``learn``, the rules file is updated once."""
+    ids = list(dict.fromkeys(body.ids))
+    store = AppChoiceReviews(state.db)
+    reviews = {i: r for i in ids if (r := store.get(i)) is not None}
+    found = list(reviews.values())
+    if len({(r.profile, r.step_id) for r in found}) > 1:
+        raise ApiError(400, "bad_request", "a group decision takes reviews of one step only")
+    if body.decision == "choose" and body.option is None:
+        raise ApiError(400, "bad_request", "choose needs an option")
+    donor: tuple[str, list[dict[str, Any]]] | None = None
+    if body.decision == "choose" and body.option != CUSTOM:
+        offers = [o for r in found for o in r.options if o.label == body.option]
+        if not offers:
+            raise ApiError(400, "bad_request", f"no review offers {body.option!r}")
+        donor = (offers[0].label, list(offers[0].actions))
+    learner: str | None = None
+    union: list[str] = []
+    if body.decision == "choose" and body.option == CUSTOM:
+        learning = [r for r in found if r.learn is not None and r.state == "pending"]
+        if learning:
+            learner = learning[0].id
+            for r in learning:
+                assert r.learn is not None
+                union += [v for v in r.learn.unmatched if v not in union]
+    # Every review is checked before any is decided: deciding one may requeue the run
+    # (LANES-8), after which the rest would look undecidable though their lanes still wait.
+    early: dict[str, ChoiceGroupResult] = {}
+    for review_id in ids:
+        review = reviews.get(review_id)
+        if review is None:
+            early[review_id] = ChoiceGroupResult(id=review_id, result="failed", reason="not found")
+        elif review.state != "pending":
+            early[review_id] = ChoiceGroupResult(
+                id=review_id, result="already_resolved", reason=f"already {review.state}"
+            )
+        else:
+            try:
+                state.supervisor.choice_decidable(review)
+            except ValueError as exc:
+                early[review_id] = ChoiceGroupResult(id=review_id, result="failed", reason=str(exc))
+    results: list[ChoiceGroupResult] = []
+    settle: dict[str, str] = {}
+    for review_id in ids:
+        if review_id in early:
+            results.append(early[review_id])
+            continue
+        review = reviews[review_id]
+        option = body.option
+        borrowed: tuple[str, list[dict[str, Any]]] | None = None
+        if donor is not None:
+            own = next((o for o in review.options if o.label == donor[0]), None)
+            if own is not None:
+                option = own.key
+            else:
+                borrowed = donor
+        try:
+            job_id = await state.supervisor.decide_choice(
+                review_id,
+                body.decision,
+                option=option,
+                values=body.values,
+                note=body.note,
+                by=DECIDER,
+                borrowed=borrowed,
+                grouped_by=review.group_by,
+                learn=learner is None or learner == review_id,
+                learn_unmatched=union if learner == review_id else None,
+                checked=True,
+                settle_run=False,
+            )
+        except ChoiceResolvedError as exc:
+            results.append(
+                ChoiceGroupResult(id=review_id, result="already_resolved", reason=str(exc))
+            )
+            continue
+        except (KeyError, ChoiceBusyError, ChoiceDecisionError, ValueError) as exc:
+            reason = "not found" if isinstance(exc, KeyError) else str(exc)
+            results.append(ChoiceGroupResult(id=review_id, result="failed", reason=reason))
+            continue
+        if job_id is None:
+            settle[review.run_id] = review.profile
+        results.append(
+            ChoiceGroupResult(id=review_id, result="queued" if job_id else "decided", job_id=job_id)
+        )
+    for run_id, profile in settle.items():
+        await state.supervisor.settle_run(run_id, profile)
+    return ChoiceGroupDecided(results=results)
 
 
 @router.get("/choices/{review_id}", response_model=ChoiceReview, responses=ERROR_RESPONSES)
