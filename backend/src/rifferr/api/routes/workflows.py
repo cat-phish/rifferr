@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Query
+from pydantic import JsonValue
 
 from rifferr.api.errors import ERROR_RESPONSES, ApiError, not_found
 from rifferr.api.models import (
@@ -14,8 +16,10 @@ from rifferr.api.models import (
     TrustResult,
     ValidateResult,
     VarInfo,
+    WorkflowCheck,
     WorkflowDetail,
     WorkflowError,
+    WorkflowSave,
     WorkflowStepInfo,
     WorkflowSummary,
 )
@@ -35,12 +39,18 @@ from rifferr.core.workflow import (
 )
 from rifferr.core.workflow.yamldoc import YamlSyntaxError
 from rifferr.core.workflow.yamldoc import parse as parse_yaml
+from rifferr.engine.events import profile_stream
 from rifferr.engine.executor import may_wait
-from rifferr.profile_store import WORKFLOWS_DIR, load_profile, profile_dir
-from rifferr.trust import WorkflowFileError, read_workflow_file
+from rifferr.profile_store import WORKFLOWS_DIR, atomic_write, load_profile, profile_dir
+from rifferr.trust import WorkflowFileError, read_workflow_file, workflow_hash
 from rifferr.workflow_calls import called_trust, read_calls
 
+log = logging.getLogger(__name__)
+
 router = APIRouter(prefix="/api/workflows", tags=["workflows"])
+
+MAX_WORKFLOW_BYTES = 1024 * 1024
+"""WORKFLOW-EDIT-5: the largest file the editor may write."""
 
 
 @dataclass
@@ -90,10 +100,14 @@ def workflow_files(state: ServerState, profile: str) -> dict[str, list[Path]]:
     return files
 
 
-def find_workflow(state: ServerState, profile: str, name: str) -> Path:
-    """Resolve a workflow by file stem (API-3)."""
+def check_name(name: str) -> None:
     if not name or "/" in name or "\\" in name or ".." in name or name.startswith("."):
         raise ApiError(400, "invalid_workflow_name", f"invalid workflow name {name!r}")
+
+
+def find_workflow(state: ServerState, profile: str, name: str) -> Path:
+    """Resolve a workflow by file stem (API-3)."""
+    check_name(name)
     matches = workflow_files(state, profile).get(name, [])
     if not matches:
         raise not_found(f"workflow '{name}' in profile '{profile}'")
@@ -135,13 +149,28 @@ def check(
     Unless ``for_start``, vars that are supplied at start (no default, not set by the
     profile) are reported as ``missing_vars`` instead of errors (API-16).
     """
-    pn = profile.name
     try:
         text, sha = read_workflow_file(path)
     except WorkflowFileError as exc:
-        return Checked(
-            name, path, "", "", None, [ValidationError(str(path), "", str(exc))], profile=pn
-        )
+        err = [ValidationError(str(path), "", str(exc))]
+        return Checked(name, path, "", "", None, err, profile=profile.name)
+    return check_text(state, profile, name, path, text, sha, run_vars, for_start=for_start)
+
+
+def check_text(
+    state: ServerState,
+    profile: Profile,
+    name: str,
+    path: Path,
+    text: str,
+    sha: str,
+    run_vars: dict[str, str],
+    *,
+    for_start: bool = False,
+) -> Checked:
+    """``check`` on text that may not be on disk yet (WORKFLOW-EDIT-8). ``path`` is where
+    the file is or would be, for messages and for resolving called workflows."""
+    pn = profile.name
     try:
         wf, doc = load_workflow(text, str(path))
     except WorkflowLoadError as exc:
@@ -233,7 +262,10 @@ async def validate_workflow(
 ) -> ValidateResult:
     """Validation errors plus the static safety report (API-4, SECURITY-11)."""
     p = get_profile(state, profile)
-    c = check(state, p, name, find_workflow(state, profile, name), {})
+    return validate_result(state, p, check(state, p, name, find_workflow(state, profile, name), {}))
+
+
+def validate_result(state: ServerState, p: Profile, c: Checked) -> ValidateResult:
     plugins = enabled_plugins(p.beets.beetsdir) if c.workflow is not None else []
     findings = (
         safety_report(c.workflow, c.calls, beets_plugins=plugins).findings
@@ -250,7 +282,74 @@ async def validate_workflow(
         sha256=c.sha256,
         trusted=c.trusted(state),
         called=c.called(state),
+        missing_vars=c.missing_vars,
     )
+
+
+@router.post("/check", response_model=ValidateResult, responses=ERROR_RESPONSES)
+async def check_workflow(
+    body: WorkflowCheck, profile: Annotated[str, Query()], state: State
+) -> ValidateResult:
+    """Validate text that isn't saved (WORKFLOW-EDIT-8): nothing is written."""
+    check_name(body.name)
+    p = get_profile(state, profile)
+    path = _target(state, profile, body.name)
+    c = check_text(state, p, body.name, path, body.yaml, workflow_hash(body.yaml), {})
+    return validate_result(state, p, c)
+
+
+def _target(state: ServerState, profile: str, name: str) -> Path:
+    """The file ``name`` is in, or the one a save would create."""
+    matches = workflow_files(state, profile).get(name, [])
+    if len(matches) > 1:
+        names = ", ".join(m.name for m in matches)
+        raise ApiError(409, "ambiguous_workflow_name", f"'{name}' matches {names}")
+    if matches:
+        return matches[0]
+    return profile_dir(state.config_root, profile) / WORKFLOWS_DIR / f"{name}.yaml"
+
+
+def _emit(state: ServerState, profile: str, type_: str, data: dict[str, JsonValue]) -> None:
+    try:
+        event = state.db.append_next(profile_stream(profile), type_, data)
+    except Exception:
+        log.exception("could not store %s", type_)
+        return
+    state.hub.publish(event)
+
+
+@router.put("/{name}", response_model=ValidateResult, responses=ERROR_RESPONSES)
+async def save_workflow(
+    name: str, body: WorkflowSave, profile: Annotated[str, Query()], state: State
+) -> ValidateResult:
+    """Write the text as typed, only over the hash the editor loaded (WORKFLOW-EDIT-2, -3).
+    Invalid text is saved too (-4). Saving never trusts (-6)."""
+    check_name(name)
+    p = get_profile(state, profile)
+    try:
+        data = body.yaml.encode("utf-8")
+    except UnicodeEncodeError:
+        raise ApiError(422, "validation_failed", "the text isn't valid UTF-8") from None
+    if len(data) > MAX_WORKFLOW_BYTES:
+        raise ApiError(413, "too_large", "a workflow file may be at most 1 MiB")
+    path = _target(state, profile, name)
+    exists = path.is_file()
+    if body.sha256 is None and exists:
+        raise ApiError(409, "exists", f"workflow '{name}' already exists in profile '{profile}'")
+    if body.sha256 is not None:
+        if not exists:
+            raise not_found(f"workflow '{name}' in profile '{profile}'")
+        if workflow_hash(path.read_bytes()) != body.sha256:
+            raise ApiError(
+                409, "hash_mismatch", f"workflow '{name}' changed since it was loaded; reload it"
+            )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write(path, data)
+    sha = workflow_hash(data)
+    _emit(state, profile, "workflow.saved", {"profile": profile, "name": name, "sha256": sha})
+    if state.triggers is not None:  # WORKFLOW-EDIT-7: disarm an untrusted change now
+        await state.triggers.reconcile()
+    return validate_result(state, p, check_text(state, p, name, path, body.yaml, sha, {}))
 
 
 @router.post("/{name}/trust", response_model=TrustResult, responses=ERROR_RESPONSES)

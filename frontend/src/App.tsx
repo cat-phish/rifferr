@@ -27,6 +27,7 @@ import { ScriptsPage } from "./pages/ScriptsPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { SignedOut } from "./pages/SignedOut";
 import { WorkflowHubPage } from "./pages/WorkflowHubPage";
+import { WorkflowEditPage } from "./pages/WorkflowEditPage";
 import { WorkflowsPage } from "./pages/WorkflowsPage";
 
 /** Routes (F-UI-SHELL Interfaces). `/` is the queue dashboard (F-DASHBOARD DASHBOARD-14);
@@ -45,6 +46,7 @@ export function App() {
         <Route path="/workflows" element={<ReviewPage hub />} />
         <Route path="/workflows/:name" element={<WorkflowHubPage />} />
         <Route path="/workflow-files" element={<WorkflowsPage />} />
+        <Route path="/workflow-files/:name/edit" element={<WorkflowEditPage />} />
         <Route path="/scripts" element={<ScriptsPage />} />
         <Route path="/scripts/:name" element={<ScriptPage />} />
         <Route path="/library" element={<LibraryPage />} />

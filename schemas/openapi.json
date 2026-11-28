@@ -8311,6 +8311,14 @@
             "title": "Errors",
             "type": "array"
           },
+          "missing_vars": {
+            "description": "Vars with no default that a start must supply",
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Vars",
+            "type": "array"
+          },
           "safety": {
             "items": {
               "$ref": "#/components/schemas/SafetyFinding"
@@ -8472,6 +8480,26 @@
         "title": "WebhookSecretRequest",
         "type": "object"
       },
+      "WorkflowCheck": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "For messages and for resolving called workflows",
+            "title": "Name",
+            "type": "string"
+          },
+          "yaml": {
+            "title": "Yaml",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "yaml"
+        ],
+        "title": "WorkflowCheck",
+        "type": "object"
+      },
       "WorkflowDetail": {
         "additionalProperties": false,
         "properties": {
@@ -8589,6 +8617,33 @@
           "message"
         ],
         "title": "WorkflowError",
+        "type": "object"
+      },
+      "WorkflowSave": {
+        "additionalProperties": false,
+        "properties": {
+          "sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Hash of the text the editor loaded; 409 hash_mismatch if the file changed. null creates a new file (409 exists if one is there)",
+            "title": "Sha256"
+          },
+          "yaml": {
+            "title": "Yaml",
+            "type": "string"
+          }
+        },
+        "required": [
+          "yaml",
+          "sha256"
+        ],
+        "title": "WorkflowSave",
         "type": "object"
       },
       "WorkflowStepInfo": {
@@ -14885,6 +14940,89 @@
         ]
       }
     },
+    "/api/workflows/check": {
+      "post": {
+        "description": "Validate text that isn't saved (WORKFLOW-EDIT-8): nothing is written.",
+        "operationId": "check_workflow_api_workflows_check_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "profile",
+            "required": true,
+            "schema": {
+              "title": "Profile",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkflowCheck"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidateResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Check Workflow",
+        "tags": [
+          "workflows"
+        ]
+      }
+    },
     "/api/workflows/{name}": {
       "get": {
         "operationId": "get_workflow_api_workflows__name__get",
@@ -14961,6 +15099,96 @@
           }
         },
         "summary": "Get Workflow",
+        "tags": [
+          "workflows"
+        ]
+      },
+      "put": {
+        "description": "Write the text as typed, only over the hash the editor loaded (WORKFLOW-EDIT-2, -3).\nInvalid text is saved too (-4). Saving never trusts (-6).",
+        "operationId": "save_workflow_api_workflows__name__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "profile",
+            "required": true,
+            "schema": {
+              "title": "Profile",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkflowSave"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidateResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Save Workflow",
         "tags": [
           "workflows"
         ]

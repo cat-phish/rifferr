@@ -141,6 +141,22 @@ class ValidateResult(_Model):
     sha256: str
     trusted: bool
     called: list[CalledWorkflow] = Field(default_factory=list[CalledWorkflow])
+    missing_vars: list[str] = Field(
+        default_factory=list[str], description="Vars with no default that a start must supply"
+    )
+
+
+class WorkflowSave(_Model):
+    yaml: str
+    sha256: str | None = Field(
+        description="Hash of the text the editor loaded; 409 hash_mismatch if the file "
+        "changed. null creates a new file (409 exists if one is there)",
+    )
+
+
+class WorkflowCheck(_Model):
+    name: str = Field(description="For messages and for resolving called workflows")
+    yaml: str
 
 
 class TrustRequest(_Model):

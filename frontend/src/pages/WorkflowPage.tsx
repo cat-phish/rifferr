@@ -56,7 +56,8 @@ export function WorkflowPage() {
  * Import review (UI-SHELL-4): YAML, hash and the full safety report, then an explicit
  * Trust that names the hash shown. A changed file reloads the review instead.
  */
-function Review({ wf, profile }: { wf: WorkflowDetail; profile: string }) {
+/** The review-and-trust panel (SECURITY-12), also shown after an editor save. */
+export function Review({ wf, profile }: { wf: WorkflowDetail; profile: string }) {
   const queryClient = useQueryClient();
   const [changed, setChanged] = useState(false);
   const report = useQuery({

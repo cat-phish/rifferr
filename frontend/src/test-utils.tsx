@@ -1,6 +1,6 @@
 import { render } from "@testing-library/react";
 import { useEffect } from "react";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router";
+import { Route, RouterProvider, Routes, createMemoryRouter, useLocation } from "react-router";
 import { vi } from "vitest";
 import { auth } from "./api/auth";
 import { App } from "./App";
@@ -63,14 +63,25 @@ export const currentLocation = (): string => seen.location;
 
 export function renderApp(route = "/") {
   auth.reset();
+  const router = createMemoryRouter(
+    [
+      {
+        path: "*",
+        element: (
+          <>
+            <App />
+            <Routes>
+              <Route path="*" element={<LocationProbe />} />
+            </Routes>
+          </>
+        ),
+      },
+    ],
+    { initialEntries: [route] },
+  );
   return render(
     <Providers client={newQueryClient()} env="test">
-      <MemoryRouter initialEntries={[route]}>
-        <App />
-        <Routes>
-          <Route path="*" element={<LocationProbe />} />
-        </Routes>
-      </MemoryRouter>
+      <RouterProvider router={router} />
     </Providers>,
   );
 }

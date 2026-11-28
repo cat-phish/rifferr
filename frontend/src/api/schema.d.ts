@@ -1456,6 +1456,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/workflows/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Workflow
+         * @description Validate text that isn't saved (WORKFLOW-EDIT-8): nothing is written.
+         */
+        post: operations["check_workflow_api_workflows_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/workflows/{name}": {
         parameters: {
             query?: never;
@@ -1465,7 +1485,12 @@ export interface paths {
         };
         /** Get Workflow */
         get: operations["get_workflow_api_workflows__name__get"];
-        put?: never;
+        /**
+         * Save Workflow
+         * @description Write the text as typed, only over the hash the editor loaded (WORKFLOW-EDIT-2, -3).
+         *     Invalid text is saved too (-4). Saving never trusts (-6).
+         */
+        put: operations["save_workflow_api_workflows__name__put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -4811,6 +4836,11 @@ export interface components {
             called?: components["schemas"]["CalledWorkflow"][];
             /** Errors */
             errors: components["schemas"]["WorkflowError"][];
+            /**
+             * Missing Vars
+             * @description Vars with no default that a start must supply
+             */
+            missing_vars?: string[];
             /** Safety */
             safety: components["schemas"]["SafetyFinding"][];
             /** Sha256 */
@@ -4872,6 +4902,16 @@ export interface components {
              */
             replace: boolean;
         };
+        /** WorkflowCheck */
+        WorkflowCheck: {
+            /**
+             * Name
+             * @description For messages and for resolving called workflows
+             */
+            name: string;
+            /** Yaml */
+            yaml: string;
+        };
         /** WorkflowDetail */
         WorkflowDetail: {
             /**
@@ -4916,6 +4956,16 @@ export interface components {
             message: string;
             /** Path */
             path: string;
+        };
+        /** WorkflowSave */
+        WorkflowSave: {
+            /**
+             * Sha256
+             * @description Hash of the text the editor loaded; 409 hash_mismatch if the file changed. null creates a new file (409 exists if one is there)
+             */
+            sha256: string | null;
+            /** Yaml */
+            yaml: string;
         };
         /** WorkflowStepInfo */
         WorkflowStepInfo: {
@@ -9466,6 +9516,68 @@ export interface operations {
             };
         };
     };
+    check_workflow_api_workflows_check_post: {
+        parameters: {
+            query: {
+                profile: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkflowCheck"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidateResult"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     get_workflow_api_workflows__name__get: {
         parameters: {
             query: {
@@ -9486,6 +9598,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WorkflowDetail"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    save_workflow_api_workflows__name__put: {
+        parameters: {
+            query: {
+                profile: string;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkflowSave"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidateResult"];
                 };
             };
             /** @description Bad Request */
