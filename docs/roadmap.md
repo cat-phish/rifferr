@@ -224,8 +224,9 @@ frontend, Docker image with PUID/PGID).
 - [ ] C-FOLDER-FACTS: Drafted 2026-11-23 (checklist line 12: vinyl from rip logs, anthology
   choice); open questions for the author.
 - [ ] F-PACKAGING: Drafted 2026-11-23; open questions for the author.
-- [ ] F-CHOICE-GROUPS: Drafted 2026-11-28 (author: genre cards by album artist, then a
-  holiday-keyword check that sends seasonal albums back to review); waiting for approval.
+- [x] F-CHOICE-GROUPS: Drafted 2026-11-28 (author: genre cards by album artist, then a
+  holiday-keyword check that sends seasonal albums back to review). Approved and
+  Implemented 2026-11-28.
 - [x] S-LIBRARY-MOVE (ahead of the main order): Implemented 2026-11-18. Journaled
   rename, move and copy into the library; conflicts wait in review; undo restores moved files.
 

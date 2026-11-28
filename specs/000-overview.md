@@ -67,7 +67,7 @@ A row gets a link once its spec file exists. Build order: [docs/roadmap.md](../d
 | [F-AI-SUGGEST](features/F-AI-SUGGEST.md) | AI suggestions on a choice review | 7 | M4 | Implemented |
 | [F-SETTINGS](features/F-SETTINGS.md) | Settings page, AI section first | 7 | M4 | Implemented |
 | F-AI-CHAT | Chat panel and tools | 7 | M4 | Planned |
-| [F-CHOICE-GROUPS](features/F-CHOICE-GROUPS.md) | Decide choice reviews by album artist; matching tracks on a card | 2a, 4 | M5 | Draft |
+| [F-CHOICE-GROUPS](features/F-CHOICE-GROUPS.md) | Decide choice reviews by album artist; matching tracks on a card | 2a, 4 | M5 | Implemented |
 | F-PACKAGING | PyPI and Docker packaging | 8, 10 | M5 | Planned |
 
 ## Open questions

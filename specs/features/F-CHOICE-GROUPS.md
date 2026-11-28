@@ -1,5 +1,5 @@
 # F-CHOICE-GROUPS: Decide choice reviews by album artist, and show matching tracks
-Status: Draft
+Status: Implemented
 Milestone: M5
 
 ## Context
@@ -127,6 +127,30 @@ class BulkChoiceResult(BaseModel, frozen=True):
 - UI states of a group card: loading, ready, deciding (progress "4 of 9"), partly failed
   (failed rows marked with the reason, still ticked), done (the card disappears).
 
+As implemented (2026-11-28; `rifferr.steps.tags_choose`, `api/routes/review.py`,
+`components/ChoiceGroupView.tsx`):
+- `ChoiceReview` also stores `group_by`, `album`, `year`, `matched_more` and
+  `matched_facts`; `MatchedTrack` has `item_id`. They live in the review's JSON body, so the
+  `choice_reviews` table is unchanged.
+- The route's results are `queued` (a `choice_apply` job carries the choice out; an album
+  the choice doesn't change ends with no ChangeSet), `decided` (skip/reject),
+  `already_resolved` and `failed`. `unchanged` isn't known until the job has run, so it
+  isn't a route result.
+- Every ticked review is checked before any is decided, and runs are settled once at the
+  end. Deciding one album can requeue the run (LANES-8), and the per-review "run is
+  waiting" check would then refuse the rest although their lanes still wait.
+- An album that doesn't offer the chosen label gets that option's actions from a review
+  that does (`borrowed` in the job payload).
+- `learn` (CHOICE-GROUPS-8): the first ticked review that learns gets the union of the
+  unmatched values; the others are told not to learn.
+- Fact names are checked by `rifferr validate --profile` from the beets config files, read
+  without importing beets (`beets_config.inspect_config(...).album_facts`). At run time an
+  unknown name fails the step.
+- The group switch keeps its own state and also writes `?group=` and browser storage. In
+  the workflow hub the URL is rewritten, so storage is what carries it over a reload.
+- When a group decision leaves albums undecided, the step section shows which ones and why,
+  since the group may shrink to single cards once the others leave.
+
 ## Examples
 Reference workflow (`examples/workflows/foobar-style.yaml`):
 ```yaml
@@ -208,17 +232,17 @@ directly. Track titles render as text (REVIEW-QUEUE-17).
 ## Open questions
 1. Should the group switch default to on for big batches (e.g. 20 or more pending cards in
    the tab)? This draft defaults to off.
-2. Fact queries: a beets item query mixing `,` (OR) with field regexes needs quoting that
-   survives the beets config, ALBUM-FACTS-2's parser and the step `query`'s `^` (NOT). A
-   beets contract test pins whatever works. If OR can't combine with NOT in one `query`, the
-   example uses two steps (`christmas-check`, `halloween-check`) instead.
+2. ~~Fact queries with OR and NOT?~~ Resolved 2026-11-28 while implementing: beets parses
+   ` , ` as OR between groups of AND terms, `^` negates one term, and quoted regexes with
+   spaces survive the beets config. One step covers both holidays. Pinned by
+   `tests/backends/beets/test_choice_groups.py`, which reads the example files themselves.
 
 ## Tasks
-- [ ] Model: `group_by`, `show_tracks`; validation of fact names (CHOICE-GROUPS-1, -12, -13)
-- [ ] `LibraryBackend.album_fact_queries`; FakeBackend and beets; contract test for OR/NOT queries
-- [ ] Step stores `group_value` and matched tracks; choice store columns
-- [ ] `POST /api/choices/decisions`; per-album jobs; results; `learn` once (CHOICE-GROUPS-6, -8)
-- [ ] Group switch, group card, live join, matching tracks list; Vitest
-- [ ] Playwright spec (CHOICE-GROUPS-11)
-- [ ] Example workflow steps, `examples/beets/holiday-facts.yaml`, `docs/coverage.md` line 14
-- [ ] Regenerate schemas and the TS client
+- [x] Model: `group_by`, `show_tracks`; validation of fact names (CHOICE-GROUPS-1, -12, -13)
+- [x] `LibraryBackend.album_fact_queries`; FakeBackend and beets; contract test for OR/NOT queries
+- [x] Step stores `group_value` and matched tracks; choice store columns
+- [x] `POST /api/choices/decisions`; per-album jobs; results; `learn` once (CHOICE-GROUPS-6, -8)
+- [x] Group switch, group card, live join, matching tracks list; Vitest
+- [x] Playwright spec (CHOICE-GROUPS-11)
+- [x] Example workflow steps, `examples/beets/holiday-facts.yaml`, `docs/coverage.md` line 14
+- [x] Regenerate schemas and the TS client
