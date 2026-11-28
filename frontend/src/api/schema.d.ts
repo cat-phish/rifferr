@@ -228,6 +228,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/choices/decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide Choice Group
+         * @description Decide the choice reviews a person ticked on a group card (F-CHOICE-GROUPS
+         *     CHOICE-GROUPS-6 to -8). Each review is decided as if alone, through the same path as
+         *     ``POST /choices/{id}/decision``: one ``choice_apply`` job and ChangeSet per album. An
+         *     album that doesn't offer the chosen option runs that option's actions (from a review
+         *     that offers it) on its own values. With ``learn``, the rules file is updated once.
+         */
+        post: operations["decide_choice_group_api_choices_decisions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/choices/{review_id}": {
         parameters: {
             query?: never;
@@ -2019,6 +2043,53 @@ export interface components {
                 [key: string]: boolean | number | string | string[] | null;
             } | null;
         };
+        /** ChoiceGroupDecided */
+        ChoiceGroupDecided: {
+            /** Results */
+            results: components["schemas"]["ChoiceGroupResult"][];
+        };
+        /**
+         * ChoiceGroupDecisionBody
+         * @description Decide several choice reviews of one step together (F-CHOICE-GROUPS CHOICE-GROUPS-6,
+         *     -7). ``option`` is an option's **label** (the reviews' keys differ), or ``custom`` with
+         *     ``values``. Each review is decided as if alone.
+         */
+        ChoiceGroupDecisionBody: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "choose" | "skip" | "reject";
+            /** Ids */
+            ids: string[];
+            /** Note */
+            note?: string | null;
+            /** Option */
+            option?: string | null;
+            /** Values */
+            values?: {
+                [key: string]: boolean | number | string | string[] | null;
+            } | null;
+        };
+        /**
+         * ChoiceGroupResult
+         * @description One review's outcome: ``queued`` (its ``choice_apply`` job applies the choice; an
+         *     album the choice doesn't change gets no ChangeSet), ``decided`` (skip/reject), or why it
+         *     wasn't decided. Failed and already-resolved reviews stay as they were.
+         */
+        ChoiceGroupResult: {
+            /** Id */
+            id: string;
+            /** Job Id */
+            job_id?: string | null;
+            /** Reason */
+            reason?: string | null;
+            /**
+             * Result
+             * @enum {string}
+             */
+            result: "queued" | "decided" | "failed" | "already_resolved";
+        };
         /**
          * ChoiceOffer
          * @description One option offered for an album (TAGS-CHOOSE-1).
@@ -2096,6 +2167,11 @@ export interface components {
             ai?: components["schemas"]["ChoiceAI"] | null;
             /** @description What an AI suggestion request sends (AI-SUGGEST-2) */
             ai_input?: components["schemas"]["ChoiceSuggestInput"] | null;
+            /**
+             * Album
+             * @description The album's name, for a group card
+             */
+            album?: string | null;
             /** Album Id */
             album_id: string;
             /** Changeset Id */
@@ -2116,6 +2192,16 @@ export interface components {
             decided_at?: string | null;
             /** Decided By */
             decided_by?: string | null;
+            /**
+             * Group By
+             * @description Album field the review queue can group by (CHOICE-GROUPS-1)
+             */
+            group_by?: string | null;
+            /**
+             * Group Value
+             * @description The album's group_by value when the review was created
+             */
+            group_value?: string | null;
             /** Id */
             id: string;
             /**
@@ -2145,6 +2231,28 @@ export interface components {
              * @description What the decision added to a rules file (TAGS-CHOOSE-10, -13)
              */
             learned?: string | null;
+            /**
+             * Matched All
+             * @description Every track matched
+             * @default false
+             */
+            matched_all: boolean;
+            /**
+             * Matched Facts
+             * @description Facts any track matched, in show_tracks order
+             */
+            matched_facts?: string[];
+            /**
+             * Matched More
+             * @description Matching tracks beyond the list
+             * @default 0
+             */
+            matched_more: number;
+            /**
+             * Matched Tracks
+             * @description Tracks show_tracks matched, at most MATCHED_TRACKS_MAX (CHOICE-GROUPS-12)
+             */
+            matched_tracks?: components["schemas"]["MatchedTrack"][];
             /** Message */
             message?: string | null;
             /** Note */
@@ -2178,6 +2286,11 @@ export interface components {
              * @description Key of the suggested option
              */
             suggested?: string | null;
+            /**
+             * Year
+             * @description The album's year, for a group card
+             */
+            year?: number | null;
         };
         /** ChoiceSuggestBody */
         ChoiceSuggestBody: {
@@ -3447,6 +3560,26 @@ export interface components {
             medium: number;
             /** Strong */
             strong: number;
+        };
+        /**
+         * MatchedTrack
+         * @description A track of the album that ``show_tracks`` matched (CHOICE-GROUPS-12).
+         */
+        MatchedTrack: {
+            /**
+             * Facts
+             * @description The named facts this track matched
+             */
+            facts?: string[];
+            /** Item Id */
+            item_id: string;
+            /**
+             * Label
+             * @description Track label, "3. Title" (REVIEW-4)
+             */
+            label: string;
+            /** Title */
+            title: string;
         };
         /**
          * MoveConflict
@@ -5477,6 +5610,66 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChoiceSuggestEstimate"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    decide_choice_group_api_choices_decisions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChoiceGroupDecisionBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChoiceGroupDecided"];
                 };
             };
             /** @description Bad Request */

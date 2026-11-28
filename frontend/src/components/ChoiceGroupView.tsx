@@ -1,0 +1,374 @@
+import {
+  Alert,
+  Anchor,
+  Badge,
+  Button,
+  Card,
+  Checkbox,
+  Group,
+  Radio,
+  Stack,
+  Table,
+  TagsInput,
+  Text,
+  TextInput,
+} from "@mantine/core";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useContext, useState } from "react";
+import { api, ok } from "../api/client";
+import type { ChoiceGroupResult, ChoiceReview, QueueItem } from "../api/types";
+import { type FieldValue, show } from "../lib/grid";
+import { count } from "../lib/review";
+import { hint } from "./ChoiceReviewView";
+import { DecidedContext } from "./Decided";
+import { NoteField } from "./NoteField";
+
+const CUSTOM = "custom";
+
+/** Choice items of one step grouped by their `group_by` value (F-CHOICE-GROUPS
+ * CHOICE-GROUPS-3): one entry per distinct value, ordered by each group's oldest review.
+ * Values compare exactly; an empty value is a group of its own (`value: null`). */
+export type ChoiceGroup = { value: string | null; items: QueueItem[] };
+
+export function groupChoices(items: readonly QueueItem[]): ChoiceGroup[] {
+  const groups = new Map<string, ChoiceGroup>();
+  const sorted = [...items].sort((a, b) => a.created_at.localeCompare(b.created_at));
+  for (const item of sorted) {
+    const value = item.choice_review?.group_value ?? null;
+    const key = value === null ? "\u0000" : `v:${value}`;
+    const group = groups.get(key) ?? { value, items: [] };
+    group.items.push(item);
+    groups.set(key, group);
+  }
+  return [...groups.values()];
+}
+
+/** One option of a group card: the union by label of the ticked albums' options
+ * (CHOICE-GROUPS-5). */
+export type GroupOption = {
+  label: string;
+  offered: number;
+  suggested: number;
+  bestRank: number;
+  order: number;
+};
+
+export function groupOptions(reviews: readonly ChoiceReview[]): {
+  options: GroupOption[];
+  suggested: string | null;
+} {
+  const byLabel = new Map<string, GroupOption>();
+  for (const r of reviews) {
+    const offers = r.options.filter((o) => !o.from_ai);
+    offers.forEach((o, rank) => {
+      const g = byLabel.get(o.label) ?? {
+        label: o.label,
+        offered: 0,
+        suggested: 0,
+        bestRank: rank,
+        order: byLabel.size,
+      };
+      g.offered += 1;
+      g.bestRank = Math.min(g.bestRank, rank);
+      if (o.key === r.suggested) g.suggested += 1;
+      byLabel.set(o.label, g);
+    });
+  }
+  const options = [...byLabel.values()].sort(
+    (a, b) => b.offered - a.offered || a.bestRank - b.bestRank || a.order - b.order,
+  );
+  let suggested: GroupOption | null = null;
+  for (const o of options) if (o.suggested > (suggested?.suggested ?? 0)) suggested = o;
+  return { options, suggested: suggested?.label ?? null };
+}
+
+type Decision = "choose" | "skip" | "reject";
+
+/** A whole group decided at once (CHOICE-GROUPS-4 to -7, -9, -10): the albums with a box
+ * each, the options of the ticked ones, custom entry, and one decision sent for the ticked
+ * albums. Each album is still decided as if alone; failures stay here, ticked. */
+export function ChoiceGroupCard({
+  field,
+  group,
+  onOpen,
+  onFailures,
+}: {
+  field: string;
+  group: ChoiceGroup;
+  onOpen: (itemId: string) => void;
+  /** Albums a decision couldn't decide, reported by the step section: the group may
+   * shrink to single cards once the others leave (CHOICE-GROUPS-6). */
+  onFailures: (failures: { label: string; reason: string }[]) => void;
+}) {
+  const queryClient = useQueryClient();
+  const markDecided = useContext(DecidedContext);
+  // Reviews here when the card first showed start ticked; later ones join unticked and
+  // marked "new", so a decision never takes in an album nobody looked at (CHOICE-GROUPS-9).
+  const [seen] = useState(() => new Set(group.items.map((i) => i.id)));
+  const [unticked, setUnticked] = useState<Set<string>>(() => new Set());
+  const [ticked, setTicked] = useState<Set<string>>(() => new Set());
+  const isTicked = (id: string) => (seen.has(id) ? !unticked.has(id) : ticked.has(id));
+  const toggle = (id: string, on: boolean) => {
+    if (seen.has(id)) {
+      const next = new Set(unticked);
+      if (on) next.delete(id);
+      else next.add(id);
+      setUnticked(next);
+    } else {
+      const next = new Set(ticked);
+      if (on) next.add(id);
+      else next.delete(id);
+      setTicked(next);
+    }
+  };
+  const chosen = group.items.filter((i) => isTicked(i.id));
+  const reviews = chosen.map((i) => i.choice_review).filter((r): r is ChoiceReview => !!r);
+  const { options, suggested } = groupOptions(reviews);
+  const custom = (group.items[0]?.choice_review?.custom ?? []).map((c) => ({
+    ...c,
+    suggestions: c.suggestions ?? [],
+  }));
+  const learns = group.items.some((i) => i.choice_review?.learn != null);
+  const [picked, setPicked] = useState<string | null>(null);
+  const current = picked ?? suggested ?? (options.length === 0 && custom.length ? CUSTOM : "");
+  const [values, setValues] = useState<Record<string, FieldValue>>(() =>
+    Object.fromEntries(custom.map((c) => [c.field, c.kind === "list" ? [] : ""])),
+  );
+  const [note, setNote] = useState("");
+  const [failed, setFailed] = useState<Map<string, string>>(() => new Map());
+  const show_ = group.items[0]?.choice_review?.shown ?? {};
+  const shownFields = Object.keys(show_);
+  const decide = useMutation({
+    mutationFn: async (decision: Decision) =>
+      ok(
+        await api.POST("/api/choices/decisions", {
+          body: {
+            ids: chosen.map((i) => i.id),
+            decision,
+            option: decision === "choose" ? current : null,
+            values: decision === "choose" && current === CUSTOM ? values : null,
+            note: note.trim() || null,
+          },
+        }),
+      ),
+    onSuccess: (res) => {
+      const next = new Map<string, string>();
+      for (const r of res.results as ChoiceGroupResult[]) {
+        if (r.result === "queued" || r.result === "decided") markDecided(r.id, r.job_id);
+        else if (r.result === "failed") next.set(r.id, r.reason ?? "failed");
+      }
+      setFailed(next);
+      onFailures(
+        [...next].map(([id, reason]) => ({
+          label: group.items.find((i) => i.id === id)?.choice_review?.label ?? id,
+          reason,
+        })),
+      );
+      void queryClient.invalidateQueries({ queryKey: ["review"] });
+    },
+  });
+  const busy = decide.isPending;
+  const name = group.value ?? `(no ${field})`;
+  return (
+    <Card withBorder data-testid="choice-group" data-group={name}>
+      <Stack gap="sm">
+        <Group gap="xs">
+          <Text fw={500} data-testid="choice-group-name">
+            {name}
+          </Text>
+          <Text size="sm" c="dimmed" data-testid="choice-group-count">
+            {count(group.items.length, "album")}, {String(chosen.length)} ticked
+          </Text>
+        </Group>
+        <Table withRowBorders verticalSpacing={4} data-testid="choice-group-albums">
+          <Table.Tbody>
+            {group.items.map((item) => {
+              const r = item.choice_review;
+              if (!r) return null;
+              const isNew = !seen.has(item.id);
+              const reason = failed.get(item.id);
+              return (
+                <Table.Tr key={item.id} data-testid="choice-group-album" data-id={item.id}>
+                  <Table.Td w={32}>
+                    <Checkbox
+                      aria-label={`Include ${r.album ?? r.label}`}
+                      checked={isTicked(item.id)}
+                      disabled={busy}
+                      onChange={(e) => {
+                        toggle(item.id, e.currentTarget.checked);
+                      }}
+                    />
+                  </Table.Td>
+                  <Table.Td>
+                    <Group gap={6}>
+                      <Text size="sm">{r.album ?? r.label}</Text>
+                      {r.year != null && (
+                        <Text size="xs" c="dimmed">
+                          {String(r.year)}
+                        </Text>
+                      )}
+                      {isNew && (
+                        <Badge size="xs" variant="light" data-testid="choice-group-new">
+                          new
+                        </Badge>
+                      )}
+                      {(r.matched_tracks ?? []).length > 0 && (
+                        <Badge size="xs" color="orange" variant="light">
+                          {(r.matched_facts ?? []).join(", ") || "matching tracks"}
+                        </Badge>
+                      )}
+                    </Group>
+                    {shownFields.map((f) => (
+                      <Text key={f} size="xs" c="dimmed">
+                        <Text span ff="monospace" size="xs">
+                          {f}
+                        </Text>{" "}
+                        {show(r.shown?.[f] ?? null) || "(empty)"}
+                      </Text>
+                    ))}
+                    {(r.ai?.suggestions ?? []).length > 0 && (
+                      <Text size="xs" c="dimmed" data-testid="choice-group-ai">
+                        AI suggests: {(r.ai?.suggestions ?? []).map((s) => s.label).join(", ")}
+                      </Text>
+                    )}
+                    {reason !== undefined && (
+                      <Text size="xs" c="red" data-testid="choice-group-failed">
+                        {reason}
+                      </Text>
+                    )}
+                  </Table.Td>
+                  <Table.Td w={120} ta="right">
+                    <Anchor
+                      size="xs"
+                      component="button"
+                      onClick={() => {
+                        onOpen(item.id);
+                      }}
+                    >
+                      Its own card
+                    </Anchor>
+                  </Table.Td>
+                </Table.Tr>
+              );
+            })}
+          </Table.Tbody>
+        </Table>
+        <Radio.Group value={current} onChange={setPicked} aria-label="Options for the group">
+          <Stack gap="xs">
+            {options.map((o) => (
+              <div key={o.label} data-testid="choice-group-option">
+                <Radio
+                  value={o.label}
+                  disabled={busy}
+                  label={
+                    <Group gap="xs">
+                      <Text size="sm" fw={500}>
+                        {o.label}
+                      </Text>
+                      {o.label === suggested && (
+                        <Badge size="xs" variant="light">
+                          suggested
+                        </Badge>
+                      )}
+                      <Text size="xs" c="dimmed">
+                        changes {String(o.offered)} of {String(reviews.length)}
+                      </Text>
+                    </Group>
+                  }
+                />
+              </div>
+            ))}
+            {custom.length > 0 && (
+              <div data-testid="choice-group-custom">
+                <Radio
+                  value={CUSTOM}
+                  disabled={busy}
+                  label={
+                    <Text size="sm" fw={500}>
+                      Custom
+                    </Text>
+                  }
+                />
+                {current === CUSTOM && (
+                  <Stack gap="xs" pl={28} pt={4}>
+                    {custom.map((c) =>
+                      c.kind === "list" ? (
+                        <TagsInput
+                          key={c.field}
+                          size="xs"
+                          label={c.field}
+                          value={
+                            Array.isArray(values[c.field]) ? (values[c.field] as string[]) : []
+                          }
+                          onChange={(next) => {
+                            setValues({ ...values, [c.field]: next });
+                          }}
+                          data={c.suggestions}
+                          limit={20}
+                          splitChars={[]}
+                          acceptValueOnBlur
+                          clearable
+                          description={hint(c.suggestions, learns)}
+                        />
+                      ) : (
+                        <TextInput
+                          key={c.field}
+                          size="xs"
+                          label={c.field}
+                          value={show(values[c.field] ?? null)}
+                          onChange={(e) => {
+                            setValues({ ...values, [c.field]: e.currentTarget.value });
+                          }}
+                        />
+                      ),
+                    )}
+                  </Stack>
+                )}
+              </div>
+            )}
+          </Stack>
+        </Radio.Group>
+        {decide.error && <Alert color="red">{decide.error.message}</Alert>}
+        {failed.size > 0 && (
+          <Alert color="red" data-testid="choice-group-failures">
+            {count(failed.size, "album")} could not be decided; they are still ticked.
+          </Alert>
+        )}
+        <NoteField value={note} onChange={setNote} disabled={busy} />
+        <Group gap="xs" justify="flex-end">
+          <Button
+            size="xs"
+            disabled={busy || current === "" || chosen.length === 0}
+            loading={busy && decide.variables === "choose"}
+            onClick={() => {
+              decide.mutate("choose");
+            }}
+          >
+            Apply to {count(chosen.length, "album")}
+          </Button>
+          <Button
+            size="xs"
+            variant="default"
+            disabled={busy || chosen.length === 0}
+            onClick={() => {
+              decide.mutate("skip");
+            }}
+          >
+            Skip {String(chosen.length)}
+          </Button>
+          <Button
+            size="xs"
+            variant="light"
+            color="red"
+            disabled={busy || chosen.length === 0}
+            onClick={() => {
+              decide.mutate("reject");
+            }}
+          >
+            Reject {String(chosen.length)}
+          </Button>
+        </Group>
+      </Stack>
+    </Card>
+  );
+}

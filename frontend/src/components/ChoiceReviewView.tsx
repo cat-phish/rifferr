@@ -111,6 +111,7 @@ export function ChoiceReviewView({ review }: { review: ChoiceReview }) {
           </Table.Tbody>
         </Table>
       )}
+      <MatchingTracks review={review} />
       <Radio.Group value={picked} onChange={setPicked} aria-label="Options">
         <Stack gap="xs">
           {options.map((o) => (
@@ -271,8 +272,45 @@ export function ChoiceReviewView({ review }: { review: ChoiceReview }) {
   );
 }
 
+/** The tracks the step's `show_tracks` matched, so the reviewer sees why the album is here
+ * (F-CHOICE-GROUPS CHOICE-GROUPS-12). Titles render as text (REVIEW-QUEUE-17). */
+export function MatchingTracks({ review }: { review: ChoiceReview }) {
+  const tracks = review.matched_tracks ?? [];
+  const facts = review.matched_facts ?? [];
+  if (tracks.length === 0) return null;
+  const named = (list: readonly string[]) => (list.length > 0 ? ` (${list.join(", ")})` : "");
+  return (
+    <Stack gap={2} data-testid="matching-tracks">
+      <Text size="xs" c="dimmed" fw={500}>
+        Matching tracks
+      </Text>
+      {review.matched_all ? (
+        <Text size="sm" data-testid="matching-all">
+          all {String(tracks.length + review.matched_more)} tracks{named(facts)}
+        </Text>
+      ) : (
+        <>
+          {tracks.map((t) => (
+            <Text key={t.item_id} size="sm" data-testid="matching-track">
+              {t.label}
+              <Text span size="xs" c="dimmed">
+                {named(t.facts ?? [])}
+              </Text>
+            </Text>
+          ))}
+          {review.matched_more > 0 && (
+            <Text size="xs" c="dimmed" data-testid="matching-more">
+              and {String(review.matched_more)} more
+            </Text>
+          )}
+        </>
+      )}
+    </Stack>
+  );
+}
+
 /** The custom input's help (TAGS-CHOOSE-4, -10): known values drop down while typing. */
-function hint(suggestions: string[] | undefined, learns: boolean): string {
+export function hint(suggestions: string[] | undefined, learns: boolean): string {
   if ((suggestions ?? []).length === 0) return "One value per entry; press Enter to add one";
   return learns
     ? "Type to pick a known value, or a new one (remembered); press Enter to add"

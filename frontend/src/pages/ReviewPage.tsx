@@ -9,6 +9,7 @@ import {
   Group,
   Modal,
   Stack,
+  Switch,
   Table,
   Tabs,
   Text,
@@ -21,6 +22,7 @@ import { Link, Navigate, useSearchParams } from "react-router";
 import { api, ok } from "../api/client";
 import { AlbumCheckView } from "../components/AlbumCheck";
 import { CoverPicker } from "../components/CoverPicker";
+import { ChoiceGroupCard, groupChoices } from "../components/ChoiceGroupView";
 import { ChoiceReviewView } from "../components/ChoiceReviewView";
 import { CleanupDecisionView } from "../components/CleanupDecisionView";
 import { FileChangeSetView } from "../components/FileChangeSetView";
@@ -719,8 +721,49 @@ function SelectAll({ items }: { items: QueueItem[] }) {
 }
 
 /** One workflow step's waiting items, oldest first (REVIEW-QUEUE-11, UI-REFRESH-13). */
+/** "Group by <field>" for a choice step's tab (F-CHOICE-GROUPS CHOICE-GROUPS-2): kept in
+ * the URL (`?group=1`) and remembered per step in this browser. */
+function useGroupSwitch(stepId: string | null): [boolean, (on: boolean) => void] {
+  const [params, setParams] = useSearchParams();
+  const key = `rifferr.review.group.${stepId ?? ""}`;
+  const [on, setOn] = useState(() => {
+    const raw = params.get("group");
+    if (raw !== null) return raw === "1";
+    try {
+      return localStorage.getItem(key) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const set = (next: boolean) => {
+    setOn(next);
+    try {
+      localStorage.setItem(key, next ? "1" : "0");
+    } catch {
+      // storage blocked: the switch lasts until reload
+    }
+    setParams(
+      (old) => {
+        const p = new URLSearchParams(old);
+        p.set("group", next ? "1" : "0");
+        return p;
+      },
+      { replace: true },
+    );
+  };
+  return [on, set];
+}
+
 function StepSectionCard({ section, focus }: { section: StepSection; focus: string | null }) {
   const queryClient = useQueryClient();
+  const [, setParams] = useSearchParams();
+  const choices = section.items.filter((i) => i.kind === "choice" && i.choice_review);
+  const groupField = choices[0]?.choice_review?.group_by ?? null;
+  const canGroup = choices.length >= 2 && groupField !== null;
+  const [grouped, setGrouped] = useGroupSwitch(section.stepId ?? null);
+  const grouping = canGroup && grouped;
+  const groups = grouping ? groupChoices(choices) : [];
+  const [groupFailures, setGroupFailures] = useState<{ label: string; reason: string }[]>([]);
   const [confirm, setConfirm] = useState<"accept" | "reject" | null>(null);
   const proposed = section.items.filter((i) => i.kind === "changeset" && i.state === "proposed");
   // A stage of library moves reads "Move all N" (UI-REFRESH-21).
@@ -751,6 +794,17 @@ function StepSectionCard({ section, focus }: { section: StepSection; focus: stri
               {count(section.items.length, "item")}
             </Text>
             <SelectAll items={section.items} />
+            {canGroup && (
+              <Switch
+                size="xs"
+                data-testid="group-switch"
+                label={`Group by ${groupField}`}
+                checked={grouped}
+                onChange={(e) => {
+                  setGrouped(e.currentTarget.checked);
+                }}
+              />
+            )}
           </Group>
           {proposed.length > 0 && (
             <Group gap="xs">
@@ -782,9 +836,50 @@ function StepSectionCard({ section, focus }: { section: StepSection; focus: stri
             {count(failures.length, "item")} could not be decided.
           </Alert>
         )}
-        {section.items.map((item) => (
-          <QueueItemCard key={item.id} item={item} focus={focus} />
-        ))}
+        {groupFailures.length > 0 && (
+          <Alert
+            color="red"
+            data-testid="group-failures"
+            withCloseButton
+            onClose={() => {
+              setGroupFailures([]);
+            }}
+          >
+            {count(groupFailures.length, "album")} could not be decided:{" "}
+            {groupFailures.map((f) => `${f.label} (${f.reason})`).join("; ")}
+          </Alert>
+        )}
+        {grouping
+          ? [
+              ...groups.map((g) =>
+                g.items.length === 1 && g.items[0] !== undefined ? (
+                  <QueueItemCard key={g.items[0].id} item={g.items[0]} focus={focus} />
+                ) : (
+                  <ChoiceGroupCard
+                    key={`group:${g.value ?? ""}`}
+                    field={groupField}
+                    group={g}
+                    onFailures={setGroupFailures}
+                    onOpen={(id) => {
+                      setGrouped(false);
+                      setParams(
+                        (p) => {
+                          const next = new URLSearchParams(p);
+                          next.set("group", "0");
+                          next.set("item", id);
+                          return next;
+                        },
+                        { replace: true },
+                      );
+                    }}
+                  />
+                ),
+              ),
+              ...section.items
+                .filter((i) => !(i.kind === "choice" && i.choice_review))
+                .map((item) => <QueueItemCard key={item.id} item={item} focus={focus} />),
+            ]
+          : section.items.map((item) => <QueueItemCard key={item.id} item={item} focus={focus} />)}
       </Stack>
       <Modal
         opened={confirm !== null}

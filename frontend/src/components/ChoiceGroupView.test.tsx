@@ -1,0 +1,312 @@
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, expect, test } from "vitest";
+import type { components } from "../api/schema";
+import { type Call, FakeEventSource, mockApi, renderApp } from "../test-utils";
+import { groupChoices, groupOptions } from "./ChoiceGroupView";
+
+type S = components["schemas"];
+const PROFILES = [{ name: "main", backend: "beets", vars: [], secrets: [], error: null }];
+const RUN = "01BBBBBBBBBBBBBBBBBBBBBBBB";
+const ALBUM = { scope: "album" as const, id: "album:1" };
+
+function offer(key: string, label: string): S["ChoiceOffer"] {
+  return {
+    key,
+    label,
+    actions: [{ set: { genres: [label] } }],
+    preview: [{ target: ALBUM, field: "genres", before: null, after: [label], deleted: false }],
+    rule: true,
+    from_ai: false,
+    matched: 1,
+  };
+}
+
+function review(
+  id: string,
+  artist: string | null,
+  options: S["ChoiceOffer"][],
+  over: Partial<S["ChoiceReview"]> = {},
+): S["ChoiceReview"] {
+  return {
+    id,
+    profile: "main",
+    run_id: RUN,
+    step_id: "genre-bucket",
+    album_id: `album:${id}`,
+    label: `${artist ?? ""} - ${id}`,
+    album: `Album ${id}`,
+    year: 1994,
+    message: null,
+    shown: { subgenres: ["Punk"] },
+    options,
+    suggested: options[0]?.key ?? null,
+    custom: [{ field: "genres", kind: "list", value: [], suggestions: ["Punk", "Rock"] }],
+    learn: null,
+    on_reject: "stop",
+    group_by: "albumartist",
+    group_value: artist,
+    matched_all: false,
+    matched_more: 0,
+    state: "pending",
+    created_at: `2026-11-28T12:00:0${id.slice(1)}Z`,
+    decided_by: null,
+    decided_at: null,
+    chosen: null,
+    note: null,
+    changeset_id: null,
+    learned: null,
+    ...over,
+  };
+}
+
+function item(r: S["ChoiceReview"]): S["QueueItem"] {
+  return {
+    busy: false,
+    kind: "choice",
+    id: r.id,
+    profile: "main",
+    run_id: RUN,
+    workflow: "foobar-style",
+    step_id: r.step_id,
+    created_at: r.created_at,
+    choice_review: r,
+  };
+}
+
+const THREE = [
+  review("c1", "Bad Religion", [offer("r0", "Punk"), offer("r1", "Rock")]),
+  review("c2", "Bad Religion", [offer("r0", "Punk")]),
+  review("c3", "Bad Religion", [offer("r1", "Rock")], { suggested: "r1" }),
+  review("c4", "Slowdive", [offer("r2", "Shoegaze")]),
+];
+
+function setup(reviews: S["ChoiceReview"][]) {
+  return mockApi({
+    "GET /api/profiles": () => PROFILES,
+    "GET /api/review": () => reviews.map(item),
+    "POST /api/choices/decisions": (call: Call) => {
+      const body = call.body as { ids: string[] };
+      return { results: body.ids.map((id) => ({ id, result: "queued", job_id: `j-${id}` })) };
+    },
+  });
+}
+
+const posted = (calls: Call[]) =>
+  calls
+    .filter((c) => c.method === "POST" && c.path === "/api/choices/decisions")
+    .map((c) => c.body);
+
+beforeEach(() => {
+  window.localStorage.clear();
+});
+
+/** The switch remembered on for the genre step (CHOICE-GROUPS-2). */
+const grouped = () => {
+  window.localStorage.setItem("rifferr.review.group.genre-bucket", "1");
+};
+
+test("CHOICE_GROUPS_3 groups by value, oldest first; empty is its own group", () => {
+  const groups = groupChoices(
+    [...THREE, review("c5", null, []), review("c6", "bad religion", [])].map(item),
+  );
+  expect(groups.map((g) => [g.value, g.items.length])).toEqual([
+    ["Bad Religion", 3],
+    ["Slowdive", 1],
+    [null, 1],
+    ["bad religion", 1],
+  ]);
+});
+
+test("CHOICE_GROUPS_5 options are the union, most albums first, suggestion by majority", () => {
+  const { options, suggested } = groupOptions(THREE.slice(0, 3));
+  expect(options.map((o) => [o.label, o.offered])).toEqual([
+    ["Punk", 2],
+    ["Rock", 2],
+  ]);
+  expect(suggested).toBe("Punk"); // c1 and c2 suggest Punk, c3 Rock
+  expect(
+    groupOptions([review("x", "A", [offer("r0", "Punk")], { suggested: null })]).suggested,
+  ).toBe(null);
+});
+
+test("CHOICE_GROUPS_2 the switch shows only with two or more choices; off keeps cards", async () => {
+  setup(THREE);
+  renderApp("/review?profile=main");
+  expect(await screen.findAllByTestId("choice-review")).toHaveLength(4);
+  expect(screen.queryByTestId("choice-group")).toBeNull();
+  fireEvent.click(screen.getByRole("switch", { name: "Group by albumartist" }));
+  const group = await screen.findByTestId("choice-group");
+  expect(within(group).getByTestId("choice-group-name")).toHaveTextContent("Bad Religion");
+  expect(within(group).getAllByTestId("choice-group-album")).toHaveLength(3);
+  expect(screen.getAllByTestId("choice-review")).toHaveLength(1); // Slowdive alone: own card
+  expect(window.localStorage.getItem("rifferr.review.group.genre-bucket")).toBe("1");
+});
+
+test("CHOICE_GROUPS_4_6 unticked albums stay out; the decision names the label", async () => {
+  const { calls } = setup(THREE);
+  grouped();
+  renderApp("/review?profile=main");
+  const group = await screen.findByTestId("choice-group");
+  fireEvent.click(within(group).getByRole("checkbox", { name: "Include Album c3" }));
+  expect(within(group).getByTestId("choice-group-count")).toHaveTextContent("3 albums, 2 ticked");
+  const [punk] = within(group).getAllByTestId("choice-group-option");
+  expect(punk).toHaveTextContent("Punksuggestedchanges 2 of 2");
+  fireEvent.click(within(group).getByRole("button", { name: "Apply to 2 albums" }));
+  await waitFor(() => {
+    expect(posted(calls)).toHaveLength(1);
+  });
+  expect(posted(calls)).toEqual([
+    { ids: ["c1", "c2"], decision: "choose", option: "Punk", values: null, note: null },
+  ]);
+});
+
+test("CHOICE_GROUPS_6 custom values go to every ticked album", async () => {
+  const text = { custom: [{ field: "label", kind: "text" as const, value: null }] };
+  const { calls } = setup(THREE.slice(0, 2).map((r) => ({ ...r, ...text })));
+  grouped();
+  renderApp("/review?profile=main");
+  const group = await screen.findByTestId("choice-group");
+  fireEvent.click(within(within(group).getByTestId("choice-group-custom")).getByRole("radio"));
+  fireEvent.change(within(group).getByLabelText("label"), { target: { value: "Epitaph" } });
+  fireEvent.click(within(group).getByRole("button", { name: "Apply to 2 albums" }));
+  await waitFor(() => {
+    expect(posted(calls)).toHaveLength(1);
+  });
+  expect(posted(calls)[0]).toMatchObject({
+    ids: ["c1", "c2"],
+    option: "custom",
+    values: { label: "Epitaph" },
+  });
+});
+
+test("CHOICE_GROUPS_6 failed albums are reported and stay", async () => {
+  mockApi({
+    "GET /api/profiles": () => PROFILES,
+    "GET /api/review": () => THREE.slice(0, 2).map(item),
+    "POST /api/choices/decisions": () => ({
+      results: [
+        { id: "c1", result: "queued", job_id: "j1" },
+        { id: "c2", result: "failed", reason: "the album is gone" },
+      ],
+    }),
+  });
+  grouped();
+  renderApp("/review?profile=main");
+  const group = await screen.findByTestId("choice-group");
+  fireEvent.click(within(group).getByRole("button", { name: "Skip 2" }));
+  expect(await screen.findByTestId("group-failures")).toHaveTextContent(
+    "1 album could not be decided: Bad Religion - c2 (the album is gone)",
+  );
+});
+
+test("CHOICE_GROUPS_10 AI suggestions show per album, never preselected", async () => {
+  const ai: S["ChoiceAI"] = {
+    suggestions: [
+      {
+        rank: 1,
+        label: "Skate Punk",
+        option: null,
+        rule: null,
+        values: {},
+        new: true,
+        confidence: 0.6,
+        rationale: "",
+      },
+    ],
+    provider: "fake",
+    model: "m",
+    prompt_version: 1,
+    usage: {},
+    cached: false,
+    auto: true,
+    at: null,
+    error: null,
+  };
+  setup([
+    THREE[0] as S["ChoiceReview"],
+    { ...(THREE[1] as S["ChoiceReview"]), ai, suggested: null },
+  ]);
+  grouped();
+  renderApp("/review?profile=main");
+  const group = await screen.findByTestId("choice-group");
+  expect(within(group).getByTestId("choice-group-ai")).toHaveTextContent("AI suggests: Skate Punk");
+  const [punk] = within(group).getAllByTestId("choice-group-option");
+  expect(within(punk as HTMLElement).getByRole("radio")).toBeChecked(); // the rules' Punk
+});
+
+test("CHOICE_GROUPS_12 a card lists its matching tracks", async () => {
+  setup([
+    review("c1", "Bad Religion", [offer("o0", "Christmas")], {
+      matched_tracks: [
+        { item_id: "i2", label: "2. Sleigh Ride", title: "Sleigh Ride", facts: ["christmas_hits"] },
+      ],
+      matched_facts: ["christmas_hits"],
+      matched_more: 2,
+    }),
+  ]);
+  renderApp("/review?profile=main");
+  const tracks = await screen.findByTestId("matching-tracks");
+  expect(within(tracks).getByTestId("matching-track")).toHaveTextContent(
+    "2. Sleigh Ride (christmas_hits)",
+  );
+  expect(within(tracks).getByTestId("matching-more")).toHaveTextContent("and 2 more");
+});
+
+test("CHOICE_GROUPS_12 every track matching reads all N tracks", async () => {
+  setup([
+    review("c1", "Bad Religion", [offer("o0", "Christmas")], {
+      matched_tracks: [
+        { item_id: "i1", label: "1. A", title: "A", facts: ["christmas_hits"] },
+        { item_id: "i2", label: "2. B", title: "B", facts: ["christmas_hits"] },
+      ],
+      matched_facts: ["christmas_hits"],
+      matched_all: true,
+    }),
+  ]);
+  renderApp("/review?profile=main");
+  expect(await screen.findByTestId("matching-all")).toHaveTextContent(
+    "all 2 tracks (christmas_hits)",
+  );
+});
+
+test("CHOICE_GROUPS_9 a review that arrives later joins unticked, marked new", async () => {
+  let reviews = THREE.slice(0, 2);
+  const { calls } = mockApi({
+    "GET /api/profiles": () => PROFILES,
+    "GET /api/review": () => reviews.map(item),
+    "POST /api/choices/decisions": () => ({ results: [] }),
+  });
+  grouped();
+  renderApp("/review?profile=main");
+  const group = await screen.findByTestId("choice-group");
+  expect(within(group).getAllByTestId("choice-group-album")).toHaveLength(2);
+  reviews = THREE.slice(0, 3);
+  act(() => {
+    FakeEventSource.last("/api/events").emit(
+      "choice.requested",
+      {
+        seq: 9,
+        ts: "2026-11-28T12:00:09Z",
+        run_id: RUN,
+        type: "choice.requested",
+        step_id: "genre-bucket",
+        data: { review_id: "c3", group_value: "Bad Religion" },
+      },
+      9,
+    );
+  });
+  await waitFor(() => {
+    expect(within(group).getAllByTestId("choice-group-album")).toHaveLength(3);
+  });
+  const late = within(group)
+    .getAllByTestId("choice-group-album")
+    .find((row) => row.getAttribute("data-id") === "c3");
+  expect(late).toBeDefined();
+  expect(within(late as HTMLElement).getByTestId("choice-group-new")).toBeVisible();
+  expect(within(late as HTMLElement).getByRole("checkbox")).not.toBeChecked();
+  fireEvent.click(within(group).getByRole("button", { name: "Skip 2" }));
+  await waitFor(() => {
+    expect(posted(calls)).toHaveLength(1);
+  });
+  expect(posted(calls)[0]).toMatchObject({ ids: ["c1", "c2"], decision: "skip" });
+});

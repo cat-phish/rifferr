@@ -43,6 +43,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     dashboard: join(root, "dashboard-inbox"),
     covers: join(root, "covers-inbox"),
     choices: join(root, "choices-inbox"),
+    groups: join(root, "groups-inbox"),
     ai: join(root, "ai-inbox"),
     moves: join(root, "moves-inbox"),
     moved: join(root, "moved-library"),
@@ -73,6 +74,12 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
       recursive: true,
     },
   );
+  // Three albums by one album artist for the grouped choice test (CHOICE-GROUPS-11).
+  for (const fixture of ["album-flac", "single-mp3", "single-m4a"]) {
+    cpSync(join(backend, "tests", "fixtures", "audio", fixture), join(dirs.groups, fixture), {
+      recursive: true,
+    });
+  }
   // Two albums in one folder for the lanes test (LANES-15).
   for (const fixture of ["album-flac", "single-mp3"]) {
     cpSync(join(backend, "tests", "fixtures", "audio", fixture), join(dirs.lanes, fixture), {
@@ -241,6 +248,10 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     join(dirs.config, "profiles", "main", "workflows", "import-flow.yaml"),
   );
   cpSync(
+    join(here, "groups-flow.yaml"),
+    join(dirs.config, "profiles", "main", "workflows", "groups-flow.yaml"),
+  );
+  cpSync(
     join(here, "lanes-flow.yaml"),
     join(dirs.config, "profiles", "main", "workflows", "lanes-flow.yaml"),
   );
@@ -310,6 +321,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   process.env.RIFFERR_E2E_DASHBOARD = dirs.dashboard;
   process.env.RIFFERR_E2E_COVERS_INBOX = dirs.covers;
   process.env.RIFFERR_E2E_CHOICES_INBOX = dirs.choices;
+  process.env.RIFFERR_E2E_GROUPS_INBOX = dirs.groups;
   process.env.RIFFERR_E2E_AI_INBOX = dirs.ai;
   process.env.RIFFERR_E2E_MOVES_INBOX = dirs.moves;
   process.env.RIFFERR_E2E_MOVED_LIBRARY = dirs.moved;

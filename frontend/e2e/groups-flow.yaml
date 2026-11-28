@@ -1,0 +1,26 @@
+# Workflow for the grouped choice e2e test (F-CHOICE-GROUPS CHOICE-GROUPS-11): import three
+# albums by one album artist, then choose a genre bucket for them as a group.
+name: groups-flow
+description: Import three albums by one artist, then choose their genre as a group.
+vars:
+  inbox:
+    description: Folder with album folders to import
+steps:
+  - id: import
+    uses: beets.import
+    with:
+      path: "{{ vars.inbox }}"
+      # Other tests import the same files: their own album artist keeps these albums from
+      # being duplicates of theirs.
+      set: { albumartist: Group Artist }
+      options: { duplicate_action: keep }
+  - id: genre
+    uses: tags.choose
+    with:
+      show: [album]
+      options:
+        - label: Punk
+          suggest: { when: "albumartist:Group" }
+          actions: [{ set: { genre: Punk } }]
+        - label: Rock
+          actions: [{ set: { genre: Rock } }]

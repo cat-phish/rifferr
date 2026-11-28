@@ -59,6 +59,8 @@ const SUGGESTED: S["ChoiceAI"] = {
 
 function review(over: Partial<S["ChoiceReview"]> = {}): S["ChoiceReview"] {
   return {
+    matched_all: false,
+    matched_more: 0,
     id: "c1",
     profile: "main",
     run_id: RUN,
