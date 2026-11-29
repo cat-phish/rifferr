@@ -255,6 +255,8 @@ class ChoiceRequest:
     matched_more: int = 0  # CHOICE-GROUPS-12
     matched_all: bool = False
     matched_facts: list[str] = field(default_factory=list[str])
+    artist: str | None = None
+    link_list: str | None = None
 
 
 #: The engine's side of ``ctx.request_choice``: request -> review id.

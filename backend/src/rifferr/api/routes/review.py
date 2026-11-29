@@ -68,12 +68,15 @@ from rifferr.appdb import (
     PruneResolvedError,
 )
 from rifferr.core.choices import CUSTOM, ChoiceReview
+from rifferr.core.covers import SearchLink
 from rifferr.core.files import CleanupDecision
 from rifferr.core.imports import ImportDecision
 from rifferr.core.moves import MoveConflict
+from rifferr.core.profile import ProfileLoadError
 from rifferr.core.review import ReviewGate
 from rifferr.engine.changesets import StoredChangeSet
 from rifferr.engine.choices import ChoiceDecisionError
+from rifferr.profile_store import ProfileError, load_profile
 from rifferr.worker.gates import back_targets
 
 router = APIRouter(prefix="/api", tags=["review"])
@@ -211,7 +214,9 @@ async def review_queue(
                 cover_review=cover,
             )
         )
+    links: dict[tuple[str, str], list[SearchLink]] = {}
     for choice in AppChoiceReviews(state.db).pending(profile=profile, run_id=run):
+        choice = with_search_links(state, choice, links)
         items.append(
             QueueItem(
                 kind="choice",
@@ -530,7 +535,24 @@ async def get_choice(review_id: str, state: State) -> ChoiceReview:
     found = AppChoiceReviews(state.db).get(review_id)
     if found is None:
         raise not_found(f"choice review {review_id}")
-    return found
+    return with_search_links(state, found, {})
+
+
+def with_search_links(
+    state: ServerState, review: ChoiceReview, cache: dict[tuple[str, str], list[SearchLink]]
+) -> ChoiceReview:
+    """The review with its step's link list as the profile has it now (SEARCH-LINKS-6). A
+    list gone since, or a profile that no longer loads, serves no links."""
+    if review.link_list is None:
+        return review
+    key = (review.profile, review.link_list)
+    if key not in cache:
+        try:
+            p = load_profile(state.config_root, review.profile)
+            cache[key] = p.choices.link_list(review.link_list) or []
+        except (ProfileError, ProfileLoadError):
+            cache[key] = []
+    return review.model_copy(update={"search_links": cache[key]})
 
 
 @router.post(

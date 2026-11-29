@@ -77,7 +77,10 @@ async def get_ai(api: Api) -> dict[str, Any]:
 
 async def test_SETTINGS_1_sections(api: Api) -> None:
     r = await api.client.get("/api/profiles/main/settings")
-    assert r.json() == [{"id": "ai", "title": "AI"}]
+    assert r.json() == [
+        {"id": "ai", "title": "AI"},
+        {"id": "search_links", "title": "Search links"},
+    ]
     assert (await api.client.get("/api/profiles/main/settings/nope")).status_code == 404
 
 
@@ -285,3 +288,19 @@ async def test_SETTINGS_10_known_local_or_disabled_hosts_need_no_confirmation(ap
     )
     r = await put_ai(api, values, body["base_hash"])
     assert r.status_code == 200, r.text
+
+
+async def test_SEARCH_LINKS_8_put_saves_and_reports_bad_url_by_field(api: Api) -> None:
+    url = "/api/profiles/main/settings/search_links"
+    body = (await api.client.get(url)).json()
+    values = body["values"]
+    assert values["choices"]["artist"]["default"]
+    values["choices"]["labels"] = {"links": [{"name": "X", "url": "https://{album}/"}]}
+    r = await api.client.put(url, json={"values": values, "base_hash": body["base_hash"]})
+    assert r.status_code == 400
+    fields = [d["field"] for d in r.json()["error"]["details"]]
+    assert fields == ["choices.labels.links.0.url"]
+    values["choices"]["labels"]["links"][0]["url"] = "https://x.example/?q={query}"
+    r = await api.client.put(url, json={"values": values, "base_hash": body["base_hash"]})
+    assert r.status_code == 200
+    assert not r.json()["values"]["choices"]["labels"]["default"]

@@ -29,12 +29,14 @@ from rifferr.core.changeset import (
 )
 from rifferr.core.choices import (
     CUSTOM,
+    LINK_LIST_PATTERN,
     MATCHED_TRACKS_MAX,
     SUGGEST_TASK,
     ChoiceAI,
     ChoiceAISuggestion,
     ChoiceOffer,
     ChoicePreview,
+    ChoiceSettings,
     ChoiceSuggestInput,
     CustomField,
     CustomKind,
@@ -181,6 +183,12 @@ class TagsChooseParams(BaseModel):
         default=None,
         description="List the album's tracks a query or named facts match (CHOICE-GROUPS-12)",
         json_schema_extra={"x-rifferr-ref": ALBUM_FACTS_REF},
+    )
+    search_links: str | None = Field(
+        default=None,
+        pattern=LINK_LIST_PATTERN,
+        description="A list of the profile's choices.search_links shown as search buttons on "
+        "each card (SEARCH-LINKS-4); unset: none",
     )
 
     @field_validator("options_from")
@@ -391,6 +399,14 @@ class TagsChooseStep:
                 raise StepFailure(str(exc)) from None
             if params.learn and rules.target is None:
                 raise StepFailure(f"rules file {params.options_from}: learn needs a target")
+        if params.search_links is not None:
+            lists = ctx.profile_settings.choices if ctx.profile_settings else ChoiceSettings()
+            if lists.link_list(params.search_links) is None:
+                ctx.log(
+                    f"warning: search_links: the profile has no list '{params.search_links}' "
+                    f"in choices.search_links (it has: {', '.join(sorted(lists.link_lists()))}); "
+                    "the cards show no search links"
+                )
         track_queries = _track_queries(params.show_tracks, backend)
         asked = applied = skipped = 0
         choices: list[dict[str, Any]] = []
@@ -557,6 +573,8 @@ class TagsChooseStep:
                 group_value=_group_value(album.fields.get(params.group_by)),
                 album=_text(album.fields.get("album")),
                 year=_year(album.fields.get("year")),
+                artist=_text(album.fields.get("albumartist")) or _text(album.fields.get("artist")),
+                link_list=params.search_links,
                 matched_tracks=matched.tracks,
                 matched_more=matched.more,
                 matched_all=matched.all,

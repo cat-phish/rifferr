@@ -9,11 +9,12 @@ run them again on the album's current values (TAGS-CHOOSE-5).
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Final, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, JsonValue
 
 from rifferr.core.changeset import TargetRef
+from rifferr.core.covers import SearchLink, unique_link_names
 from rifferr.core.snapshot import FieldValue
 
 ChoiceState = Literal["pending", "chosen", "skipped", "rejected", "cancelled"]
@@ -27,6 +28,44 @@ CUSTOM = "custom"
 MATCHED_TRACKS_MAX = 20
 
 _FROZEN = ConfigDict(frozen=True, extra="forbid")
+
+LINK_LIST_PATTERN: Final = r"^[a-z][a-z0-9_-]{0,39}$"
+LinkListName = Annotated[str, Field(pattern=LINK_LIST_PATTERN)]
+LinkList = Annotated[list[SearchLink], AfterValidator(unique_link_names)]
+
+
+def builtin_link_lists() -> dict[str, list[SearchLink]]:
+    """The built-in choice link lists (F-SEARCH-LINKS SEARCH-LINKS-3). None names a field."""
+    return {
+        "artist": [
+            SearchLink(
+                name="Discogs", url="https://www.discogs.com/search/?q={artist}&type=artist"
+            ),
+            SearchLink(
+                name="RateYourMusic",
+                url="https://rateyourmusic.com/search?searchterm={artist}&searchtype=a",
+            ),
+            SearchLink(name="Last.fm", url="https://www.last.fm/search/artists?q={artist}"),
+        ]
+    }
+
+
+class ChoiceSettings(BaseModel):
+    """``choices`` in ``profile.yaml`` (SEARCH-LINKS-2, -3)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    search_links: dict[LinkListName, LinkList] = Field(
+        default_factory=dict[str, list[SearchLink]],
+        description="Named lists of manual search pages; a tags.choose step picks one by name. "
+        "A built-in list (artist) the profile doesn't name keeps its built-in entries",
+    )
+
+    def link_lists(self) -> dict[str, list[SearchLink]]:
+        return {**builtin_link_lists(), **self.search_links}
+
+    def link_list(self, name: str) -> list[SearchLink] | None:
+        return self.link_lists().get(name)
 
 
 class ChoicePreview(BaseModel):
@@ -154,6 +193,16 @@ class ChoiceReview(BaseModel):
     matched_all: bool = Field(default=False, description="Every track matched")
     matched_facts: list[str] = Field(
         default_factory=list[str], description="Facts any track matched, in show_tracks order"
+    )
+    artist: str | None = Field(
+        default=None, description="albumartist, else artist: fills {artist} (SEARCH-LINKS-4)"
+    )
+    link_list: str | None = Field(
+        default=None, description="The step's with.search_links list name (SEARCH-LINKS-4)"
+    )
+    search_links: list[SearchLink] = Field(
+        default_factory=list[SearchLink],
+        description="link_list's entries, filled from the profile when served (SEARCH-LINKS-6)",
     )
     state: ChoiceState = "pending"
     created_at: datetime

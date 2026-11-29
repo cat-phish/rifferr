@@ -207,3 +207,32 @@ test("TAGS_CHOOSE_6 skip, and errors show", async () => {
   expect(await within(card).findByText(/being decided/)).toBeInTheDocument();
   expect(bodies(calls)).toEqual([{ known_name: false, decision: "skip", note: null }]);
 });
+
+test("SEARCH_LINKS_4 the card links search the artist, opening a new tab", async () => {
+  setup(
+    review({
+      link_list: "artist",
+      artist: "GBH",
+      album: "Punk Junkies",
+      search_links: [
+        { name: "Discogs", url: "https://www.discogs.com/search/?q={artist}&type=artist" },
+        { name: "Mix", url: "https://x.example/?q={query}&c={catalognum}" },
+      ],
+    }),
+  );
+  renderApp("/review?profile=main");
+  const card = await screen.findByTestId("choice-review");
+  const [discogs, mix] = within(card).getAllByTestId("search-link");
+  expect(discogs).toHaveTextContent("Search Discogs");
+  expect(discogs).toHaveAttribute("href", "https://www.discogs.com/search/?q=GBH&type=artist");
+  expect(discogs).toHaveAttribute("target", "_blank");
+  expect(discogs).toHaveAttribute("rel", "noopener noreferrer");
+  expect(mix).toHaveAttribute("href", "https://x.example/?q=GBH%20Punk%20Junkies&c=");
+});
+
+test("SEARCH_LINKS_4 no links without a list", async () => {
+  setup(review());
+  renderApp("/review?profile=main");
+  const card = await screen.findByTestId("choice-review");
+  expect(within(card).queryByTestId("search-links")).toBeNull();
+});

@@ -513,3 +513,27 @@ async def test_TAGS_CHOOSE_13_other_options_remember_nothing(h: ChooseHarness) -
 def test_TAGS_CHOOSE_1_parameter_validation(params: dict[str, Any], problem: str) -> None:
     with pytest.raises(ValueError, match=problem):
         TagsChooseParams.model_validate(params)
+
+
+# -- F-SEARCH-LINKS: a step picks a named link list -----------------------------------
+
+
+async def test_SEARCH_LINKS_4_step_names_list_and_review_keeps_artist(h: ChooseHarness) -> None:
+    split_album(h)
+    review = await waiting(h, kind(", search_links: artist"))
+    assert (review.link_list, review.artist) == ("artist", "A & B")
+
+
+async def test_SEARCH_LINKS_4_no_list_by_default_and_artist_falls_back(h: ChooseHarness) -> None:
+    h.album_with("S", [{"title": "a", "artist": "A"}], artist="Solo", albumartist="")
+    review = await waiting(h, kind())
+    assert (review.link_list, review.artist) == (None, "Solo")
+
+
+async def test_SEARCH_LINKS_5_unknown_list_warns_and_still_asks(h: ChooseHarness) -> None:
+    split_album(h)
+    review = await waiting(h, kind(", search_links: nope"))
+    assert review.link_list == "nope"
+    (line,) = [x for x in h.logs() if "nope" in x]
+    assert line.startswith("warning:")
+    assert "artist" in line

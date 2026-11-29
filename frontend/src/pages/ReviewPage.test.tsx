@@ -1451,3 +1451,43 @@ test("AI_TAG_12 an AI ChangeSet links to what its request sent", async () => {
     provider: "claude",
   });
 });
+
+test("SEARCH_LINKS_1 the album check's cover links the cover search pages", async () => {
+  setup({
+    queue: () => [gateItem(gate({ edit: true, on_reject: "stop" }))],
+    extra: {
+      [`GET /api/runs/${NEW_RUN}/albums/a1/before`]: () => ({
+        album_id: "a1",
+        album: {},
+        items: {},
+        folder: [],
+      }),
+      "GET /api/profiles/main/library": () => ({
+        albums: [
+          { id: "a1", path: "/x", fields: { album: "Live", albumartist: "Band" }, items: [] },
+        ],
+        album_fields: [],
+        item_fields: [],
+        truncated: false,
+        field_kinds: {},
+      }),
+      "GET /api/profiles/main/albums/a1/cover-query": () => ({
+        query: { artist: "Band", album: "Live", year: 2001 },
+        label: "Band - Live",
+        art_sha256: null,
+      }),
+      "GET /api/profiles/main/covers": () => ({
+        providers: [],
+        registered: [],
+        profile_hash: "h1",
+        search_links: [{ name: "Google Images", url: "https://g.example/?q={query}&y={year}" }],
+      }),
+    },
+  });
+  renderApp("/review?profile=main");
+  const cover = await screen.findByTestId("album-check-cover");
+  const link = await within(cover).findByTestId("search-link");
+  expect(link).toHaveTextContent("Search Google Images");
+  expect(link).toHaveAttribute("href", "https://g.example/?q=Band%20Live&y=2001");
+  expect(link).toHaveAttribute("rel", "noopener noreferrer");
+});

@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { beforeEach, expect, test } from "vitest";
 import type { components } from "../api/schema";
 import { type Call, FakeEventSource, mockApi, renderApp } from "../test-utils";
-import { groupChoices, groupOptions } from "./ChoiceGroupView";
+import { groupChoices, groupLinks, groupOptions } from "./ChoiceGroupView";
 
 type S = components["schemas"];
 const PROFILES = [{ name: "main", backend: "beets", vars: [], secrets: [], error: null }];
@@ -309,4 +309,15 @@ test("CHOICE_GROUPS_9 a review that arrives later joins unticked, marked new", a
     expect(posted(calls)).toHaveLength(1);
   });
   expect(posted(calls)[0]).toMatchObject({ ids: ["c1", "c2"], decision: "skip" });
+});
+
+test("SEARCH_LINKS_7 a group card links only when list and artist agree", () => {
+  const links = [{ name: "Discogs", url: "https://www.discogs.com/search/?q={artist}" }];
+  const on = { link_list: "artist", artist: "Bad Religion", search_links: links };
+  const a = review("c1", "Bad Religion", [offer("o0", "Punk")], on);
+  const b = review("c2", "Bad Religion", [offer("o0", "Punk")], on);
+  expect(groupLinks([a, b])).toEqual({ links, query: { artist: "Bad Religion", album: "" } });
+  expect(groupLinks([a, { ...b, artist: "Other" }])).toBeNull();
+  expect(groupLinks([a, { ...b, link_list: "labels" }])).toBeNull();
+  expect(groupLinks([{ ...a, link_list: null }])).toBeNull();
 });

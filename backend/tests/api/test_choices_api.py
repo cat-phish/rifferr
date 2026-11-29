@@ -88,3 +88,43 @@ async def test_TAGS_CHOOSE_6_skip_resolves_at_once(api: Api) -> None:
     assert (done.state, done.decided_by, done.note) == ("skipped", "ui", "later")
     again = await post(api, "/api/choices/c1/decision", {"decision": "reject"})
     assert (again.status_code, again.json()["error"]["code"]) == (409, "already_resolved")
+
+
+async def test_SEARCH_LINKS_6_routes_fill_links_from_the_profile_now(api: Api) -> None:
+    from rifferr.profile_store import config_root, profile_dir
+
+    run_id = waiting_run(api.state.db, holds=[]).run
+    store = AppChoiceReviews(api.state.db)
+
+    def add(review_id: str, link_list: str | None = None, artist: str | None = None) -> None:
+        store.add(
+            ChoiceReview(
+                id=review_id,
+                profile="main",
+                run_id=run_id,
+                step_id="s",
+                album_id=f"a-{review_id}",
+                label="A - B",
+                options=[],
+                created_at=T0,
+                link_list=link_list,
+                artist=artist,
+            )
+        )
+
+    add("c1", link_list="artist", artist="A")
+    add("c2", link_list="gone")
+    add("c3")
+    one = (await api.client.get("/api/choices/c1")).json()
+    assert [x["name"] for x in one["search_links"]] == ["Discogs", "RateYourMusic", "Last.fm"]
+    items = {i["id"]: i["choice_review"] for i in (await api.client.get("/api/review")).json()}
+    assert len(items["c1"]["search_links"]) == 3
+    assert items["c2"]["search_links"] == []
+    assert items["c3"]["search_links"] == []
+    path = profile_dir(config_root(), "main") / "profile.yaml"
+    path.write_text(
+        path.read_text()
+        + "choices:\n  search_links:\n    artist: [{name: X, url: 'https://x.example/{artist}'}]\n"
+    )
+    one = (await api.client.get("/api/choices/c1")).json()
+    assert [x["name"] for x in one["search_links"]] == ["X"]

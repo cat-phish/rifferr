@@ -31,6 +31,7 @@ import {
   type Row,
 } from "../lib/grid";
 import { CoverPicker } from "./CoverPicker";
+import { SearchLinks } from "./SearchLinks";
 import { CellEditor } from "./TagGrid";
 
 type Before = Record<string, FieldValue>;
@@ -220,6 +221,21 @@ function Cover({
   const [missing, setMissing] = useState(false);
   const [full, setFull] = useState(false);
   const [picker, setPicker] = useState(false);
+  // Same query keys as the picker, so opening it reuses these (SEARCH-LINKS-1).
+  const coverQuery = useQuery({
+    queryKey: ["cover-query", profile, albumId],
+    queryFn: async () =>
+      ok(
+        await api.GET("/api/profiles/{profile}/albums/{album_id}/cover-query", {
+          params: { path: { profile, album_id: albumId } },
+        }),
+      ),
+  });
+  const providers = useQuery({
+    queryKey: ["cover-providers", profile],
+    queryFn: async () =>
+      ok(await api.GET("/api/profiles/{profile}/covers", { params: { path: { profile } } })),
+  });
   const src = heldSha
     ? `/api/profiles/${encodeURIComponent(profile)}/art/${heldSha}`
     : albumArt(profile, albumId);
@@ -274,6 +290,9 @@ function Cover({
           Change cover
         </Button>
       </Group>
+      {coverQuery.data && (
+        <SearchLinks links={providers.data?.search_links} query={coverQuery.data.query} />
+      )}
       <Modal
         opened={full}
         onClose={() => {

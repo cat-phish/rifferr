@@ -266,6 +266,10 @@ steps:
       # On the review page, "Group by albumartist" puts an artist's waiting albums on one
       # card, to put them all into one bucket at once (F-CHOICE-GROUPS).
       group_by: albumartist
+      # Search buttons on each card for the artist: the profile's `artist` list of
+      # choices.search_links (Discogs, RateYourMusic, Last.fm unless you change it in
+      # Settings, F-SEARCH-LINKS).
+      search_links: artist
   # Holiday albums: deciding a whole artist at once would put a seasonal album into the
   # artist's usual bucket. An album whose name or any track title has a holiday keyword
   # waits here, with the matching tracks listed; picking the holiday replaces the bucket

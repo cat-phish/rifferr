@@ -2368,6 +2368,20 @@
           "description": "List field: rules are ranked by how many of its values they match",
           "title": "Rank By"
         },
+        "search_links": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_-]{0,39}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A list of the profile's choices.search_links shown as search buttons on each card (SEARCH-LINKS-4); unset: none",
+          "title": "Search Links"
+        },
         "show": {
           "description": "Fields to show",
           "items": {

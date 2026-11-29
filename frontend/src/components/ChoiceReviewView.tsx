@@ -15,10 +15,12 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, ok } from "../api/client";
 import type { ChoiceReview } from "../api/types";
+import type { SearchLinkQuery } from "../lib/covers";
 import { type FieldValue, show } from "../lib/grid";
 import { AI_PREFIX, AISuggestionsSection } from "./AISuggestions";
 import { jobOf, useMarkDecided } from "./Decided";
 import { NoteField } from "./NoteField";
+import { SearchLinks } from "./SearchLinks";
 
 const CUSTOM = "custom";
 
@@ -30,6 +32,12 @@ type Body = {
   note?: string;
   ai_suggestion?: number;
 };
+
+/** What a choice card's search links fill from: the artist, album and year only
+ * (SEARCH-LINKS-4). */
+export function choiceLinkQuery(review: ChoiceReview): SearchLinkQuery {
+  return { artist: review.artist ?? "", album: review.album ?? "", year: review.year ?? null };
+}
 
 function initialValues(review: ChoiceReview): Record<string, FieldValue> {
   const out: Record<string, FieldValue> = {};
@@ -93,6 +101,7 @@ export function ChoiceReviewView({ review }: { review: ChoiceReview }) {
     <Stack gap="sm" data-testid="choice-review">
       <Text size="sm">{review.label}</Text>
       {review.message && <Text size="sm">{review.message}</Text>}
+      <SearchLinks links={review.search_links} query={choiceLinkQuery(review)} />
       {shown.length > 0 && (
         <Table withRowBorders={false} verticalSpacing={2} data-testid="choice-shown">
           <Table.Tbody>

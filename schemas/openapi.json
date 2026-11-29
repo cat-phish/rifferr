@@ -1708,6 +1708,18 @@
             "title": "Album Id",
             "type": "string"
           },
+          "artist": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "albumartist, else artist: fills {artist} (SEARCH-LINKS-4)",
+            "title": "Artist"
+          },
           "changeset_id": {
             "anyOf": [
               {
@@ -1864,6 +1876,18 @@
             "description": "What the decision added to a rules file (TAGS-CHOOSE-10, -13)",
             "title": "Learned"
           },
+          "link_list": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The step's with.search_links list name (SEARCH-LINKS-4)",
+            "title": "Link List"
+          },
           "matched_all": {
             "default": false,
             "description": "Every track matched",
@@ -1937,6 +1961,14 @@
           "run_id": {
             "title": "Run Id",
             "type": "string"
+          },
+          "search_links": {
+            "description": "link_list's entries, filled from the profile when served (SEARCH-LINKS-6)",
+            "items": {
+              "$ref": "#/components/schemas/SearchLink"
+            },
+            "title": "Search Links",
+            "type": "array"
           },
           "shown": {
             "additionalProperties": {

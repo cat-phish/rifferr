@@ -116,7 +116,15 @@ class SearchLink(BaseModel):
         return url
 
 
-def _default_search_links() -> list[SearchLink]:
+def unique_link_names(links: list[SearchLink]) -> list[SearchLink]:
+    """Refuse two links with one name in a list (COVER-PICKER-21, SEARCH-LINKS-2)."""
+    names = [link.name for link in links]
+    if len(set(names)) != len(names):
+        raise ValueError("each search link name may be used once")
+    return links
+
+
+def default_search_links() -> list[SearchLink]:
     return [
         SearchLink(name="Google Images", url="https://www.google.com/search?tbm=isch&q={query}"),
         SearchLink(name="Amazon", url="https://www.amazon.com/s?k={query}&i=popular"),
@@ -147,17 +155,14 @@ class CoverSettings(BaseModel):
     )
 
     search_links: list[SearchLink] = Field(
-        default_factory=_default_search_links,
+        default_factory=default_search_links,
         description="Manual search pages the cover picker links to (COVER-PICKER-20)",
     )
 
     @field_validator("search_links")
     @classmethod
     def _unique_links(cls, links: list[SearchLink]) -> list[SearchLink]:
-        names = [link.name for link in links]
-        if len(set(names)) != len(names):
-            raise ValueError("each search link name may be used once")
-        return links
+        return unique_link_names(links)
 
     def provider(self, name: str) -> ProviderSetting | None:
         return next((p for p in self.providers if p.name == name), None)

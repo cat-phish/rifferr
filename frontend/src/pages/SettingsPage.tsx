@@ -19,7 +19,7 @@ import {
   Title,
 } from "@mantine/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ComponentType, useState } from "react";
+import { type ComponentType, type ReactNode, useState } from "react";
 import { ApiError, api, ok } from "../api/client";
 import type { components } from "../api/schema";
 import { useProfile } from "../hooks/useProfile";
@@ -30,7 +30,10 @@ type Values = Record<string, unknown>;
 type FieldErrors = Record<string, string>;
 
 /** Section editors by id (SETTINGS-1): a later section is one more entry. */
-const SECTION_VIEWS: Record<string, ComponentType<SectionProps>> = { ai: AISection };
+const SECTION_VIEWS: Record<string, ComponentType<SectionProps>> = {
+  ai: AISection,
+  search_links: SearchLinksSection,
+};
 
 interface SectionProps {
   profile: string;
@@ -802,5 +805,262 @@ function ProviderKey({
         )}
       </Group>
     </Stack>
+  );
+}
+
+// -- Search links (F-SEARCH-LINKS SEARCH-LINKS-8 to -10) --------------------------------
+
+type SearchLink = S["SearchLink"];
+interface LinkList {
+  links: SearchLink[];
+  /** Follows the built-in entries; saving removes its key (SEARCH-LINKS-9). */
+  default: boolean;
+  builtin: boolean;
+}
+interface LinkValues {
+  covers: LinkList;
+  choices: Record<string, LinkList>;
+}
+
+const LIST_NAME = /^[a-z][a-z0-9_-]{0,39}$/;
+
+function SearchLinksSection({ profile, section }: SectionProps) {
+  const ed = useEditor(profile, section);
+  const [newList, setNewList] = useState("");
+  if (ed.loaded.error) return <Alert color="red">{ed.loaded.error.message}</Alert>;
+  if (!ed.values || !ed.saved) return <Text size="sm">Loading…</Text>;
+  const values = ed.values as unknown as LinkValues;
+  const saved = ed.saved.values as unknown as LinkValues;
+  const set = (next: LinkValues) => {
+    ed.set(next as unknown as Values);
+  };
+  const setChoice = (name: string, list: LinkList | null) => {
+    const rest = Object.fromEntries(Object.entries(values.choices).filter(([n]) => n !== name));
+    set({ ...values, choices: list ? { ...rest, [name]: list } : rest });
+  };
+  const listName = newList.trim();
+  const nameError =
+    listName === ""
+      ? null
+      : !LIST_NAME.test(listName)
+        ? "Lowercase letters, digits, - and _, starting with a letter"
+        : listName in values.choices
+          ? "There is a list with this name"
+          : null;
+  return (
+    <Stack data-testid="settings-search-links">
+      <Text size="sm" c="dimmed">
+        Buttons that open a search page in a new tab. Rifferr never fetches these pages.
+        Placeholders: <Code>{"{artist}"}</Code>, <Code>{"{album}"}</Code>, <Code>{"{year}"}</Code>,{" "}
+        <Code>{"{catalognum}"}</Code>, <Code>{"{barcode}"}</Code>, <Code>{"{query}"}</Code> (artist
+        and album).
+      </Text>
+      <LinkListCard
+        title="Covers"
+        description="In the cover picker and on the album check's cover."
+        list={values.covers}
+        saved={saved.covers}
+        errorPrefix="covers"
+        errors={ed.errors}
+        onChange={(covers) => {
+          set({ ...values, covers });
+        }}
+      />
+      {Object.entries(values.choices).map(([name, list]) => (
+        <LinkListCard
+          key={name}
+          title={`Choice list: ${name}`}
+          description={
+            <>
+              On the cards of a <Code>tags.choose</Code> step with <Code>search_links: {name}</Code>
+              .
+            </>
+          }
+          list={list}
+          saved={saved.choices[name]}
+          errorPrefix={`choices.${name}`}
+          errors={ed.errors}
+          onChange={(next) => {
+            setChoice(name, next);
+          }}
+          onDelete={
+            list.builtin
+              ? undefined
+              : () => {
+                  setChoice(name, null);
+                }
+          }
+        />
+      ))}
+      <Group align="flex-end" gap="xs">
+        <TextInput
+          label="New choice list"
+          placeholder="labels"
+          value={newList}
+          error={nameError}
+          onChange={(ev) => {
+            setNewList(ev.currentTarget.value);
+          }}
+        />
+        <Button
+          variant="default"
+          disabled={listName === "" || nameError !== null}
+          onClick={() => {
+            setChoice(listName, { links: [], default: false, builtin: false });
+            setNewList("");
+          }}
+        >
+          Add list
+        </Button>
+      </Group>
+      <SaveBar ed={ed} />
+    </Stack>
+  );
+}
+
+function LinkListCard({
+  title,
+  description,
+  list,
+  saved,
+  errorPrefix,
+  errors,
+  onChange,
+  onDelete,
+}: {
+  title: string;
+  description: ReactNode;
+  list: LinkList;
+  saved: LinkList | undefined;
+  errorPrefix: string;
+  errors: FieldErrors;
+  onChange: (next: LinkList) => void;
+  onDelete?: () => void;
+}) {
+  const [name, setName] = useState("");
+  const [url, setUrl] = useState("");
+  // Restored but not saved yet: the built-in entries come back from the server on save.
+  const restoring = list.default && !saved?.default;
+  const own = (links: SearchLink[]) => {
+    onChange({ ...list, links, default: false });
+  };
+  const dup = list.links.some((l) => l.name === name.trim());
+  const listError = errors[`${errorPrefix}.links`];
+  return (
+    <Card withBorder data-testid="search-link-list" data-list={title}>
+      <Stack gap="xs">
+        <Group gap="xs">
+          <Title order={5}>{title}</Title>
+          {list.default && (
+            <Badge size="xs" variant="light" data-testid="search-links-default">
+              default
+            </Badge>
+          )}
+        </Group>
+        <Text size="sm" c="dimmed">
+          {description}
+        </Text>
+        {restoring ? (
+          <Text size="sm">The built-in entries come back when you save.</Text>
+        ) : list.links.length === 0 ? (
+          <Text size="sm" c="dimmed">
+            No links: these cards show no search buttons.
+          </Text>
+        ) : (
+          <Table withRowBorders={false} verticalSpacing={2}>
+            <Table.Tbody>
+              {list.links.map((link, i) => {
+                const err =
+                  errors[`${errorPrefix}.links.${String(i)}.url`] ??
+                  errors[`${errorPrefix}.links.${String(i)}.name`];
+                return (
+                  <Table.Tr key={link.name} data-testid="search-link-entry">
+                    <Table.Td>{link.name}</Table.Td>
+                    <Table.Td>
+                      <Code>{link.url}</Code>
+                      {err && (
+                        <Text size="xs" c="red">
+                          {err}
+                        </Text>
+                      )}
+                    </Table.Td>
+                    <Table.Td w={90}>
+                      <Button
+                        size="compact-xs"
+                        variant="subtle"
+                        color="red"
+                        aria-label={`Remove ${link.name}`}
+                        onClick={() => {
+                          own(list.links.filter((_, j) => j !== i));
+                        }}
+                      >
+                        Remove
+                      </Button>
+                    </Table.Td>
+                  </Table.Tr>
+                );
+              })}
+            </Table.Tbody>
+          </Table>
+        )}
+        {listError && (
+          <Text size="xs" c="red">
+            {listError}
+          </Text>
+        )}
+        <Group align="flex-end" gap="xs">
+          <TextInput
+            label="Name"
+            size="xs"
+            value={name}
+            maxLength={40}
+            error={dup ? "There is a link with this name" : null}
+            onChange={(ev) => {
+              setName(ev.currentTarget.value);
+            }}
+          />
+          <TextInput
+            label="URL template"
+            size="xs"
+            placeholder="https://example.com/search?q={artist}"
+            style={{ flex: 1 }}
+            value={url}
+            onChange={(ev) => {
+              setUrl(ev.currentTarget.value);
+            }}
+          />
+          <Button
+            size="xs"
+            variant="default"
+            disabled={name.trim() === "" || url.trim() === "" || dup}
+            onClick={() => {
+              own([...(restoring ? [] : list.links), { name: name.trim(), url: url.trim() }]);
+              setName("");
+              setUrl("");
+            }}
+          >
+            Add
+          </Button>
+        </Group>
+        <Group gap="xs">
+          {list.builtin && !list.default && (
+            <Button
+              size="xs"
+              variant="subtle"
+              onClick={() => {
+                onChange(saved?.default ? saved : { ...list, default: true });
+              }}
+            >
+              Restore defaults
+            </Button>
+          )}
+          {onDelete && (
+            <Button size="xs" variant="subtle" color="red" onClick={onDelete}>
+              Delete list
+            </Button>
+          )}
+        </Group>
+      </Stack>
+    </Card>
   );
 }

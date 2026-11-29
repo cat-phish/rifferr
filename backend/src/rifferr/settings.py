@@ -17,11 +17,13 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Protocol, Self
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from rifferr.core.ai import AISettings
+from rifferr.core.choices import LinkList, LinkListName, builtin_link_lists
+from rifferr.core.covers import SearchLink
 from rifferr.core.profile import Profile, ProfileLoadError, parse_profile
 from rifferr.profile_store import (
     PROFILE_FILE,
@@ -36,8 +38,8 @@ KEYRING_SERVICE = "rifferr"
 
 
 class SettingsSection(Protocol):
-    """One part of the Settings page (SETTINGS-1). ``key`` is its top-level key in
-    ``profile.yaml``; ``model`` is the loader's model for it."""
+    """One part of the Settings page (SETTINGS-1). ``model`` validates its values; ``write``
+    puts them into the YAML map of ``profile.yaml``, touching only its own keys."""
 
     @property
     def id(self) -> str: ...
@@ -46,12 +48,24 @@ class SettingsSection(Protocol):
     def title(self) -> str: ...
 
     @property
-    def key(self) -> str: ...
-
-    @property
     def model(self) -> type[BaseModel]: ...
 
     def read(self, profile: Profile) -> BaseModel: ...
+
+    def write(self, data: Any, value: BaseModel) -> None: ...
+
+
+def write_key(data: Any, key: str, value: BaseModel) -> None:
+    """``value`` as the top-level ``key``. A default value is written only where the file
+    already has that setting, so hand-written lines and their comments stay; a key with
+    nothing left is removed."""
+    full = _plain(value.model_dump(mode="python"))
+    sparse = _plain(value.model_dump(mode="python", exclude_defaults=True))
+    merged = merge(data.get(key), full, sparse)
+    if merged:
+        data[key] = merged
+    elif key in data:
+        del data[key]
 
 
 @dataclass(frozen=True)
@@ -66,8 +80,107 @@ class AISection:
     def read(self, profile: Profile) -> BaseModel:
         return profile.ai
 
+    def write(self, data: Any, value: BaseModel) -> None:
+        write_key(data, self.key, value)
 
-SECTIONS: dict[str, SettingsSection] = {s.id: s for s in [AISection()]}
+
+class LinkListView(BaseModel):
+    """One list in the Search links section (SEARCH-LINKS-8, -9). ``default``: it follows
+    the built-in entries, and saving it removes its key. ``builtin`` is read-only."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    links: LinkList = Field(default_factory=list[SearchLink])
+    default: bool = False
+    builtin: bool = False
+
+
+class SearchLinksSettings(BaseModel):
+    """``covers.search_links`` and ``choices.search_links`` (F-SEARCH-LINKS)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    covers: LinkListView
+    choices: dict[LinkListName, LinkListView] = Field(default_factory=dict[str, LinkListView])
+
+    @model_validator(mode="after")
+    def _defaults_exist(self) -> Self:
+        builtin = builtin_link_lists()
+        for name, view in self.choices.items():
+            if view.default and name not in builtin:
+                raise ValueError(f"choice list '{name}' has no built-in entries to restore")
+        return self
+
+
+def _set_or_drop(parent: Any, key: str, links: list[SearchLink] | None) -> None:
+    """``links`` under ``parent[key]`` (named entries keep their comments); ``None`` drops
+    the key so it follows the built-in entries."""
+    if links is None:
+        if key in parent:
+            del parent[key]
+        return
+    new = _plain([link.model_dump() for link in links])
+    if parent.get(key) != new:  # an unchanged list keeps its YAML node and comments
+        parent[key] = merge(parent.get(key), new)
+
+
+@dataclass(frozen=True)
+class SearchLinksSection:
+    """The Search links section (SEARCH-LINKS-8 to -10)."""
+
+    id: str = "search_links"
+    title: str = "Search links"
+    model: type[BaseModel] = SearchLinksSettings
+
+    def read(self, profile: Profile) -> BaseModel:
+        builtin = builtin_link_lists()
+        own = profile.choices.search_links
+        return SearchLinksSettings(
+            covers=LinkListView(
+                links=profile.covers.search_links,
+                default="search_links" not in profile.covers.model_fields_set,
+                builtin=True,
+            ),
+            choices={
+                name: LinkListView(links=links, default=name not in own, builtin=name in builtin)
+                for name, links in profile.choices.link_lists().items()
+            },
+        )
+
+    def write(self, data: Any, value: BaseModel) -> None:
+        from ruamel.yaml.comments import CommentedMap
+
+        assert isinstance(value, SearchLinksSettings)
+        covers = data.get("covers")
+        if not value.covers.default or isinstance(covers, CommentedMap):
+            if not isinstance(covers, CommentedMap):
+                covers = data["covers"] = CommentedMap()
+            _set_or_drop(
+                covers, "search_links", None if value.covers.default else value.covers.links
+            )
+            if not covers:
+                del data["covers"]
+        choices = data.get("choices")
+        if not isinstance(choices, CommentedMap):
+            choices = CommentedMap()
+        lists = choices.get("search_links")
+        if not isinstance(lists, CommentedMap):
+            lists = CommentedMap()
+        for name in [n for n in lists if n not in value.choices]:
+            del lists[name]  # a list the profile added and the user deleted
+        for name, view in value.choices.items():
+            _set_or_drop(lists, name, None if view.default else view.links)
+        if lists:
+            choices["search_links"] = lists
+        elif "search_links" in choices:
+            del choices["search_links"]
+        if choices:
+            data["choices"] = choices
+        elif "choices" in data:
+            del data["choices"]
+
+
+SECTIONS: dict[str, SettingsSection] = {s.id: s for s in [AISection(), SearchLinksSection()]}
 
 
 def section_hashes(profile: Profile) -> dict[str, str]:
@@ -205,15 +318,9 @@ def save_section(
     value is written only where the file already has that setting, so hand-written lines
     and their comments stay; a section with nothing left is removed. Returns the new
     hash."""
-    full = _plain(value.model_dump(mode="python"))
-    sparse = _plain(value.model_dump(mode="python", exclude_defaults=True))
 
     def change(data: Any) -> None:
-        merged = merge(data.get(section.key), full, sparse)
-        if merged:
-            data[section.key] = merged
-        elif section.key in data:
-            del data[section.key]
+        section.write(data, value)
 
     return _edit(root, name, change, expected_hash, env)
 

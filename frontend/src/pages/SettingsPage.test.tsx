@@ -235,3 +235,99 @@ test("SETTINGS_10 a new remote host is saved only after the user confirms it", a
     expect(screen.queryByTestId("settings-confirm-hosts")).toBeNull();
   });
 });
+
+const BUILTIN = [
+  { name: "Discogs", url: "https://www.discogs.com/search/?q={artist}&type=artist" },
+  { name: "RateYourMusic", url: "https://rateyourmusic.com/search?searchterm={artist}" },
+  { name: "Last.fm", url: "https://www.last.fm/search/artists?q={artist}" },
+];
+
+function linksView(values: Record<string, unknown>): S["SettingsView"] {
+  return {
+    section: "search_links",
+    title: "Search links",
+    base_hash: "a".repeat(64),
+    schema: {},
+    values,
+  };
+}
+
+function linksSetup() {
+  const loaded = linksView({
+    covers: {
+      links: [{ name: "Google Images", url: "https://g.example/?q={query}" }],
+      default: true,
+      builtin: true,
+    },
+    choices: { artist: { links: BUILTIN, default: true, builtin: true } },
+  });
+  return mockApi({
+    "GET /api/profiles": () => PROFILES,
+    "GET /api/profiles/main/settings": () => [
+      { id: "ai", title: "AI" },
+      { id: "search_links", title: "Search links" },
+    ],
+    "GET /api/profiles/main/settings/ai": () => view(),
+    "GET /api/profiles/main/settings/search_links": () => loaded,
+    "PUT /api/profiles/main/settings/search_links": (c) =>
+      linksView((c.body as { values: Record<string, unknown> }).values),
+  });
+}
+
+type Put = { values: { choices: Record<string, { links: { name: string }[]; default: boolean }> } };
+
+async function openLinks() {
+  renderApp("/settings?profile=main");
+  fireEvent.click(await screen.findByRole("tab", { name: "Search links" }));
+  return screen.findByTestId("settings-search-links");
+}
+
+test("SEARCH_LINKS_8_9 remove a default, mark it overridden, then restore defaults", async () => {
+  const { calls } = linksSetup();
+  const page = await openLinks();
+  const list = within(page).getAllByTestId("search-link-list")[1] as HTMLElement;
+  expect(within(list).getByTestId("search-links-default")).toBeInTheDocument();
+  fireEvent.click(within(list).getByRole("button", { name: "Remove RateYourMusic" }));
+  expect(within(list).queryByTestId("search-links-default")).toBeNull();
+  fireEvent.click(within(page).getByRole("button", { name: "Save" }));
+  await waitFor(() => {
+    expect(sent(calls, "PUT", "/api/profiles/main/settings/search_links")).toHaveLength(1);
+  });
+  const body = sent(calls, "PUT", "/api/profiles/main/settings/search_links")[0] as Put;
+  expect(body.values.choices.artist?.default).toBe(false);
+  expect(body.values.choices.artist?.links.map((l) => l.name)).toEqual(["Discogs", "Last.fm"]);
+  const after = within(page).getAllByTestId("search-link-list")[1] as HTMLElement;
+  fireEvent.click(await within(after).findByRole("button", { name: "Restore defaults" }));
+  expect(
+    within(after).getByText("The built-in entries come back when you save."),
+  ).toBeInTheDocument();
+  fireEvent.click(within(page).getByRole("button", { name: "Save" }));
+  await waitFor(() => {
+    expect(sent(calls, "PUT", "/api/profiles/main/settings/search_links")).toHaveLength(2);
+  });
+  const again = sent(calls, "PUT", "/api/profiles/main/settings/search_links")[1] as Put;
+  expect(again.values.choices.artist?.default).toBe(true);
+});
+
+test("SEARCH_LINKS_8 add a list and a link; a built-in list can't be deleted", async () => {
+  const { calls } = linksSetup();
+  const page = await openLinks();
+  expect(within(page).queryByRole("button", { name: "Delete list" })).toBeNull();
+  fireEvent.change(within(page).getByLabelText("New choice list"), { target: { value: "Bad" } });
+  expect(within(page).getByRole("button", { name: "Add list" })).toBeDisabled();
+  fireEvent.change(within(page).getByLabelText("New choice list"), { target: { value: "labels" } });
+  fireEvent.click(within(page).getByRole("button", { name: "Add list" }));
+  const labels = within(page).getAllByTestId("search-link-list")[2] as HTMLElement;
+  fireEvent.change(within(labels).getByLabelText("Name"), { target: { value: "Discogs" } });
+  fireEvent.change(within(labels).getByLabelText("URL template"), {
+    target: { value: "https://www.discogs.com/search/?q={query}&type=label" },
+  });
+  fireEvent.click(within(labels).getByRole("button", { name: "Add" }));
+  expect(within(labels).getByRole("button", { name: "Delete list" })).toBeInTheDocument();
+  fireEvent.click(within(page).getByRole("button", { name: "Save" }));
+  await waitFor(() => {
+    expect(sent(calls, "PUT", "/api/profiles/main/settings/search_links")).toHaveLength(1);
+  });
+  const body = sent(calls, "PUT", "/api/profiles/main/settings/search_links")[0] as Put;
+  expect(body.values.choices.labels?.links.map((l) => l.name)).toEqual(["Discogs"]);
+});

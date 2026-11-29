@@ -732,6 +732,8 @@ class Engine:
             matched_more=request.matched_more,
             matched_all=request.matched_all,
             matched_facts=list(request.matched_facts),
+            artist=request.artist,
+            link_list=request.link_list,
             created_at=self.clock.now(),
             ai_input=request.ai_input,
         )

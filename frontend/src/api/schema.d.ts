@@ -2285,6 +2285,11 @@ export interface components {
             album?: string | null;
             /** Album Id */
             album_id: string;
+            /**
+             * Artist
+             * @description albumartist, else artist: fills {artist} (SEARCH-LINKS-4)
+             */
+            artist?: string | null;
             /** Changeset Id */
             changeset_id?: string | null;
             /**
@@ -2343,6 +2348,11 @@ export interface components {
              */
             learned?: string | null;
             /**
+             * Link List
+             * @description The step's with.search_links list name (SEARCH-LINKS-4)
+             */
+            link_list?: string | null;
+            /**
              * Matched All
              * @description Every track matched
              * @default false
@@ -2380,6 +2390,11 @@ export interface components {
             profile: string;
             /** Run Id */
             run_id: string;
+            /**
+             * Search Links
+             * @description link_list's entries, filled from the profile when served (SEARCH-LINKS-6)
+             */
+            search_links?: components["schemas"]["SearchLink"][];
             /** Shown */
             shown?: {
                 [key: string]: boolean | number | string | string[] | null;

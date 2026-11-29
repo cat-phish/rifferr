@@ -17,11 +17,13 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useContext, useState } from "react";
 import { api, ok } from "../api/client";
 import type { ChoiceGroupResult, ChoiceReview, QueueItem } from "../api/types";
+import type { SearchLinkQuery } from "../lib/covers";
 import { type FieldValue, show } from "../lib/grid";
 import { count } from "../lib/review";
 import { hint } from "./ChoiceReviewView";
 import { DecidedContext } from "./Decided";
 import { NoteField } from "./NoteField";
+import { SearchLinks } from "./SearchLinks";
 
 const CUSTOM = "custom";
 
@@ -83,6 +85,18 @@ export function groupOptions(reviews: readonly ChoiceReview[]): {
 }
 
 type Decision = "choose" | "skip" | "reject";
+
+/** A group card's search links: only when every review has the same list and artist,
+ * filled from that artist alone (SEARCH-LINKS-7). */
+export function groupLinks(reviews: readonly ChoiceReview[]): {
+  links: ChoiceReview["search_links"];
+  query: SearchLinkQuery;
+} | null {
+  const first = reviews[0];
+  if (!first?.link_list || !first.artist || !first.search_links?.length) return null;
+  const same = reviews.every((r) => r.link_list === first.link_list && r.artist === first.artist);
+  return same ? { links: first.search_links, query: { artist: first.artist, album: "" } } : null;
+}
 
 /** A whole group decided at once (CHOICE-GROUPS-4 to -7, -9, -10): the albums with a box
  * each, the options of the ticked ones, custom entry, and one decision sent for the ticked
@@ -169,6 +183,7 @@ export function ChoiceGroupCard({
   });
   const busy = decide.isPending;
   const name = group.value ?? `(no ${field})`;
+  const links = groupLinks(group.items.flatMap((i) => (i.choice_review ? [i.choice_review] : [])));
   return (
     <Card withBorder data-testid="choice-group" data-group={name}>
       <Stack gap="sm">
@@ -180,6 +195,7 @@ export function ChoiceGroupCard({
             {count(group.items.length, "album")}, {String(chosen.length)} ticked
           </Text>
         </Group>
+        {links && <SearchLinks links={links.links} query={links.query} />}
         <Table withRowBorders verticalSpacing={4} data-testid="choice-group-albums">
           <Table.Tbody>
             {group.items.map((item) => {
