@@ -331,3 +331,29 @@ test("SEARCH_LINKS_8 add a list and a link; a built-in list can't be deleted", a
   const body = sent(calls, "PUT", "/api/profiles/main/settings/search_links")[0] as Put;
   expect(body.values.choices.labels?.links.map((l) => l.name)).toEqual(["Discogs"]);
 });
+
+test("SEARCH_LINKS_8 edit an entry's name and URL in place, and reorder", async () => {
+  const { calls } = linksSetup();
+  const page = await openLinks();
+  const list = within(page).getAllByTestId("search-link-list")[1] as HTMLElement;
+  fireEvent.change(within(list).getByLabelText("URL of Discogs"), {
+    target: { value: "https://www.discogs.com/search/?q={query}&type=release" },
+  });
+  fireEvent.change(within(list).getByLabelText("Name of link 1"), {
+    target: { value: "Discogs releases" },
+  });
+  fireEvent.click(within(list).getByRole("button", { name: "Move Last.fm up" }));
+  expect(within(list).queryByTestId("search-links-default")).toBeNull();
+  fireEvent.click(within(page).getByRole("button", { name: "Save" }));
+  await waitFor(() => {
+    expect(sent(calls, "PUT", "/api/profiles/main/settings/search_links")).toHaveLength(1);
+  });
+  const body = sent(calls, "PUT", "/api/profiles/main/settings/search_links")[0] as {
+    values: { choices: Record<string, { links: { name: string; url: string }[] }> };
+  };
+  expect(body.values.choices.artist?.links).toEqual([
+    { name: "Discogs releases", url: "https://www.discogs.com/search/?q={query}&type=release" },
+    BUILTIN[2],
+    BUILTIN[1],
+  ]);
+});

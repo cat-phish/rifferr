@@ -970,32 +970,78 @@ function LinkListCard({
           <Table withRowBorders={false} verticalSpacing={2}>
             <Table.Tbody>
               {list.links.map((link, i) => {
-                const err =
-                  errors[`${errorPrefix}.links.${String(i)}.url`] ??
-                  errors[`${errorPrefix}.links.${String(i)}.name`];
+                const at = (f: string) => errors[`${errorPrefix}.links.${String(i)}.${f}`];
+                const edit = (next: Partial<SearchLink>) => {
+                  own(list.links.map((l, j) => (j === i ? { ...l, ...next } : l)));
+                };
+                const move = (by: number) => {
+                  const next = [...list.links];
+                  const [moved] = next.splice(i, 1);
+                  if (moved) next.splice(i + by, 0, moved);
+                  own(next);
+                };
                 return (
-                  <Table.Tr key={link.name} data-testid="search-link-entry">
-                    <Table.Td>{link.name}</Table.Td>
-                    <Table.Td>
-                      <Code>{link.url}</Code>
-                      {err && (
-                        <Text size="xs" c="red">
-                          {err}
-                        </Text>
-                      )}
-                    </Table.Td>
-                    <Table.Td w={90}>
-                      <Button
-                        size="compact-xs"
-                        variant="subtle"
-                        color="red"
-                        aria-label={`Remove ${link.name}`}
-                        onClick={() => {
-                          own(list.links.filter((_, j) => j !== i));
+                  // By position: editing the name must not remount the row and lose focus.
+                  <Table.Tr key={i} data-testid="search-link-entry">
+                    <Table.Td w={180}>
+                      <TextInput
+                        size="xs"
+                        aria-label={`Name of link ${String(i + 1)}`}
+                        value={link.name}
+                        maxLength={40}
+                        error={at("name")}
+                        onChange={(ev) => {
+                          edit({ name: ev.currentTarget.value });
                         }}
-                      >
-                        Remove
-                      </Button>
+                      />
+                    </Table.Td>
+                    <Table.Td>
+                      <TextInput
+                        size="xs"
+                        aria-label={`URL of ${link.name || `link ${String(i + 1)}`}`}
+                        value={link.url}
+                        error={at("url")}
+                        onChange={(ev) => {
+                          edit({ url: ev.currentTarget.value });
+                        }}
+                      />
+                    </Table.Td>
+                    <Table.Td w={170}>
+                      <Group gap={2} wrap="nowrap">
+                        <Button
+                          size="compact-xs"
+                          variant="subtle"
+                          aria-label={`Move ${link.name} up`}
+                          disabled={i === 0}
+                          onClick={() => {
+                            move(-1);
+                          }}
+                        >
+                          ↑
+                        </Button>
+                        <Button
+                          size="compact-xs"
+                          variant="subtle"
+                          aria-label={`Move ${link.name} down`}
+                          disabled={i === list.links.length - 1}
+                          onClick={() => {
+                            move(1);
+                          }}
+                        >
+                          ↓
+                        </Button>
+                        <Button
+                          size="compact-xs"
+                          variant="subtle"
+                          color="red"
+                          aria-label={`Remove ${link.name}`}
+                          onClick={() => {
+                            own(list.links.filter((_, j) => j !== i));
+                          }}
+                        >
+                          Remove
+                        </Button>
+                      </Group>
                     </Table.Td>
                   </Table.Tr>
                 );

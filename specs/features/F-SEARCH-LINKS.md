@@ -59,8 +59,9 @@ Named link lists for choice cards:
 
 Settings section:
 - SEARCH-LINKS-8: The Settings page MUST have a "Search links" section (SETTINGS-1 registry)
-  with the cover list and each choice list. Each entry shows its name and URL with a Remove
-  button. An Add form takes a name and a URL template. A new choice list can be added by
+  with the cover list and each choice list. Each entry's name and URL are edited in place,
+  with Move up, Move down and Remove buttons (button order is list order; author,
+  2026-11-29). An Add form takes a name and a URL template. A new choice list can be added by
   name, and a list the profile added can be deleted. A validation error (-2) is shown on the
   field at fault when saving, and nothing is written.
 - SEARCH-LINKS-9: The cover list and each built-in choice list MUST have "Restore defaults".
