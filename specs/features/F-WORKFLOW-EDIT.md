@@ -1,5 +1,5 @@
 # F-WORKFLOW-EDIT: Edit workflow YAML in the browser
-Status: Draft
+Status: Approved
 Milestone: M4
 
 ## Context

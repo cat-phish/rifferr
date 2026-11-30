@@ -1,5 +1,5 @@
 # F-IN-PLACE: Workflows that work on albums already in the library
-Status: Draft
+Status: Approved
 Milestone: M5
 
 ## Context
@@ -71,13 +71,16 @@ Running:
   before starting: `GET /api/profiles/{p}/library?query=` already gives it.
 
 UI shortcut:
-- IN-PLACE-10: The Scripts page MUST offer "Run on library…" only when the profile setting
-  `scripts.run_on_library` is on. It is off by default and switched in Settings (author,
-  2026-11-30). The dialog takes a query and a limit (default 200), shows the match count,
-  and starts an in-place run of the script: `library.select` then `tags.script` with
-  `apply: review`, so every album's changes wait in review. That run has no workflow file.
-  It shows on the Runs page under the script's name, and its trust is the script's own
-  (a tag script needs no trust, S-TAGSCRIPT).
+- IN-PLACE-10: The Scripts page MUST offer "Run on library…" for a script only when that
+  script is switched on for it (author, 2026-11-30: per script, since some scripts are more
+  destructive than others). The switch is per profile and per script file, off by default,
+  shown on the script's row and editor page, and stored in the profile settings as
+  `scripts.run_on_library: [<script path>, …]`. The dialog takes a query and a limit
+  (default 200), shows the match count, and starts an in-place run of the script:
+  `library.select` then `tags.script` with `apply: review`, so every album's changes wait in
+  review. That run has no workflow file. It shows on the Runs page under the script's name.
+  Its trust is the script's own (a tag script needs no trust, S-TAGSCRIPT). The route MUST
+  refuse (`409 not_enabled`) a script that isn't switched on.
 
 ## Interfaces
 ```yaml
@@ -92,7 +95,8 @@ UI shortcut:
 ```
 outputs: {selected: int, matched: int, busy: int}
 event run.step.log  "busy: <label> (run <id>)" per skipped album
-setting:    scripts.run_on_library: bool = false   (profile, Settings)
+setting:    scripts.run_on_library: list[str] = []   (profile; script paths switched on)
+POST /api/profiles/{p}/scripts/{path}/run-on-library {query, limit?} -> 202 {run_id}
 validation: library.select + beets.import; library.select in a called workflow;
             no limit and no all; watch/webhook trigger with library.select
 ```
@@ -161,7 +165,7 @@ for free. A plugin step can't create lanes from a query itself. That stays with 
 - Running steps on albums of a finished import run again (that's LANE-RETRY).
 
 ## Open questions
-1. ~~"Run on library…" on the Scripts page?~~ Yes, behind a profile setting, off by default
+1. ~~"Run on library…" on the Scripts page?~~ Yes, switched on per script, off by default
    (author, 2026-11-30), -10.
 2. ~~`library.move` in an in-place run?~~ Allowed; the example doesn't use it (author,
    2026-11-30), -8a.
@@ -177,7 +181,7 @@ for free. A plugin step can't create lanes from a query itself. That stays with 
 - [ ] validation: one select, no import, not in called workflows, triggers (-5, -7)
 - [ ] safety report: `all: true` listed (Security)
 - [ ] Start run form: query/limit fields and match count (-9)
-- [ ] Scripts page "Run on library…" and the `scripts.run_on_library` setting (-10)
+- [ ] Scripts page "Run on library…" and the per-script switch (-10)
 - [ ] `examples/workflows/in-place-tidy.yaml` with `copy_added` (-6, Examples)
 - [ ] docs/getting-started.md: "Bring an existing library in" (`beet import -A -C -W` with
       the profile's `BEETSDIR`, then `in-place-tidy`)
