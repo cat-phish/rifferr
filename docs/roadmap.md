@@ -226,6 +226,8 @@ frontend, Docker image with PUID/PGID).
 - [ ] C-FOLDER-FACTS: Drafted 2026-11-23 (checklist line 12: vinyl from rip logs, anthology
   choice); open questions for the author.
 - [ ] F-PACKAGING: Drafted 2026-11-23; open questions for the author.
+- [ ] F-IN-PLACE: Drafted 2026-11-30 (author: run the import workflow's scripts and steps on
+  an existing library, in batches, with review); open questions for the author.
 - [x] F-CHOICE-GROUPS: Drafted 2026-11-28 (author: genre cards by album artist, then a
   holiday-keyword check that sends seasonal albums back to review). Approved and
   Implemented 2026-11-28.

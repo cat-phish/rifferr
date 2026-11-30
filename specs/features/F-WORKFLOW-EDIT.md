@@ -1,5 +1,5 @@
 # F-WORKFLOW-EDIT: Edit workflow YAML in the browser
-Status: Implemented
+Status: Draft
 Milestone: M4
 
 ## Context
@@ -65,6 +65,12 @@ the later GUI editor).
   written until the first save.
 - WORKFLOW-EDIT-15: Files outside the profile's `workflows/` folder (for example the repo's
   `examples/`) MUST NOT be writable through this API.
+- WORKFLOW-EDIT-16: (Added by the author, 2026-11-30.) The workflow page `/workflows/<name>`
+  (UI-REFRESH-23) MUST have an **Edit** tab after Details (`?tab=edit`) holding the same
+  editor as `/workflow-files/{name}/edit`, with -8 to -13. `/workflows/~other` has no Edit
+  tab. The editor route stays, and the `/workflow-files` list keeps linking to it (-14).
+- WORKFLOW-EDIT-17: Switching from the Edit tab to another tab with unsaved changes MUST ask
+  first, as leaving the page does (-12). Choosing to stay keeps the Edit tab and the text.
 
 ## Interfaces
 ```python
@@ -143,3 +149,6 @@ check endpoint uses the same registry. A later GUI editor (B-115) MUST reuse
 - [x] editor page, dirty guard, conflict state, trust panel after save
 - [x] `/workflow-files` edit links and New workflow
 - [x] Playwright: edit, see an error marker, save, trust again
+- [ ] Edit tab on the workflow page, sharing the editor with the edit route (-16)
+- [ ] unsaved-changes prompt on tab switch (-17)
+- [ ] tests: WorkflowHubPage unit tests for -16, -17; Playwright opens the editor from the tab
