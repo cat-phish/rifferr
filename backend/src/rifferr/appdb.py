@@ -1996,6 +1996,18 @@ class AppLanes:
         ).fetchall()
         return [row["ref"] for row in rows]
 
+    def busy(self, run_id: str) -> dict[str, str]:
+        """Albums with an ``active`` or ``waiting`` lane in another unfinished run of the
+        same profile (F-IN-PLACE IN-PLACE-4)."""
+        rows = self._conn.execute(
+            "SELECT l.key, l.run_id FROM run_lanes AS l JOIN jobs AS j ON j.run_id = l.run_id"
+            " WHERE l.run_id != ? AND l.state IN ('active', 'waiting')"
+            " AND j.state IN ('queued', 'running', 'waiting_review')"
+            " AND j.profile = (SELECT profile FROM jobs WHERE run_id = ?)",
+            (run_id, run_id),
+        ).fetchall()
+        return {row["key"]: row["run_id"] for row in rows}
+
 
 def _hold(value: Any) -> Hold:
     return Hold(value["kind"], str(value["ref"]))

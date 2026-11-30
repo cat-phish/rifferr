@@ -193,6 +193,17 @@ class GridColumns(BaseModel):
     item: list[str] | None = Field(default=None, description="Field names, in order")
 
 
+class ScriptSettings(BaseModel):
+    """Tag scripts switched on for "Run on library" (F-IN-PLACE IN-PLACE-10)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    run_on_library: list[str] = Field(
+        default_factory=list[str],
+        description="Script names (as in the scripts/ folder) that may run on the library",
+    )
+
+
 class FilesSettings(BaseModel):
     """``files.cleanup`` trash handling (S-FILES-CLEANUP FILES-CLEANUP-16)."""
 
@@ -226,6 +237,7 @@ class ProfileFile(BaseModel):
     ui: UiSettings = Field(default_factory=UiSettings)
     notify: NotifySettings = Field(default_factory=NotifySettings)
     files: FilesSettings = Field(default_factory=FilesSettings)
+    scripts: ScriptSettings = Field(default_factory=ScriptSettings)
     covers: CoverSettings = Field(default_factory=CoverSettings)
     choices: ChoiceSettings = Field(default_factory=ChoiceSettings)
     ai: AISettings = Field(default_factory=AISettings)
@@ -283,6 +295,7 @@ def parse_profile(
         ui=file.ui,
         notify=file.notify,
         files=file.files,
+        scripts=file.scripts,
         covers=file.covers,
         choices=file.choices,
         ai=file.ai,

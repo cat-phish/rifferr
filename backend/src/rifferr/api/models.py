@@ -110,6 +110,11 @@ class WorkflowStepInfo(_Model):
     may_wait: bool = Field(
         description="The step can put something in the review queue (UI-REFRESH-13)"
     )
+    select_query: str | None = Field(
+        default=None,
+        description="A step that picks library albums (F-IN-PLACE): its query as written, "
+        "for the match count before a run starts (IN-PLACE-9)",
+    )
 
 
 class WorkflowDetail(WorkflowSummary):
@@ -402,10 +407,24 @@ class ScriptSummary(_Model):
     sha256: str
     valid: bool
     errors: list[ScriptError]
+    run_on_library: bool = Field(
+        default=False, description='Switched on for "Run on library" (IN-PLACE-10)'
+    )
 
 
 class ScriptDetail(ScriptSummary):
     text: str
+
+
+class ScriptLibrarySwitch(_Model):
+    enabled: bool
+
+
+class ScriptLibraryRun(_Model):
+    """Run one script on library albums in place, every change to review (IN-PLACE-10)."""
+
+    query: str = Field(default="", max_length=2000, description="A beets query (album scope)")
+    limit: int = Field(default=200, ge=1, le=10000)
 
 
 class ScriptSave(_Model):

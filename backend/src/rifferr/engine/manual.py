@@ -61,6 +61,9 @@ class LibraryPage(BaseModel):
     album_fields: list[str] = Field(description="Album field names seen, sorted")
     item_fields: list[str] = Field(description="Item field names seen, sorted")
     truncated: bool = Field(description="More matched than 'limit'")
+    matched: int = Field(
+        default=0, description="Albums the query matched before 'limit' (IN-PLACE-9)"
+    )
     field_kinds: dict[str, FieldKind] = Field(
         default_factory=dict,
         description="How to show fields that have a display kind, from the backend's field "
@@ -78,6 +81,7 @@ def library_page(backend: LibraryBackend, request: LibraryQuery) -> LibraryPage:
     ids = (request.album,) if request.album is not None else None
     albums = backend.query(Selection(query=request.query, scope=request.scope, album_ids=ids))
     truncated = False
+    matched = len(albums)
     if request.scope == "album":
         truncated = len(albums) > request.limit
         albums = albums[: request.limit]
@@ -102,6 +106,7 @@ def library_page(backend: LibraryBackend, request: LibraryQuery) -> LibraryPage:
         album_fields=album_fields,
         item_fields=item_fields,
         truncated=truncated,
+        matched=matched,
         field_kinds=kinds,
         file_tags=backend.file_tag_fields(),
     )

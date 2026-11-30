@@ -79,6 +79,7 @@ def _validate_one(
     d = doc or RoundTripDoc.detached()
     errors: list[ValidationError] = []
     errors += _check_steps(wf, registry, backend_caps, d)
+    errors += _check_in_place(wf, registry, d, called=called)
     errors += _check_calls(wf, calls, d)
     errors += _check_expressions(wf, profile_vars, d, calls, called=called)
     for name, problem in output_problems(wf, calls):
@@ -96,6 +97,46 @@ def _validate_one(
                     )
                 )
     return sorted(errors, key=lambda e: (e.line or 0, e.column or 0, e.path))
+
+
+def _check_in_place(
+    wf: Workflow, registry: StepRegistry, d: RoundTripDoc, *, called: bool
+) -> list[ValidationError]:
+    """F-IN-PLACE IN-PLACE-5, -7: one selecting step, no import, not in a called
+    workflow, and started by hand only."""
+    infos = [(i, step, registry.get(step.uses)) for i, step in enumerate(wf.steps)]
+    selecting = [(i, s) for i, s, info in infos if info is not None and info.selects]
+    if not selecting:
+        return []
+    errors: list[ValidationError] = []
+    first = selecting[0][1].uses
+    if called:
+        for i, step in selecting:
+            errors.append(
+                d.error(("steps", i, "uses"), f"'{step.uses}' can't be in a called workflow")
+            )
+    for i, step in selecting[1:]:
+        errors.append(
+            d.error(("steps", i, "uses"), f"a workflow can have only one '{step.uses}' step")
+        )
+    for i, step, info in infos:
+        if info is not None and info.requires.import_:
+            errors.append(
+                d.error(
+                    ("steps", i, "uses"),
+                    f"'{step.uses}' imports albums; a workflow with '{first}' works on albums "
+                    "already in the library",
+                )
+            )
+    if wf.on is not None and not called:
+        errors.append(
+            d.error(
+                ("on",),
+                f"a workflow with '{first}' is started by hand only; remove 'on:'",
+                "key",
+            )
+        )
+    return errors
 
 
 def _check_steps(

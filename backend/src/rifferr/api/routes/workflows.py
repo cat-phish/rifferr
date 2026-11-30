@@ -28,6 +28,7 @@ from rifferr.core.profile import Profile, ProfileError, ProfileLoadError, env_ba
 from rifferr.core.workflow import (
     WORKFLOW_SUFFIXES,
     Calls,
+    StepSpec,
     ValidationError,
     Workflow,
     WorkflowLoadError,
@@ -239,6 +240,13 @@ async def get_workflow(name: str, profile: Annotated[str, Query()], state: State
     )
 
 
+def _select_query(step: StepSpec, step_type: object) -> str | None:
+    if not getattr(step_type, "selects", False):
+        return None
+    query = step.with_.get("query", "")
+    return query if isinstance(query, str) else None
+
+
 def steps_info(state: ServerState, c: Checked) -> list[WorkflowStepInfo]:
     if c.workflow is None:
         return []
@@ -248,6 +256,7 @@ def steps_info(state: ServerState, c: Checked) -> list[WorkflowStepInfo]:
             id=step.id,
             uses=step.uses,
             may_wait=may_wait(step, state.registry.step_type(step.uses)),
+            select_query=_select_query(step, state.registry.step_type(step.uses)),
         )
         for step in wf.steps
     ]

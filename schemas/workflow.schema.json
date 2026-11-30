@@ -596,6 +596,75 @@
               "type": "string"
             },
             "uses": {
+              "const": "library.select",
+              "title": "Uses"
+            },
+            "when": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Backend condition (a beets query).",
+              "title": "When"
+            },
+            "with": {
+              "$ref": "#/$defs/With_library_select"
+            }
+          },
+          "required": [
+            "id",
+            "uses"
+          ],
+          "title": "Step: library.select",
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "One entry of ``steps:`` (WORKFLOW-2, WORKFLOW-3).",
+          "properties": {
+            "apply": {
+              "default": "review",
+              "description": "Whether this step's ChangeSets apply automatically or wait for review. Ignored by steps that don't produce ChangeSets.",
+              "enum": [
+                "auto",
+                "review"
+              ],
+              "title": "Apply",
+              "type": "string"
+            },
+            "id": {
+              "pattern": "^[a-z][a-z0-9_-]*$",
+              "title": "Id",
+              "type": "string"
+            },
+            "name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Name"
+            },
+            "on_error": {
+              "default": "stop",
+              "enum": [
+                "stop",
+                "skip",
+                "continue"
+              ],
+              "title": "On Error",
+              "type": "string"
+            },
+            "uses": {
               "const": "notify",
               "title": "Uses"
             },
@@ -1981,6 +2050,48 @@
         }
       },
       "title": "PruneParams",
+      "type": "object"
+    },
+    "With_library_select": {
+      "additionalProperties": false,
+      "properties": {
+        "all": {
+          "default": false,
+          "description": "Take every match (no limit)",
+          "title": "All",
+          "type": "boolean"
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Albums per run, 1 to 10000, or a {{ }} expression; default 200",
+          "title": "Limit"
+        },
+        "order": {
+          "default": "added+",
+          "description": "Sort before the limit: a field and + (ascending) or - (descending)",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*[+-]$",
+          "title": "Order",
+          "type": "string"
+        },
+        "query": {
+          "default": "",
+          "description": "A beets query (album scope); default all albums",
+          "title": "Query",
+          "type": "string"
+        }
+      },
+      "title": "SelectParams",
       "type": "object"
     },
     "With_notify": {

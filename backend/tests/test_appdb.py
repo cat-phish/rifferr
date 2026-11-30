@@ -84,3 +84,21 @@ def test_CHANGESET_13_only_run_jobs_have_unique_run_ids(tmp_path: Path) -> None:
     conn.execute(insert, ("d2", "review_decision", job.run_id))
     with pytest.raises(sqlite3.IntegrityError):
         conn.execute(insert, ("r2", "run", job.run_id))
+
+
+def test_IN_PLACE_4_busy_albums_are_unfinished_lanes_of_other_runs(tmp_path: Path) -> None:
+    from rifferr.appdb import AppLanes
+    from rifferr.engine.lanes import Lane
+
+    db = AppDB(tmp_path / "a.db")
+    lanes = AppLanes(db)
+    me = db.submit("main", payload()).run  # type: ignore[arg-type]
+    other = db.submit("main", payload()).run  # type: ignore[arg-type]
+    done = db.submit("main", payload()).run  # type: ignore[arg-type]
+    elsewhere = db.submit("other", payload()).run  # type: ignore[arg-type]
+    lanes.save(me, [Lane("1", "mine", "active", "s")])
+    lanes.save(other, [Lane("2", "B", "waiting", "s"), Lane("3", "C", "done", None)])
+    lanes.save(done, [Lane("4", "D", "active", "s")])
+    lanes.save(elsewhere, [Lane("5", "E", "active", "s")])
+    db._conn.execute("UPDATE jobs SET state = 'failed' WHERE run_id = ?", (done,))  # pyright: ignore[reportPrivateUsage]
+    assert lanes.busy(me) == {"2": other}

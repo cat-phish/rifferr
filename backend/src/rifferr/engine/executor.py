@@ -117,6 +117,7 @@ from rifferr.engine.steps import (
     StepContext,
     StepFailure,
     StepRefused,
+    StepResult,
     StepTypeRegistry,
     is_run_level,
 )
@@ -189,6 +190,9 @@ class _RunState:
         self.gates: dict[str, list[str]] = {}
         """step id -> review gates it opened (S-REVIEW)."""
         self.lanes: dict[str, Lane] = {}
+        self.in_place = False
+        """The workflow has a ``selects`` step: lanes are library albums it picked, not
+        albums the run imported (F-IN-PLACE IN-PLACE-3)."""
         self.retried: list[str] = []
         """Albums a person retried in this run (LANE-RETRY-3), named in ``run.finished``."""
         self.pass_lanes: list[Lane] = []
@@ -202,6 +206,7 @@ class _RunState:
 class _PassResult:
     stop_run: bool
     failed_albums: set[str]
+    selected: dict[str, str] | None = None
 
 
 class Engine:
@@ -391,6 +396,9 @@ class Engine:
         state = self._state[run.id]
         state.retried = list(retried or [])
         specs = state.workflow.steps
+        state.in_place = any(
+            getattr(self.registry.step_type(s.uses), "selects", False) for s in specs
+        )
         ids = [s.id for s in specs]
         if resume_after is not None and resume_after not in ids:
             raise ValueError(f"run {run.id} has no step {resume_after!r} to resume after")
@@ -468,6 +476,8 @@ class Engine:
                         self._end_lane(state, lane, "failed")
                 break
             self._advance(state, spec, record, pass_lanes, result.failed_albums, nxt)
+            if result.selected:
+                self._select_lanes(state, result.selected, nxt)
         if outcome is RunState.cancelled:
             self._cancel_lanes(state)
         self.lanes.save(run.id, lanes.values())
@@ -523,15 +533,33 @@ class Engine:
             if lane.state == "done":
                 self._emit_lane(state, "lane.finished", lane)
 
+    def _select_lanes(self, state: _RunState, selected: Mapping[str, str], nxt: str | None) -> None:
+        """IN-PLACE-3: each album a ``selects`` step picked becomes a lane at the next step."""
+        for album_id, album_label in selected.items():
+            if album_id in state.lanes:
+                continue
+            lane = Lane(album_id, album_label, "active" if nxt is not None else "done", nxt)
+            state.lanes[album_id] = lane
+            self._emit_lane(state, "lane.started", lane)
+            if nxt is None:
+                self._emit_lane(state, "lane.finished", lane)
+        self.lanes.save(state.run.id, state.lanes.values())
+
     def _discover(self, state: _RunState, step_id: str) -> None:
-        """LANES-1 new lanes for run albums without one; LANES-12 lanes whose album is gone."""
+        """LANES-1 new lanes for run albums without one; LANES-12 lanes whose album is gone.
+        An in-place run's albums are its lanes: it gets no lanes beyond the selected ones."""
         run = state.run
         try:
-            present = {a.id: a for a in state.backend.query(Selection.for_run(run.id))}
+            if state.in_place:
+                keys = tuple(k for k, lane in state.lanes.items() if not lane.pending)
+                found = state.backend.query(Selection(album_ids=keys)) if keys else []
+                present = {a.id: a for a in found}
+            else:
+                present = {a.id: a for a in state.backend.query(Selection.for_run(run.id))}
         except CapabilityError:
             return
         for album_id, album in present.items():
-            if album_id not in state.lanes:
+            if album_id not in state.lanes and not state.in_place:
                 lane = Lane(album_id, label(album), "active", step_id)
                 state.lanes[album_id] = lane
                 self._emit_lane(state, "lane.started", lane)
@@ -842,6 +870,7 @@ class Engine:
             started["workflow"] = spec.workflow
         self._emit(run, "run.step.started", spec.id, started)
         ctx: StepContext | None = None
+        result: StepResult | None = None
         refused = False
         try:
             selection = self._selection(state, spec, pass_lanes)
@@ -891,6 +920,7 @@ class Engine:
                 base_url=state.notify.base_url if state.notify is not None else None,
                 profile_settings=state.profile_settings,
                 busy_folders=state.busy,
+                busy_albums=lambda: self.lanes.busy(run.id),
                 watched_folders=state.watched,
                 imported_folder=state.imported,
                 request_cleanup=lambda request: self._request_cleanup(state, spec, request),
@@ -931,6 +961,14 @@ class Engine:
                 spec.id,
                 _redact({"stream": "error", "line": format_trace(exc)}, state.redactor),
             )
+        selected: dict[str, str] | None = None
+        if (
+            result is not None
+            and result.selected is not None
+            and record.status == "succeeded"
+            and getattr(self.registry.step_type(spec.uses), "selects", False)
+        ):
+            selected = dict(result.selected)
         failed_albums: set[str] = set()
         if ctx is not None:
             record.failed_targets = list(ctx.failed_targets)
@@ -970,23 +1008,24 @@ class Engine:
         # A failure with no target ends the pass; under stop it ends the run (LANES-10).
         no_target = record.status == "failed" and record.error is not None
         stop_run = refused or (no_target and spec.on_error == "stop")
-        return _PassResult(stop_run=stop_run, failed_albums=failed_albums)
+        return _PassResult(stop_run=stop_run, failed_albums=failed_albums, selected=selected)
 
     def _selection(self, state: _RunState, spec: StepSpec, pass_lanes: list[Lane]) -> Selection:
         """The step's albums: this pass's lanes, narrowed by the ``when`` of every call
         around a called step (SUBWORKFLOW-7)."""
         run = state.run
         album_ids: tuple[str, ...] | None = None
-        if state.lanes:
+        run_id = None if state.in_place else run.id
+        if state.lanes or state.in_place:
             album_ids = tuple(lane.key for lane in pass_lanes if not lane.pending)
         narrow = spec.narrow if isinstance(spec, CalledStep) else ()
         for when in narrow:
             query = self._interpolate_text(state, when)
             matching = state.backend.query(
-                Selection(query=query, run_id=run.id, album_ids=album_ids)
+                Selection(query=query, run_id=run_id, album_ids=album_ids)
             )
             album_ids = tuple(a.id for a in matching)
-        return Selection(query=spec.when or "", run_id=run.id, album_ids=album_ids)
+        return Selection(query=spec.when or "", run_id=run_id, album_ids=album_ids)
 
     async def _run_cancellable(self, state: _RunState, coro: Any) -> Any:
         task: asyncio.Task[Any] = asyncio.ensure_future(coro)

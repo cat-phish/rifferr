@@ -24,7 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from rifferr.core.ai import AISettings
 from rifferr.core.choices import LinkList, LinkListName, builtin_link_lists
 from rifferr.core.covers import SearchLink
-from rifferr.core.profile import Profile, ProfileLoadError, parse_profile
+from rifferr.core.profile import Profile, ProfileLoadError, ScriptSettings, parse_profile
 from rifferr.profile_store import (
     PROFILE_FILE,
     ProfileChanged,
@@ -178,6 +178,23 @@ class SearchLinksSection:
             data["choices"] = choices
         elif "choices" in data:
             del data["choices"]
+
+
+@dataclass(frozen=True)
+class ScriptsSection:
+    """``scripts`` in ``profile.yaml``: switched from the Scripts page, not the Settings
+    page, so it isn't in ``SECTIONS`` (F-IN-PLACE IN-PLACE-10)."""
+
+    id: str = "scripts"
+    title: str = "Scripts"
+    key: str = "scripts"
+    model: type[BaseModel] = ScriptSettings
+
+    def read(self, profile: Profile) -> BaseModel:
+        return profile.scripts
+
+    def write(self, data: Any, value: BaseModel) -> None:
+        write_key(data, self.key, value)
 
 
 SECTIONS: dict[str, SettingsSection] = {s.id: s for s in [AISection(), SearchLinksSection()]}

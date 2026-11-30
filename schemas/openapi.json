@@ -5147,6 +5147,12 @@
             "title": "Item Fields",
             "type": "array"
           },
+          "matched": {
+            "default": 0,
+            "description": "Albums the query matched before 'limit' (IN-PLACE-9)",
+            "title": "Matched",
+            "type": "integer"
+          },
           "truncated": {
             "description": "More matched than 'limit'",
             "title": "Truncated",
@@ -7841,6 +7847,12 @@
             "title": "Name",
             "type": "string"
           },
+          "run_on_library": {
+            "default": false,
+            "description": "Switched on for \"Run on library\" (IN-PLACE-10)",
+            "title": "Run On Library",
+            "type": "boolean"
+          },
           "sha256": {
             "title": "Sha256",
             "type": "string"
@@ -7907,6 +7919,42 @@
         "title": "ScriptError",
         "type": "object"
       },
+      "ScriptLibraryRun": {
+        "additionalProperties": false,
+        "description": "Run one script on library albums in place, every change to review (IN-PLACE-10).",
+        "properties": {
+          "limit": {
+            "default": 200,
+            "maximum": 10000.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "query": {
+            "default": "",
+            "description": "A beets query (album scope)",
+            "maxLength": 2000,
+            "title": "Query",
+            "type": "string"
+          }
+        },
+        "title": "ScriptLibraryRun",
+        "type": "object"
+      },
+      "ScriptLibrarySwitch": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "ScriptLibrarySwitch",
+        "type": "object"
+      },
       "ScriptSave": {
         "additionalProperties": false,
         "properties": {
@@ -7951,6 +7999,12 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "run_on_library": {
+            "default": false,
+            "description": "Switched on for \"Run on library\" (IN-PLACE-10)",
+            "title": "Run On Library",
+            "type": "boolean"
           },
           "sha256": {
             "title": "Sha256",
@@ -9143,6 +9197,18 @@
             "description": "The step can put something in the review queue (UI-REFRESH-13)",
             "title": "May Wait",
             "type": "boolean"
+          },
+          "select_query": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A step that picks library albums (F-IN-PLACE): its query as written, for the match count before a run starts (IN-PLACE-9)",
+            "title": "Select Query"
           },
           "uses": {
             "title": "Uses",
@@ -13518,6 +13584,188 @@
           }
         },
         "summary": "Put Script",
+        "tags": [
+          "scripts"
+        ]
+      }
+    },
+    "/api/profiles/{profile}/scripts/{name}/run-on-library": {
+      "post": {
+        "description": "Start an in-place run of one script on library albums (IN-PLACE-10).",
+        "operationId": "run_on_library_api_profiles__profile__scripts__name__run_on_library_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profile",
+            "required": true,
+            "schema": {
+              "title": "Profile",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScriptLibraryRun"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunCreated"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Run On Library",
+        "tags": [
+          "scripts"
+        ]
+      },
+      "put": {
+        "description": "Switch \"Run on library\" on or off for one script (IN-PLACE-10), in profile.yaml.",
+        "operationId": "switch_run_on_library_api_profiles__profile__scripts__name__run_on_library_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profile",
+            "required": true,
+            "schema": {
+              "title": "Profile",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScriptLibrarySwitch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScriptDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Switch Run On Library",
         "tags": [
           "scripts"
         ]

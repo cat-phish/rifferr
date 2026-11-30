@@ -78,6 +78,11 @@ class LaneStore(Protocol):
 
     def resolved_holds(self, run_id: str) -> list[str]: ...
 
+    def busy(self, run_id: str) -> dict[str, str]:
+        """Album id -> run id of ``active`` or ``waiting`` lanes of other unfinished runs
+        (F-IN-PLACE IN-PLACE-4)."""
+        ...
+
 
 class InMemoryLaneStore:
     def __init__(self) -> None:
@@ -104,6 +109,15 @@ class InMemoryLaneStore:
 
     def resolved_holds(self, run_id: str) -> list[str]:
         return sorted(self._resolved.get(run_id, set()))
+
+    def busy(self, run_id: str) -> dict[str, str]:
+        return {
+            key: other
+            for other, lanes in self._runs.items()
+            if other != run_id
+            for key, lane in lanes.items()
+            if lane.state in ("active", "waiting")
+        }
 
 
 def _copy(lane: Lane) -> Lane:

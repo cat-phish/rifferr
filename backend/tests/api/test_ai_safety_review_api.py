@@ -12,10 +12,8 @@ from rifferr.ai.tasks.workflow_review import (
     WorkflowReviewTask,
 )
 from rifferr.ai.testing import FakeAIProvider, all_text
-from rifferr.engine import StepTypeRegistry
 from rifferr.engine.events import profile_stream
 from rifferr.profile_store import config_root, profile_dir
-from rifferr.steps.tagscript import TagScriptStep
 from tests.api.conftest import Api
 from tests.api.test_ai_suggest_api import AI_SECTION
 
@@ -269,10 +267,6 @@ async def test_AI_SAFETY_REVIEW_14_editing_a_script_makes_the_review_out_of_date
     api: Api,
 ) -> None:
     fake = configure(api)
-    # The test registry has no tags.script; this workflow must validate to be trusted.
-    state = api.state
-    types = [state.registry.step_type(n) for n in state.registry.names()]
-    state.registry = StepTypeRegistry([*types, TagScriptStep()])
     scripts = profile_dir(config_root(), "main") / "scripts"
     scripts.mkdir(exist_ok=True)
     (scripts / "tidy.yaml").write_text(TIDY)

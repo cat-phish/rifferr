@@ -84,6 +84,9 @@ class NoSecrets:
 @dataclass(frozen=True)
 class StepResult:
     outputs: dict[str, Scalar] = field(default_factory=dict[str, Scalar])
+    selected: dict[str, str] | None = None
+    """Album id -> label of existing library albums that become the run's lanes at the
+    next step; honoured only from a step type with ``selects = True`` (F-IN-PLACE)."""
 
 
 @runtime_checkable
@@ -102,6 +105,10 @@ class StepType(Protocol):
 
     Optional attribute ``accepts_when: bool`` (default True): False for steps that
     aren't about albums; ``when:`` is then a validation error.
+
+    Optional attribute ``selects: bool`` (default False): a run-level step that picks
+    existing library albums (``StepResult.selected``). Each becomes a lane, and the run
+    works on those albums instead of the ones it imported (F-IN-PLACE IN-PLACE-3).
 
     Optional attribute ``run_level``: ``True``, or a function of the step's raw ``with:``
     mapping returning a bool (default False). A run-level step runs once per pass even
@@ -416,6 +423,7 @@ class StepContext:
         base_url: str | None = None,
         profile_settings: ProfileFile | None = None,
         busy_folders: Callable[[], list[BusyFolder]] | None = None,
+        busy_albums: Callable[[], Mapping[str, str]] | None = None,
         watched_folders: Callable[[], list[Path]] | None = None,
         imported_folder: Callable[[str], None] | None = None,
         request_cleanup: RequestCleanup | None = None,
@@ -470,6 +478,7 @@ class StepContext:
         self.profile_settings = profile_settings
         """The run's profile settings (``profile.yaml``), when the worker knows them."""
         self._busy_folders: Callable[[], list[BusyFolder]] = busy_folders or list[BusyFolder]
+        self._busy_albums: Callable[[], Mapping[str, str]] = busy_albums or dict[str, str]
         self._watched_folders: Callable[[], list[Path]] = watched_folders or list[Path]
         self._imported_folder: Callable[[str], None] = imported_folder or _no_imported
         self._request_cleanup = request_cleanup or _no_cleanup
@@ -615,6 +624,11 @@ class StepContext:
         the inputs of its other queued, running or waiting runs (FILES-CLEANUP-7)."""
         return self._busy_folders()
 
+    def busy_albums(self) -> Mapping[str, str]:
+        """Album id -> run id of albums with an unfinished lane in another run of this
+        profile (F-IN-PLACE IN-PLACE-4)."""
+        return self._busy_albums()
+
     def watched_folders(self) -> list[Path]:
         """The profile's watch folders (``on.watch.path`` of its workflows): steps that
         remove folders must leave these in place (FILES-CLEANUP-18)."""
@@ -750,6 +764,7 @@ class StepTypeRegistry:
             requires=t.requires,
             force_review=bool(getattr(t, "force_review", False)),
             accepts_when=bool(getattr(t, "accepts_when", True)),
+            selects=bool(getattr(t, "selects", False)),
         )
 
     def names(self) -> list[str]:

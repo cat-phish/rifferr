@@ -1645,7 +1645,8 @@ class Worker:
         albums = gate_albums(gate) if chosen is None else chosen
         targets = set(albums)
         try:
-            for album in self.backend.query(Selection(run_id=run_id, album_ids=tuple(albums))):
+            # By album id only: an in-place run's albums carry another run's marker.
+            for album in self.backend.query(Selection(album_ids=tuple(albums))):
                 targets.update(item.id for item in album.items)
         except CapabilityError:
             pass
