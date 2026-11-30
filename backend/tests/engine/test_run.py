@@ -256,6 +256,10 @@ async def test_RUN_5_unexpected_exception_is_a_step_failure(h: Harness) -> None:
     finished = next(e for e in h.events(run) if e.type == "run.step.finished")
     assert finished.data["status"] == "failed"
     assert finished.data["error"] == "RuntimeError: unexpected bug"
+    # The stack is kept in the run log, not only the server log (B-079).
+    trace = next(e for e in h.events(run) if e.type == "run.step.log").data["line"]
+    assert "Traceback" in trace
+    assert 'raise RuntimeError("unexpected bug")' in trace
 
 
 # -- RUN-6 / RUN-7 events ------------------------------------------------------

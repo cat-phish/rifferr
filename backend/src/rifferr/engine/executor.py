@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hashlib
+import traceback
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -121,6 +122,11 @@ from rifferr.engine.steps import (
 )
 
 DEFAULT_CANCEL_GRACE = 5.0
+
+
+def format_trace(exc: BaseException, frames: int = 8) -> str:
+    """The exception's last ``frames`` stack frames, as Python prints them."""
+    return "".join(traceback.format_exception(exc, limit=-frames)).rstrip()
 
 
 class Clock(Protocol):
@@ -913,6 +919,13 @@ class Engine:
         except Exception as exc:  # a bug in a step: still a step failure, never a crash
             record.status = "cancelled" if state.cancel.is_set() else "failed"
             record.error = f"{type(exc).__name__}: {exc}"
+            # Kept in the run's events, so the cause outlives the server log (B-079).
+            self._emit(
+                state.run,
+                "run.step.log",
+                spec.id,
+                _redact({"stream": "error", "line": format_trace(exc)}, state.redactor),
+            )
         failed_albums: set[str] = set()
         if ctx is not None:
             record.failed_targets = list(ctx.failed_targets)

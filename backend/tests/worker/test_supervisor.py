@@ -261,6 +261,17 @@ async def test_WORKER_9_stray_stdout_goes_to_stderr_not_the_channel(
     assert "raw write to fd 1" in caplog.text
 
 
+async def test_WORKER_9_plugin_prompt_gets_eof_not_a_command(sup: Sup) -> None:
+    """fd 0 is /dev/null, so a prompting plugin fails its step at once and can't read the
+    server's next command (B-074)."""
+    run_id = await sup.submit("name: t\nsteps:\n  - {id: a, uses: test.prompt}\n")
+    finished = await asyncio.wait_for(sup.finished(run_id), 10)
+    assert finished.data["status"] == "failed"
+    assert "EOF" in str([e.data for e in sup.events(run_id)])
+    after = await sup.submit(ECHO)
+    assert (await asyncio.wait_for(sup.finished(after), 10)).data["status"] == "succeeded"
+
+
 def test_WORKER_9_messages_are_json_lines() -> None:
     from rifferr.worker.protocol import WorkerCommand, encode
 

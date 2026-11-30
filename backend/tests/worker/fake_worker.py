@@ -66,6 +66,20 @@ class PrintStep:
         return StepResult()
 
 
+class PromptStep:
+    """Asks on stdin, as a beets plugin with no token does (B-074)."""
+
+    name = "test.prompt"
+    run_level = True
+    params_model = NoParams
+    requires = BackendCapabilities()
+
+    async def run(self, ctx: StepContext) -> StepResult:
+        answer = input("token? ")
+        ctx.log(f"read {answer!r}")
+        return StepResult()
+
+
 class PidStep:
     name = "test.pid"
     run_level = True  # LANES-6: runs without albums
@@ -101,7 +115,7 @@ def preview_library_writable() -> FakeBackend:
 
 def registry() -> StepTypeRegistry:
     return StepTypeRegistry(
-        [*ALL, BlockStep(), PrintStep(), PidStep(), ShellStep(), WorkflowCallStep()]
+        [*ALL, BlockStep(), PrintStep(), PromptStep(), PidStep(), ShellStep(), WorkflowCallStep()]
     )
 
 

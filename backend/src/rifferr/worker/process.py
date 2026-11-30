@@ -92,6 +92,7 @@ from rifferr.engine.changesets import (
 )
 from rifferr.engine.choices import decision_actions
 from rifferr.engine.events import profile_stream
+from rifferr.engine.executor import format_trace
 from rifferr.engine.lanes import lane_json
 from rifferr.engine.recovery import recover_pending
 from rifferr.engine.steps import NotifyTargets
@@ -434,10 +435,12 @@ class Worker:
                 cancel_pending_items(self.db, job.run)
         except Exception as exc:  # an engine bug: still end the run cleanly
             log.exception("run %s crashed", run.id)
-            self.db.finish(job.run, "failed", f"{type(exc).__name__}: {exc}")
+            # The stack goes with the error, so it outlives the server log (B-079).
+            trace = format_trace(exc)
+            self.db.finish(job.run, "failed", trace)
             cancel_pending_items(self.db, job.run)
             if not run.finished:
-                self._send_finished(run.id, run.last_seq + 1, f"internal error: {exc}")
+                self._send_finished(run.id, run.last_seq + 1, f"internal error: {exc}\n{trace}")
         finally:
             self._engine = self._run = None
 
@@ -1800,6 +1803,19 @@ def _claim_channel() -> Channel:
     return Channel(out)
 
 
+def _claim_commands() -> int:
+    """Move the server's command pipe off fd 0 to a private fd; point fd 0 at /dev/null.
+
+    A beets plugin that prompts (``input()``, beets' ``ui.input_*``) then gets EOF and
+    fails its step, instead of waiting for nobody or swallowing a command line (B-074).
+    """
+    commands = os.dup(0)
+    devnull = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(devnull, 0)
+    os.close(devnull)
+    return commands
+
+
 def main(
     argv: list[str] | None = None,
     *,
@@ -1817,6 +1833,7 @@ def main(
     )
     args = parser.parse_args(argv)
     channel = _claim_channel()
+    commands = _claim_commands()
     logging.basicConfig(
         stream=sys.stderr, level=logging.INFO, format=f"[worker {args.profile}] %(message)s"
     )
@@ -1826,7 +1843,7 @@ def main(
     ).start()
     if args.read_only:
         try:
-            return _main_read_only(args.profile, channel, backend_factory)
+            return _main_read_only(args.profile, channel, backend_factory, commands)
         finally:
             stop.set()
     try:
@@ -1849,7 +1866,7 @@ def main(
         queue: Commands = asyncio.Queue()
         loop = asyncio.get_running_loop()
         threading.Thread(
-            target=_read_commands, args=(_lines(sys.stdin.fileno()), loop, queue), daemon=True
+            target=_read_commands, args=(_lines(commands), loop, queue), daemon=True
         ).start()
         worker = Worker(
             profile,
@@ -1875,6 +1892,7 @@ def _main_read_only(
     profile_name: str,
     channel: Channel,
     backend_factory: Callable[[Profile], LibraryBackend] | None,
+    commands: int,
 ) -> int:
     from rifferr.worker.readonly import ReadOnlyWorker
 
@@ -1895,7 +1913,7 @@ def _main_read_only(
         queue: Commands = asyncio.Queue()
         loop = asyncio.get_running_loop()
         threading.Thread(
-            target=_read_commands, args=(_lines(sys.stdin.fileno()), loop, queue), daemon=True
+            target=_read_commands, args=(_lines(commands), loop, queue), daemon=True
         ).start()
         await worker.serve(queue)
 
