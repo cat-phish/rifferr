@@ -1,5 +1,5 @@
 # F-LANE-RETRY: Retry a failed album from the step it failed at, and show where it is
-Status: Approved
+Status: Implemented
 Milestone: M5
 
 ## Context
@@ -136,12 +136,40 @@ way it already does (`run_level = True`), and -5 refuses the retry.
 4. ~~Refuse a run-level failure, or offer "Import again"?~~ Offer "Import again" from the
    input folder (author, 2026-11-29), -5.
 
+### As implemented (2026-11-29)
+- **Engine and worker:** a retry saves the lane as `waiting` with no holds at its failed step
+  (`engine.lanes.failed_step`: the lane's last step with status `failed`), then sets the run's
+  job back to `queued` (`AppDB.reopen`, which also clears `error` and `finished_at`). The
+  existing resume (LANES-8) makes the lane active there. `worker.gates.retry_lanes` does
+  both, and puts them back as they were when the run is no longer `failed`/`succeeded`.
+  `run.finished` carries `retried` from the job payload on every later finish of that run.
+- **Trust (-2):** decided again when the retry is asked, from the hashes, as for a new run
+  (the server decides trust, SECURITY-10), and stored with the job. A stored text that
+  needs trust and no longer has it fails at its step, as any run does.
+- **Routes:** `POST /api/runs/{id}/lanes/{album}/retry` answers `202 {run_id, steps}` (the
+  run's own job is queued again; there is no new job id). `POST /api/pipeline/retry`
+  answers `202 {runs, albums, skipped: [{run_id, album, label, reason}]}`.
+  `GET /api/runs/{id}/retry-check?album=` answers `{retryable, reason, step, error,
+  current: {changed, allowed, reason}}`. `PipelineFailed` keeps `step` (no `step_id`) and
+  gains `retryable`, `reason` and `import_input`.
+- **Errors:** the row's and the event's error is the album's own target failure from the
+  step's `run.step.finished` (`failed_targets`), else the step's `error`.
+- **-5:** "Import again" shows when the run's input folder still exists; whether the
+  workflow has a watch trigger isn't checked (the button starts a manual run on that
+  input, as the Inbox tab's does).
+- **-7:** the location comes from `GET /api/profiles/{p}/library?album=` (read-only
+  worker). "In the library" opens the grid at `?query=id:<album>`; the grid now takes its
+  first query from `?query=`. A run-level failure shows its input folder instead.
+- **Tests:** `backend/tests/worker/test_lane_retry.py`, `tests/api/test_lane_retry_api.py`;
+  `frontend/src/pages/ReviewPage.test.tsx`; Playwright `e2e/retry.spec.ts` with
+  `e2e/retry-flow.yaml`.
+
 ## Tasks
-- [ ] engine: reopen a failed lane, resume from its failed step, recompute the run state (-1, -3)
-- [ ] worker/API: retry route, trust check, `run.lane.retried`, `run.finished` again (-1, -2, -4, -5)
-- [ ] pipeline API: `retryable`, `step_id`; location lookup (-7)
-- [ ] retry-all route (-8)
-- [ ] retry with the current workflow: check route, conditions, stored-text swap (-2a)
-- [ ] UI: Retry and Retry all buttons with confirmation, Import again for run-level failures, location column (-5 to -8)
-- [ ] tests for each behavior ID; Playwright: retry a failed album from the Pipeline tab
-- [ ] B-087 → Done
+- [x] engine: reopen a failed lane, resume from its failed step, recompute the run state (-1, -3)
+- [x] worker/API: retry route, trust check, `run.lane.retried`, `run.finished` again (-1, -2, -4, -5)
+- [x] pipeline API: `retryable`, `step_id`; location lookup (-7)
+- [x] retry-all route (-8)
+- [x] retry with the current workflow: check route, conditions, stored-text swap (-2a)
+- [x] UI: Retry and Retry all buttons with confirmation, Import again for run-level failures, location column (-5 to -8)
+- [x] tests for each behavior ID; Playwright: retry a failed album from the Pipeline tab
+- [x] B-087 → Done

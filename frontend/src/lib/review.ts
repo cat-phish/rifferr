@@ -294,9 +294,16 @@ function folderName(path: string): string {
 export interface FailedEntry {
   key: string;
   runId: string;
+  /** The lane's album id (LANE-RETRY-1). */
+  album: string;
   label: string;
+  step: string | null;
   error: string | null;
   failedAt: string;
+  retryable: boolean;
+  reason: string | null;
+  /** A run-level failure's input folder, to import again (LANE-RETRY-5). */
+  importInput: string | null;
 }
 
 /** Failed albums by the step they failed at (UI-REFRESH-27); one at no known step goes to
@@ -310,6 +317,9 @@ export function failedByStep(
     step?: string | null;
     error?: string | null;
     failed_at: string;
+    retryable?: boolean;
+    reason?: string | null;
+    import_input?: string | null;
   }[],
 ): Map<string, FailedEntry[]> {
   const out = new Map<string, FailedEntry[]>();
@@ -320,9 +330,14 @@ export function failedByStep(
       {
         key: `${f.run_id}:${f.key}`,
         runId: f.run_id,
+        album: f.key,
         label: f.label,
+        step: f.step ?? null,
         error: f.error ?? null,
         failedAt: f.failed_at,
+        retryable: f.retryable ?? false,
+        reason: f.reason ?? null,
+        importInput: f.import_input ?? null,
       },
     ]);
   }

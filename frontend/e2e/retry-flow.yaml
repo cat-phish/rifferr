@@ -1,0 +1,31 @@
+# Workflow for the retry e2e test (F-LANE-RETRY): import two albums; a shell check fails
+# "Fixture Single" while the marker file exists. Retrying it after the file is gone runs
+# the check again for that album only.
+name: retry-flow
+description: Import two albums; one fails a check until its cause is fixed.
+vars:
+  inbox:
+    description: Folder with album folders to import
+  marker:
+    description: While this file exists, the check fails Fixture Single
+steps:
+  - id: import
+    uses: beets.import
+    with:
+      path: "{{ vars.inbox }}"
+      # A different album artist keeps these albums from being duplicates of other tests'.
+      set: { albumartist: Retry Artist }
+      options: { duplicate_action: keep }
+  - id: check
+    uses: shell
+    when: "album:Single"
+    with:
+      shell: true
+      run: 'test ! -e "$RIFFERR_VAR_MARKER"'
+  - id: mark
+    uses: tags.script
+    apply: auto
+    with:
+      actions:
+        - name: mark
+          set: { retry_e2e: done }

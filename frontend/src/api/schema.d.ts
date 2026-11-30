@@ -619,6 +619,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/pipeline/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry At Step
+         * @description Retry every retryable failed album the Pipeline lists at one step (LANE-RETRY-8).
+         *     One album that can't be retried never fails the rest: it is listed as skipped.
+         */
+        post: operations["retry_at_step_api_pipeline_retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/profiles": {
         parameters: {
             query?: never;
@@ -1411,6 +1432,48 @@ export interface paths {
          *     it. What was already applied stays.
          */
         post: operations["send_back_api_runs__run_id__lanes__album_id__back_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runs/{run_id}/lanes/{album_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry Lane
+         * @description Retry a failed album from the step it failed at (LANE-RETRY-1): its run is
+         *     queued again and only that album runs the step again.
+         */
+        post: operations["retry_lane_api_runs__run_id__lanes__album_id__retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runs/{run_id}/retry-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Retry Check
+         * @description Whether a failed album can be retried, and with the current workflow file
+         *     (LANE-RETRY-6, -2a).
+         */
+        get: operations["retry_check_api_runs__run_id__retry_check_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3860,10 +3923,26 @@ export interface components {
              * Format: date-time
              */
             failed_at: string;
+            /**
+             * Import Input
+             * @description A run-level failure: the run's input folder, still there, to import again (LANE-RETRY-5)
+             */
+            import_input?: string | null;
             /** Key */
             key: string;
             /** Label */
             label: string;
+            /**
+             * Reason
+             * @description Why it can't be retried
+             */
+            reason?: string | null;
+            /**
+             * Retryable
+             * @description It can be retried from its step (LANE-RETRY-1)
+             * @default false
+             */
+            retryable: boolean;
             /** Run Id */
             run_id: string;
             /**
@@ -3923,6 +4002,41 @@ export interface components {
             lanes: components["schemas"]["PipelineLane"][];
             /** Starting */
             starting: components["schemas"]["PipelineStart"][];
+        };
+        /** PipelineRetried */
+        PipelineRetried: {
+            /**
+             * Albums
+             * @description Albums retried
+             */
+            albums: string[];
+            /**
+             * Runs
+             * @description Runs queued again
+             */
+            runs: string[];
+            /** Skipped */
+            skipped: components["schemas"]["RetrySkipped"][];
+        };
+        /**
+         * PipelineRetryBody
+         * @description Retry every retryable failed album at one step (LANE-RETRY-8).
+         */
+        PipelineRetryBody: {
+            /** Note */
+            note?: string | null;
+            /** Profile */
+            profile: string;
+            /** Step Id */
+            step_id: string;
+            /** Workflow */
+            workflow: string;
+            /**
+             * Workflow Text
+             * @default stored
+             * @enum {string}
+             */
+            workflow_text: "stored" | "current";
         };
         /**
          * PipelineStart
@@ -4321,6 +4435,65 @@ export interface components {
             state: "queued" | "running" | "waiting_review" | "succeeded" | "failed" | "cancelled";
             /** Workflow */
             workflow: string | null;
+        };
+        /** Retried */
+        Retried: {
+            /** Run Id */
+            run_id: string;
+            /** Steps */
+            steps: string[];
+        };
+        /**
+         * RetryBody
+         * @description Retry a failed album from its step (LANE-RETRY-1, -2a).
+         */
+        RetryBody: {
+            /** Note */
+            note?: string | null;
+            /**
+             * Workflow
+             * @default stored
+             * @enum {string}
+             */
+            workflow: "stored" | "current";
+        };
+        /**
+         * RetryCheck
+         * @description Whether an album can be retried, and with the current workflow (LANE-RETRY-6).
+         */
+        RetryCheck: {
+            current: components["schemas"]["RetryCurrent"];
+            /** Error */
+            error?: string | null;
+            /** Reason */
+            reason?: string | null;
+            /** Retryable */
+            retryable: boolean;
+            /** Step */
+            step?: string | null;
+        };
+        /** RetryCurrent */
+        RetryCurrent: {
+            /** Allowed */
+            allowed: boolean;
+            /**
+             * Changed
+             * @description The workflow file differs from the run's text
+             */
+            changed: boolean;
+            /** Reason */
+            reason?: string | null;
+        };
+        /** RetrySkipped */
+        RetrySkipped: {
+            /** Album */
+            album: string;
+            /** Label */
+            label: string;
+            /** Reason */
+            reason: string;
+            /** Run Id */
+            run_id: string;
         };
         /** ReviewGate */
         ReviewGate: {
@@ -6916,6 +7089,66 @@ export interface operations {
             };
         };
     };
+    retry_at_step_api_pipeline_retry_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PipelineRetryBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PipelineRetried"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     get_profiles_api_profiles_get: {
         parameters: {
             query?: never;
@@ -9488,6 +9721,129 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LaneOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    retry_lane_api_runs__run_id__lanes__album_id__retry_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+                album_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RetryBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Retried"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    retry_check_api_runs__run_id__retry_check_get: {
+        parameters: {
+            query: {
+                album: string;
+            };
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetryCheck"];
                 };
             };
             /** @description Bad Request */

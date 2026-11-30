@@ -21,6 +21,7 @@ import { StatusBadge } from "../components/StatusBadge";
 import { useEventStream } from "../hooks/useEventStream";
 import { useProfile } from "../hooks/useProfile";
 import { stepRows } from "../lib/callGroups";
+import { RetryAlbumButton } from "../components/RetryAlbum";
 import { duration } from "../lib/format";
 import { count, formatValue, reviewLink, type Value } from "../lib/review";
 import { applyEvent, initialView, isTerminal, type RunView } from "../lib/runState";
@@ -145,7 +146,13 @@ function LiveRun({ run, onFinished }: { run: RunDetail; onFinished: () => void }
           )}
         </Table.Tbody>
       </Table>
-      {view.lanes.length > 0 && <Lanes lanes={view.lanes} />}
+      {view.lanes.length > 0 && (
+        <Lanes
+          lanes={view.lanes}
+          runId={run.id}
+          finished={view.status === "failed" || view.status === "succeeded"}
+        />
+      )}
       <LogView lines={view.log} />
     </Stack>
   );
@@ -170,8 +177,16 @@ const HOLD_SAYS: Record<string, string> = {
   move: "move conflict",
 };
 
+/** The step a failed lane failed at: its last step with status `failed` (LANE-RETRY-1). */
+function failedAt(lane: LaneOut): string | undefined {
+  return Object.entries(lane.steps)
+    .filter(([, status]) => status === "failed")
+    .map(([step]) => step)
+    .pop();
+}
+
 /** One row per album: where it is in the run and what it waits for (C-LANES LANES-15). */
-function Lanes({ lanes }: { lanes: LaneOut[] }) {
+function Lanes({ lanes, runId, finished }: { lanes: LaneOut[]; runId: string; finished: boolean }) {
   const { profile } = useProfile();
   return (
     <Stack gap="xs">
@@ -183,6 +198,7 @@ function Lanes({ lanes }: { lanes: LaneOut[] }) {
             <Table.Th>State</Table.Th>
             <Table.Th>Step</Table.Th>
             <Table.Th>Waiting for</Table.Th>
+            <Table.Th />
           </Table.Tr>
         </Table.Thead>
         <Table.Tbody>
@@ -207,6 +223,16 @@ function Lanes({ lanes }: { lanes: LaneOut[] }) {
                       </Anchor>
                     </span>
                   ))}
+                </Table.Td>
+                <Table.Td>
+                  {finished && lane.state === "failed" && failedAt(lane) && (
+                    <RetryAlbumButton
+                      runId={runId}
+                      album={lane.key}
+                      label={lane.label}
+                      step={failedAt(lane) ?? ""}
+                    />
+                  )}
                 </Table.Td>
               </Table.Tr>
             );

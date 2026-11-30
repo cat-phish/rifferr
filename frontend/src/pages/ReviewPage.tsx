@@ -47,6 +47,12 @@ import { duration, time } from "../lib/format";
 import { fromHeld, toRequest, type Pending } from "../lib/grid";
 import { StatusBadge } from "../components/StatusBadge";
 import {
+  AlbumLocation,
+  ImportAgainButton,
+  RetryAlbumButton,
+  RetryAllButton,
+} from "../components/RetryAlbum";
+import {
   count,
   currentOf,
   defaultAccepted,
@@ -474,7 +480,7 @@ export function ReviewPage({
                   </Text>
                 )}
                 {embedded && failuresAt(stage).length > 0 && (
-                  <FailedHere entries={failuresAt(stage)} />
+                  <FailedHere entries={failuresAt(stage)} workflow={fixed} step={stage} />
                 )}
                 {embedded && albumsAt(stage).length > 0 && <AtThisStep entries={albumsAt(stage)} />}
               </Box>
@@ -627,13 +633,27 @@ function StageTabButton({
 }
 
 /** The albums that failed at a step, with the error and their run (UI-REFRESH-27). */
-function FailedHere({ entries }: { entries: readonly FailedEntry[] }) {
+function FailedHere({
+  entries,
+  workflow,
+  step,
+}: {
+  entries: readonly FailedEntry[];
+  workflow: string | undefined;
+  step: string;
+}) {
   const { profile } = useProfile();
+  const retryable = entries.filter((e) => e.retryable && e.step === step);
   return (
     <Stack gap="xs" mt="md" data-testid="failed-here">
-      <Text size="sm" fw={600} c="red">
-        Failed here
-      </Text>
+      <Group justify="space-between">
+        <Text size="sm" fw={600} c="red">
+          Failed here
+        </Text>
+        {workflow && retryable.length >= 2 && (
+          <RetryAllButton workflow={workflow} step={step} labels={retryable.map((e) => e.label)} />
+        )}
+      </Group>
       <Table>
         <Table.Tbody>
           {entries.map((e) => (
@@ -650,9 +670,26 @@ function FailedHere({ entries }: { entries: readonly FailedEntry[] }) {
                 </Text>
               </Table.Td>
               <Table.Td>
+                {e.importInput ? (
+                  <Text size="xs" c="dimmed" ff="monospace" data-testid="failed-location">
+                    {e.importInput}
+                  </Text>
+                ) : (
+                  <AlbumLocation album={e.album} />
+                )}
+              </Table.Td>
+              <Table.Td>
                 <Anchor component={Link} to={withProfile(`/runs/${e.runId}`, profile)} size="sm">
                   Run
                 </Anchor>
+              </Table.Td>
+              <Table.Td>
+                {e.retryable && e.step && (
+                  <RetryAlbumButton runId={e.runId} album={e.album} label={e.label} step={e.step} />
+                )}
+                {!e.retryable && e.importInput && workflow && (
+                  <ImportAgainButton workflow={workflow} input={e.importInput} />
+                )}
               </Table.Td>
             </Table.Tr>
           ))}

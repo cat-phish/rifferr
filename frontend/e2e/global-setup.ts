@@ -255,6 +255,10 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     join(here, "lanes-flow.yaml"),
     join(dirs.config, "profiles", "main", "workflows", "lanes-flow.yaml"),
   );
+  cpSync(
+    join(here, "retry-flow.yaml"),
+    join(dirs.config, "profiles", "main", "workflows", "retry-flow.yaml"),
+  );
   // An album imported in place, then moved after review (S-LIBRARY-MOVE).
   cpSync(
     join(here, "move-flow.yaml"),
@@ -314,6 +318,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   process.env.RIFFERR_E2E_TOKEN = readFileSync(tokenFile, "utf8").trim();
   process.env.RIFFERR_E2E_INBOX = dirs.inbox;
   process.env.RIFFERR_E2E_LANES_INBOX = dirs.lanes;
+  process.env.RIFFERR_E2E_RETRY_MARKER = join(root, "retry-broken");
   process.env.RIFFERR_E2E_IMPORTS_INBOX = dirs.imports;
   process.env.RIFFERR_E2E_REFRESH_INBOX = dirs.refresh;
   process.env.RIFFERR_E2E_CLEANUP_INBOX = dirs.cleanup;

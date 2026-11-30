@@ -17,7 +17,7 @@ import {
 import { useDebouncedValue } from "@mantine/hooks";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { ApiError, RequestOrder, api, ok } from "../api/client";
 import type { ProfileSummary } from "../api/types";
 import { BeetsTerm } from "../components/BeetsTerm";
@@ -103,7 +103,9 @@ export function LibraryPage() {
 
 function Library({ profile, summary }: { profile: string; summary: ProfileSummary | undefined }) {
   const queryClient = useQueryClient();
-  const [query, setQuery] = useState("");
+  const [params] = useSearchParams();
+  // A link may open the grid on a query, such as one album (LANE-RETRY-7).
+  const [query, setQuery] = useState(() => params.get("query") ?? "");
   const [scope, setScope] = useState<Scope>("album");
   const [debouncedQuery] = useDebouncedValue(query, GRID_DELAY_MS);
   const [order] = useState(() => new RequestOrder("grid"));

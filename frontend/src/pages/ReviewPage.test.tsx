@@ -1350,6 +1350,134 @@ test("UI_REFRESH_27 a failed album stays at the step it failed at, with its erro
   expect(row.querySelector("a")?.getAttribute("href")).toContain("/runs/R9");
 });
 
+// -- F-LANE-RETRY -------------------------------------------------------------------------
+
+const failedRow = (key: string, label: string, extra: Record<string, unknown> = {}) => ({
+  run_id: `R-${key}`,
+  key,
+  label,
+  step: "write",
+  error: `${label} broke`,
+  failed_at: new Date().toISOString(),
+  retryable: true,
+  reason: null,
+  import_input: null,
+  ...extra,
+});
+
+function retrySetup(failed: unknown[], check: Record<string, unknown> = {}) {
+  return setup({
+    queue: () => [],
+    extra: {
+      ...WORKFLOWS,
+      "GET /api/pipeline": () => ({ lanes: [], starting: [], failed }),
+      "GET /api/profiles/main/library": (c: Call) => ({
+        albums:
+          c.search.get("album") === "album-1"
+            ? [{ id: "album-1", path: "/staging/X/One", fields: {}, items: [] }]
+            : [],
+        album_fields: [],
+        item_fields: [],
+        truncated: false,
+      }),
+      "GET /api/runs/R-album-1/retry-check": () => ({
+        retryable: true,
+        reason: null,
+        step: "write",
+        error: "X - One broke",
+        current: { changed: false, allowed: false, reason: "unchanged" },
+        ...check,
+      }),
+      "POST /api/runs/R-album-1/lanes/album-1/retry": () => ({
+        run_id: "R-album-1",
+        steps: ["write"],
+      }),
+      "POST /api/pipeline/retry": () => ({ runs: ["R-album-1"], albums: ["album-1"], skipped: [] }),
+      "POST /api/runs": () => ({ id: "R-new" }),
+    },
+  });
+}
+
+test("LANE_RETRY_6 retry a failed album from its step, asking first", async () => {
+  const { calls } = retrySetup([failedRow("album-1", "X - One")]);
+  renderApp("/workflows/tagging?profile=main");
+  fireEvent.click(await screen.findByTestId("retry-album"));
+  expect(await screen.findByText(/Fix the cause first/)).toBeInTheDocument();
+  expect((await screen.findByTestId("retry-error")).textContent).toBe("X - One broke");
+  // The file hasn't changed: no current-workflow choice.
+  expect(screen.queryByTestId("retry-current")).toBeNull();
+  fireEvent.click(screen.getByTestId("retry-confirm"));
+  await waitFor(() => {
+    expect(posts(calls, "/api/runs/R-album-1/lanes/album-1/retry")).toHaveLength(1);
+  });
+  expect(nth(posts(calls, "/api/runs/R-album-1/lanes/album-1/retry"), 0).body).toEqual({
+    workflow: "stored",
+  });
+});
+
+test("LANE_RETRY_6 the current workflow is offered when it changed, greyed out with the reason", async () => {
+  retrySetup([failedRow("album-1", "X - One")], {
+    current: { changed: true, allowed: false, reason: "the current workflow isn't trusted" },
+  });
+  renderApp("/workflows/tagging?profile=main");
+  fireEvent.click(await screen.findByTestId("retry-album"));
+  expect(await screen.findByTestId("retry-current")).toBeDisabled();
+  expect(screen.getByTestId("retry-current-reason").textContent).toContain("isn't trusted");
+});
+
+test("LANE_RETRY_7 a failed row shows where the album is now", async () => {
+  retrySetup([failedRow("album-1", "X - One"), failedRow("album-2", "X - Two")]);
+  renderApp("/workflows/tagging?profile=main");
+  await waitFor(() => {
+    expect(screen.getAllByTestId("failed-location").map((e) => e.textContent)).toEqual([
+      "/staging/X/One",
+      "not in the library",
+    ]);
+  });
+  const link = screen.getByTestId("failed-library-link");
+  expect(link.getAttribute("href")).toBe("/library?profile=main&query=id%3Aalbum-1");
+});
+
+test("LANE_RETRY_8 retry all at a step, with one confirmation listing the albums", async () => {
+  const { calls } = retrySetup([failedRow("album-1", "X - One"), failedRow("album-2", "X - Two")]);
+  renderApp("/workflows/tagging?profile=main");
+  fireEvent.click(await screen.findByTestId("retry-all"));
+  expect(screen.getByTestId("retry-all").textContent).toBe("Retry all 2 from write");
+  expect(await screen.findByText("X - Two", { selector: "li *, li" })).toBeInTheDocument();
+  fireEvent.click(screen.getByTestId("retry-all-confirm"));
+  await waitFor(() => {
+    expect(posts(calls, "/api/pipeline/retry")).toHaveLength(1);
+  });
+  expect(nth(posts(calls, "/api/pipeline/retry"), 0).body).toEqual({
+    profile: "main",
+    workflow: "tagging",
+    step_id: "write",
+    workflow_text: "stored",
+  });
+});
+
+test("LANE_RETRY_5 a run-level failure offers Import again instead of Retry", async () => {
+  const { calls } = retrySetup([
+    failedRow("pending:x", "In - Folder", {
+      retryable: false,
+      reason: "write runs once for the whole run; import the input again",
+      import_input: "/inbox/In - Folder",
+    }),
+  ]);
+  renderApp("/workflows/tagging?profile=main");
+  fireEvent.click(await screen.findByTestId("import-again"));
+  expect(screen.queryByTestId("retry-album")).toBeNull();
+  expect(screen.getByTestId("failed-location").textContent).toBe("/inbox/In - Folder");
+  await waitFor(() => {
+    expect(posts(calls, "/api/runs")).toHaveLength(1);
+  });
+  expect(nth(posts(calls, "/api/runs"), 0).body).toEqual({
+    profile: "main",
+    workflow: "tagging",
+    input: "/inbox/In - Folder",
+  });
+});
+
 // -- S-AI-TAG AI-TAG-10 -------------------------------------------------------------------
 
 const aiChangeset = () =>
