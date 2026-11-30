@@ -28,9 +28,10 @@ Selecting albums:
   a beets query (`query`, album scope). It MUST sort them by `order` (a beets sort, default
   `added+`) and keep the first `limit`. It MUST NOT change any album or file. Its outputs
   are `selected` (count), `matched` (count before `limit`) and `busy` (count, -4).
-- IN-PLACE-2: `limit` MUST be set, or `all: true` MUST be given, else validation error.
-  That keeps a schedule trigger from taking the whole library by mistake. `limit` is a
-  positive integer up to 10000.
+- IN-PLACE-2: `limit` MUST default to 200 (author, 2026-11-30). `all: true` takes every
+  match instead, and `limit` with `all` is a validation error. So a schedule trigger never
+  takes the whole library unless the workflow says so. `limit` is a positive integer up to
+  10000.
 - IN-PLACE-3: Each selected album MUST become a lane at the step after `library.select`
   (C-LANES). The engine MUST take an in-place run's albums from its lanes, not from
   `Selection.for_run`. `rifferr_run` is not changed, so the album keeps the id of the run
@@ -56,6 +57,9 @@ Running:
   `rifferr run <workflow> --var query=…`, or a `schedule` trigger. `{{ run.input }}` is
   empty. `watch` and `webhook` triggers MUST be a validation error for a workflow with
   `library.select`, because they give an input folder.
+- IN-PLACE-8a: `library.move` MUST be allowed in an in-place run (author, 2026-11-30). It
+  moves the selected albums to the profile's path formats with its usual review per album,
+  journal and undo. The example workflow doesn't use it.
 - IN-PLACE-8: Every later step MUST act on the lanes' albums as in an import run.
   `tags.script`, `tags.choose`, `covers.search`, `covers.resize`, `review`, `shell`,
   `beets.command`, `library.move` and `workflow.call` all keep their own `apply`, review and
@@ -67,10 +71,13 @@ Running:
   before starting: `GET /api/profiles/{p}/library?query=` already gives it.
 
 UI shortcut:
-- IN-PLACE-10: (Open question 1.) The Scripts page MAY get "Run on library…": one script,
-  a query and a limit. It starts a generated in-place run (`library.select` + `tags.script`
-  with `apply: review`). The generated workflow is shown and must be trusted like any
-  other workflow.
+- IN-PLACE-10: The Scripts page MUST offer "Run on library…" only when the profile setting
+  `scripts.run_on_library` is on. It is off by default and switched in Settings (author,
+  2026-11-30). The dialog takes a query and a limit (default 200), shows the match count,
+  and starts an in-place run of the script: `library.select` then `tags.script` with
+  `apply: review`, so every album's changes wait in review. That run has no workflow file.
+  It shows on the Runs page under the script's name, and its trust is the script's own
+  (a tag script needs no trust, S-TAGSCRIPT).
 
 ## Interfaces
 ```yaml
@@ -85,6 +92,7 @@ UI shortcut:
 ```
 outputs: {selected: int, matched: int, busy: int}
 event run.step.log  "busy: <label> (run <id>)" per skipped album
+setting:    scripts.run_on_library: bool = false   (profile, Settings)
 validation: library.select + beets.import; library.select in a called workflow;
             no limit and no all; watch/webhook trigger with library.select
 ```
@@ -99,6 +107,7 @@ description: Bring albums imported as-is up to the import workflow's tags, in ba
 vars:
   query: {description: Albums to tidy, default: "^rf_tidied::."}
   limit: {description: Albums per run, default: "200"}
+  copy_added: {description: "Copy beets' added date into date_added", default: "no"}
 triggers:
   - {kind: schedule, cron: "0 3 * * *"}   # optional: a nightly batch
 steps:
@@ -124,6 +133,10 @@ steps:
     apply: auto
     with: {actions: [{set: {rf_tidied: "%time{$added,%Y-%m-%d}"}}]}
 ```
+With `copy_added: "yes"` (off by default; the author's profile sets it), a step before
+`done` copies beets' `added` into `date_added`, so albums brought in with `-A` get the
+DATE ADDED tag of the day beets first saw them.
+
 Run 1 selects 200 albums that have no `rf_tidied`. Albums waiting in review keep their
 lanes. The next night's run skips them (busy, -4) and takes the next 200.
 
@@ -148,16 +161,15 @@ for free. A plugin step can't create lanes from a query itself. That stays with 
 - Running steps on albums of a finished import run again (that's LANE-RETRY).
 
 ## Open questions
-1. Should the Scripts page get "Run on library…" (-10), or is a workflow file always
-   required?
-2. `library.move` in an in-place run would rename the existing library to the profile's
-   path formats. Allow it in the first cut (it's journaled and undoable), or leave it out
-   of the example only?
-3. A default `limit` (for example 200) instead of requiring one (-2)?
-4. `date_added` for albums imported with `-A`: should the example copy beets' `added`
-   into it, or leave it empty?
-5. Docs: a getting-started section "Bring an existing library in" (`beet import -A -C -W`
-   with the profile's `BEETSDIR`, then `in-place-tidy`)?
+1. ~~"Run on library…" on the Scripts page?~~ Yes, behind a profile setting, off by default
+   (author, 2026-11-30), -10.
+2. ~~`library.move` in an in-place run?~~ Allowed; the example doesn't use it (author,
+   2026-11-30), -8a.
+3. ~~A default `limit`?~~ 200 (author, 2026-11-30), -2.
+4. ~~`date_added` from beets' `added`?~~ Not by default. The example has a `copy_added` var,
+   off by default, and the author's profile turns it on (author, 2026-11-30), Examples.
+5. ~~Getting-started section?~~ Yes: "Bring an existing library in" (author, 2026-11-30),
+   Tasks.
 
 ## Tasks
 - [ ] `library.select` step: query, order, limit/all, busy check, outputs (-1, -2, -4)
@@ -165,6 +177,8 @@ for free. A plugin step can't create lanes from a query itself. That stays with 
 - [ ] validation: one select, no import, not in called workflows, triggers (-5, -7)
 - [ ] safety report: `all: true` listed (Security)
 - [ ] Start run form: query/limit fields and match count (-9)
-- [ ] Scripts page "Run on library…" if the author wants it (-10)
-- [ ] `examples/workflows/in-place-tidy.yaml` and docs (-6, Examples)
+- [ ] Scripts page "Run on library…" and the `scripts.run_on_library` setting (-10)
+- [ ] `examples/workflows/in-place-tidy.yaml` with `copy_added` (-6, Examples)
+- [ ] docs/getting-started.md: "Bring an existing library in" (`beet import -A -C -W` with
+      the profile's `BEETSDIR`, then `in-place-tidy`)
 - [ ] tests for each behavior ID; Playwright: start an in-place run, review one album
