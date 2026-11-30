@@ -10,8 +10,9 @@
 # Each run takes up to `limit` albums, oldest added first. The last step marks every album
 # that got through with `rf_tidied`, and the default query skips marked albums, so the next
 # run takes the next batch. An album waiting in review in one run is skipped by the next
-# one (busy). Nothing moves: albums keep their folders. Add library.move from foobar-style
-# if you want them renamed to the profile's path formats too.
+# one (busy), and one an earlier run had is skipped too (skip_seen). Nothing moves:
+# albums keep their folders. Add library.move from foobar-style if you want them renamed
+# to the profile's path formats too.
 name: in-place-tidy
 description: >-
   Bring albums already in the library up to foobar-style's tags, in batches: release
@@ -44,6 +45,10 @@ steps:
     with:
       query: "{{ vars.query }}"
       limit: "{{ vars.limit }}"
+      # An album an earlier run had stays out, even when it was rejected or failed and so
+      # never got rf_tidied; it doesn't come back first in every batch. Run it again by
+      # retrying it from its run, or from a query run with skip_seen off.
+      skip_seen: true
   # Release-type suffixes live in their own file, so other import workflows can call
   # them too. Its steps run here as suffixes/likely-type and suffixes/release-types;
   # compilation and anthology suffixes come from album-kind below.

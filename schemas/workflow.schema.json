@@ -2089,6 +2089,12 @@
           "description": "A beets query (album scope); default all albums",
           "title": "Query",
           "type": "string"
+        },
+        "skip_seen": {
+          "default": false,
+          "description": "Skip albums an earlier run of this workflow already had, whatever happened to them (accepted, rejected or failed); cancelled runs don't count",
+          "title": "Skip Seen",
+          "type": "boolean"
         }
       },
       "title": "SelectParams",

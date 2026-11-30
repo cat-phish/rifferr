@@ -49,7 +49,7 @@ async def test_IN_PLACE_1_selects_by_query_sorted_and_limited(h: Harness) -> Non
     assert run.state is RunState.succeeded
     assert h.logs(run)[-1] == "seen: A,C"  # oldest added first (C, A), then the limit: not B
     out = run.steps[0].outputs
-    assert out == {"selected": 2, "matched": 3, "busy": 0}
+    assert out == {"selected": 2, "matched": 3, "busy": 0, "seen": 0}
 
 
 async def test_IN_PLACE_1_order_descending_and_nothing_changed(h: Harness) -> None:
@@ -166,3 +166,16 @@ async def test_IN_PLACE_6_batches_by_query_continue_where_the_last_stopped(h: Ha
     await h.engine.execute(third)
     assert third.state is RunState.succeeded
     assert third.steps[0].outputs["selected"] == 0
+
+
+async def test_IN_PLACE_6a_skip_seen_leaves_out_albums_an_earlier_run_had(h: Harness) -> None:
+    ids = library(h, "A", "B", "C")
+    h.engine.lanes.save("01REJECTED", [Lane(ids["A"], "Artist - A", "failed", None)])
+    h.engine.lanes.save("01CANCELLED", [Lane(ids["B"], "Artist - B", "cancelled", None)])
+    run = h.run(wf(select(limit=2, skip_seen="true"), SEEN))
+    await h.engine.execute(run)
+    assert h.logs(run)[-1] == "seen: B,C"  # A was had before; B's run was cancelled
+    assert run.steps[0].outputs["seen"] == 1
+    plain = h.run(wf(select(limit=1), SEEN))
+    await h.engine.execute(plain)
+    assert h.logs(plain)[-1] == "seen: A"  # off by default

@@ -53,6 +53,13 @@ Batches:
   `rf_tidied: <date>`, and its query is `^rf_tidied::.`. A run with `selected: 0` MUST end
   `succeeded` and log "nothing to do".
 
+- IN-PLACE-6a: With `skip_seen: true` (default false), `library.select` MUST leave out
+  albums that had a lane in an earlier run of the same workflow and profile, whatever
+  happened to them (done, rejected, failed); lanes of cancelled runs don't count (author,
+  2026-11-30, open question 6). They count in the `seen` output. The example sets it, so a
+  rejected or failed album doesn't come back first in every batch; it is redone by a retry
+  (LANE-RETRY) or a run with `skip_seen` off.
+
 Running:
 - IN-PLACE-7: An in-place workflow MUST start only by hand (author, 2026-11-30: "it will
   never run automatically"): "Start run" with vars, or `rifferr run <workflow> --var
@@ -92,9 +99,10 @@ UI shortcut:
     query: "{{ vars.query }}"   # beets query, album scope
     limit: 200                   # or all: true
     order: added+                # beets sort, optional
+    skip_seen: true              # leave out albums an earlier run had (-6a)
 ```
 ```
-outputs: {selected: int, matched: int, busy: int}
+outputs: {selected: int, matched: int, busy: int, seen: int}
 event run.step.log  "busy: <label> (run <id>)" per skipped album
 setting:    scripts.run_on_library: list[str] = []   (profile; script paths switched on)
 POST /api/profiles/{p}/scripts/{path}/run-on-library {query, limit?} -> 202 {run_id}
@@ -172,7 +180,8 @@ for free. A plugin step can't create lanes from a query itself. That stays with 
 5. ~~Getting-started section?~~ Yes: "Bring an existing library in" (author, 2026-11-30),
    Tasks.
 
-6. An album a person rejects in review, or that fails, never reaches the step that marks it
+6. ~~Rejected or failed albums in later batches?~~ `skip_seen` (author, 2026-11-30), -6a.
+   The question was: an album a person rejects in review, or that fails, never reaches the step that marks it
    done (`rf_tidied` in the example), so the next batch's query takes it again, first in
    line (oldest added). Should `library.select` skip albums an earlier run of the same
    workflow already had a lane for (an option such as `skip_seen: true`), should the
@@ -198,6 +207,8 @@ for free. A plugin step can't create lanes from a query itself. That stays with 
 - **Example:** `examples/workflows/in-place-tidy.yaml` reuses foobar-style's tagging steps
   (no moves, no ReplayGain); the `date_added` copy is a commented-out step. Docs:
   getting-started §6.
+- **-6a:** `LaneStore.seen(run_id)`; AppLanes matches the job's `workflow` and `profile`
+  and leaves out `cancelled` lanes.
 - **Tests:** `tests/engine/test_in_place.py`, `tests/worker/test_in_place.py`,
   `tests/api/test_in_place_api.py`, `tests/test_appdb.py` (-4);
   `frontend/src/components/RunOnLibrary.test.tsx`.

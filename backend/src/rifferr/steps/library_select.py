@@ -31,6 +31,11 @@ class SelectParams(BaseModel):
         f"default {DEFAULT_LIMIT}",
     )
     all_: bool = Field(default=False, alias="all", description="Take every match (no limit)")
+    skip_seen: bool = Field(
+        default=False,
+        description="Skip albums an earlier run of this workflow already had, whatever "
+        "happened to them (accepted, rejected or failed); cancelled runs don't count",
+    )
     order: str = Field(
         default="added+",
         pattern=r"^[A-Za-z_][A-Za-z0-9_]*[+-]$",
@@ -88,11 +93,16 @@ class LibrarySelectStep:
         empty = [a for a in matched if a.fields.get(field) in (None, "")]
         present.sort(key=lambda a: _sort_value(a, field), reverse=descending)
         busy = ctx.busy_albums()
+        seen = ctx.seen_albums() if params.skip_seen else set[str]()
         selected: dict[str, str] = {}
         skipped = 0
+        already = 0
         for album in present + empty:
             if limit is not None and len(selected) >= limit:
                 break
+            if album.id in seen:
+                already += 1
+                continue
             if album.id in busy:
                 skipped += 1
                 ctx.log(f"busy: {label(album)} (run {busy[album.id]})")
@@ -102,7 +112,14 @@ class LibrarySelectStep:
             ctx.log("nothing to do: no album matches" if not matched else "nothing to do")
         else:
             ctx.log(f"selected {len(selected)} of {len(matched)} matching album(s)")
+        if already:
+            ctx.log(f"skipped {already} album(s) an earlier run already had (skip_seen)")
         return StepResult(
-            outputs={"selected": len(selected), "matched": len(matched), "busy": skipped},
+            outputs={
+                "selected": len(selected),
+                "matched": len(matched),
+                "busy": skipped,
+                "seen": already,
+            },
             selected=selected,
         )

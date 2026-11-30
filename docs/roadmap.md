@@ -227,8 +227,8 @@ frontend, Docker image with PUID/PGID).
   choice); open questions for the author.
 - [ ] F-PACKAGING: Drafted 2026-11-23; open questions for the author.
 - [x] F-IN-PLACE: Drafted 2026-11-30 (author: run the import workflow's scripts and steps on
-  an existing library, in batches, with review). Approved and Implemented 2026-11-30;
-  open question 6 (rejected albums in later batches) for the author.
+  an existing library, in batches, with review). Approved and Implemented 2026-11-30
+  (rejected albums stay out of later batches with `skip_seen`).
 - [x] F-CHOICE-GROUPS: Drafted 2026-11-28 (author: genre cards by album artist, then a
   holiday-keyword check that sends seasonal albums back to review). Approved and
   Implemented 2026-11-28.

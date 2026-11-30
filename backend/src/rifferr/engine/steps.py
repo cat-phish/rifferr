@@ -424,6 +424,7 @@ class StepContext:
         profile_settings: ProfileFile | None = None,
         busy_folders: Callable[[], list[BusyFolder]] | None = None,
         busy_albums: Callable[[], Mapping[str, str]] | None = None,
+        seen_albums: Callable[[], set[str]] | None = None,
         watched_folders: Callable[[], list[Path]] | None = None,
         imported_folder: Callable[[str], None] | None = None,
         request_cleanup: RequestCleanup | None = None,
@@ -479,6 +480,7 @@ class StepContext:
         """The run's profile settings (``profile.yaml``), when the worker knows them."""
         self._busy_folders: Callable[[], list[BusyFolder]] = busy_folders or list[BusyFolder]
         self._busy_albums: Callable[[], Mapping[str, str]] = busy_albums or dict[str, str]
+        self._seen_albums: Callable[[], set[str]] = seen_albums or set[str]
         self._watched_folders: Callable[[], list[Path]] = watched_folders or list[Path]
         self._imported_folder: Callable[[str], None] = imported_folder or _no_imported
         self._request_cleanup = request_cleanup or _no_cleanup
@@ -628,6 +630,11 @@ class StepContext:
         """Album id -> run id of albums with an unfinished lane in another run of this
         profile (F-IN-PLACE IN-PLACE-4)."""
         return self._busy_albums()
+
+    def seen_albums(self) -> set[str]:
+        """Albums an earlier run of this workflow already had a lane for, not cancelled
+        (F-IN-PLACE IN-PLACE-6a)."""
+        return self._seen_albums()
 
     def watched_folders(self) -> list[Path]:
         """The profile's watch folders (``on.watch.path`` of its workflows): steps that

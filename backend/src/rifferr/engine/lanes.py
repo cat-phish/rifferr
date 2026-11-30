@@ -83,6 +83,11 @@ class LaneStore(Protocol):
         (F-IN-PLACE IN-PLACE-4)."""
         ...
 
+    def seen(self, run_id: str) -> set[str]:
+        """Albums that had a lane, not cancelled, in an earlier run of the same workflow
+        and profile (F-IN-PLACE IN-PLACE-6a, ``skip_seen``)."""
+        ...
+
 
 class InMemoryLaneStore:
     def __init__(self) -> None:
@@ -117,6 +122,16 @@ class InMemoryLaneStore:
             if other != run_id
             for key, lane in lanes.items()
             if lane.state in ("active", "waiting")
+        }
+
+    def seen(self, run_id: str) -> set[str]:
+        # shortcut: no workflow names here, so every other run counts; fine for engine tests.
+        return {
+            key
+            for other, lanes in self._runs.items()
+            if other != run_id
+            for key, lane in lanes.items()
+            if lane.state != "cancelled"
         }
 
 

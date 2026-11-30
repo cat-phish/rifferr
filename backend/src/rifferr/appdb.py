@@ -2008,6 +2008,18 @@ class AppLanes:
         ).fetchall()
         return {row["key"]: row["run_id"] for row in rows}
 
+    def seen(self, run_id: str) -> set[str]:
+        """Albums with a lane, not cancelled, in another run of the same workflow and
+        profile (F-IN-PLACE IN-PLACE-6a)."""
+        rows = self._conn.execute(
+            "SELECT DISTINCT l.key FROM run_lanes AS l JOIN jobs AS j ON j.run_id = l.run_id"
+            " JOIN jobs AS me ON me.run_id = ?"
+            " WHERE l.run_id != ? AND l.state != 'cancelled'"
+            " AND j.profile = me.profile AND j.workflow IS me.workflow",
+            (run_id, run_id),
+        ).fetchall()
+        return {row["key"] for row in rows}
+
 
 def _hold(value: Any) -> Hold:
     return Hold(value["kind"], str(value["ref"]))

@@ -102,3 +102,25 @@ def test_IN_PLACE_4_busy_albums_are_unfinished_lanes_of_other_runs(tmp_path: Pat
     lanes.save(elsewhere, [Lane("5", "E", "active", "s")])
     db._conn.execute("UPDATE jobs SET state = 'failed' WHERE run_id = ?", (done,))  # pyright: ignore[reportPrivateUsage]
     assert lanes.busy(me) == {"2": other}
+
+
+def test_IN_PLACE_6a_seen_albums_are_earlier_runs_of_the_same_workflow(tmp_path: Path) -> None:
+    from rifferr.appdb import AppLanes
+    from rifferr.engine.lanes import Lane
+
+    db = AppDB(tmp_path / "a.db")
+    lanes = AppLanes(db)
+    me = db.submit("main", payload(), workflow="tidy").run  # type: ignore[arg-type]
+    before = db.submit("main", payload(), workflow="tidy").run  # type: ignore[arg-type]
+    other = db.submit("main", payload(), workflow="import").run  # type: ignore[arg-type]
+    lanes.save(me, [Lane("0", "mine", "active", "s")])
+    lanes.save(
+        before,
+        [
+            Lane("1", "A", "done", None),
+            Lane("2", "B", "failed", None),
+            Lane("3", "C", "cancelled", None),
+        ],
+    )
+    lanes.save(other, [Lane("4", "D", "done", None)])
+    assert lanes.seen(me) == {"1", "2"}
