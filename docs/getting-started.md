@@ -286,6 +286,11 @@ When test runs behave:
    config again (`trust-config`), because it changed.
 4. Start with one album.
 
+Don't run `beet mbsync`, or re-import albums already in the library, outside Rifferr. Either one
+puts MusicBrainz values back over fields the workflow set on purpose, such as `year`/`month`/`day`
+(the original date) and `albumartist` ("Split", "Collaboration"). Rifferr's journal doesn't see
+those changes, so they can't be undone (B-083).
+
 ## When something goes wrong
 
 - **`beets directory … does not exist`, or a "set beets.beetsdir" error:** check
