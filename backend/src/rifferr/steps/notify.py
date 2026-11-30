@@ -94,6 +94,13 @@ class NotifyStep:
                 ctx.log(f"notification to {r.target} failed: {r.error}", stream="error")
         if failed and params.required:
             raise StepFailure(f"notification failed for: {', '.join(failed)}")
+        if messages and not results:  # B-114: no target configured or named
+            problem = "no notification target received it: the profile has no notify.targets"
+            if params.targets is not None:
+                problem = "no notification target received it: targets: is empty"
+            if params.required:
+                raise StepFailure(problem)
+            ctx.log(problem, stream="error")
         return StepResult(
             outputs={"sent": ",".join(sent), "failed": ",".join(failed), "messages": messages}
         )

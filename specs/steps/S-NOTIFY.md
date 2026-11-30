@@ -105,6 +105,9 @@ because Apprise URLs carry tokens and passwords.
   target `sent` or `failed` in its outputs (`sent`, `failed`: lists of target names). A failure
   MUST be logged as a warning and the step still succeeds, unless `required: true` is set, in
   which case the step fails for the run (no target) and RUN-5 `on_error` applies.
+  A message no target received (the profile has no `notify.targets`) MUST be logged as an
+  error the same way, and fails the step with `required: true`; `rifferr validate --profile`
+  MUST warn about a workflow with a `notify` step in such a profile (B-114).
 - NOTIFY-13: The step MUST NOT read secrets other than its targets', MUST NOT write to the
   library and requires only the `query` and `templates` capabilities (for `per: album`). It runs
   in trusted and untrusted workflows alike, because it can only reach targets the profile owner

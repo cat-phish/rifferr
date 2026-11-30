@@ -216,3 +216,18 @@ async def test_NOTIFY_13_needs_no_write_capability() -> None:
     from rifferr.backends.base import BackendCapabilities
 
     assert NotifyStep.requires == BackendCapabilities(query=True, templates=True)
+
+
+async def test_NOTIFY_12_no_target_warns_or_fails_when_required(h: Harness) -> None:
+    """B-114: with no targets the step sent to nobody and logged nothing."""
+    run = start(h, "- {id: tell, uses: notify, with: {title: t, body: b}}\n", FakeTargets([]))
+    await h.engine.execute(run)
+    assert run.state is RunState.succeeded
+    assert any("no notification target received it" in line for line in h.logs(run, "error"))
+    required = start(
+        h,
+        "- {id: tell, uses: notify, with: {title: t, body: b, required: true}}\n",
+        FakeTargets([]),
+    )
+    await h.engine.execute(required)
+    assert required.state is RunState.failed
