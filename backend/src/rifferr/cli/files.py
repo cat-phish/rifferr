@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import re
+import shlex
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -172,6 +174,69 @@ def cover_secret_warnings(profile: Profile) -> list[str]:
     return out
 
 
+_SINGLE_COLON = re.compile(r"^[-^]?([A-Za-z_][A-Za-z0-9_]*):(?!:)(.+)$")
+
+
+def _flows(c: Checked) -> list[Workflow | None]:
+    """The checked workflow and every file it calls."""
+    return [c.workflow, *(f.workflow for f in (c.calls.files.values() if c.calls else ()))]
+
+
+def query_lints(query: str) -> list[str]:
+    """B-106: terms like ``genres:^$`` look like a regular expression but are a substring
+    match for the text ``^$`` (one colon), so they match nothing."""
+    try:
+        terms = shlex.split(query)
+    except ValueError:
+        terms = query.split()
+    out: list[str] = []
+    for term in terms:
+        m = _SINGLE_COLON.match(term)
+        if m and (m[2].startswith("^") or (m[2].endswith("$") and not m[2].endswith("\\$"))):
+            field = m[1]
+            out.append(
+                f"'{term}' matches the text {m[2]!r}, not a regular expression; write "
+                f"'{field}::{m[2]}' for one (an empty field: '^{field}::.')"
+            )
+    return out
+
+
+def _query_warnings(c: Checked) -> list[str]:
+    """``query_lints`` for every step's ``when`` and string ``query`` parameter."""
+    out: list[str] = []
+    for w in _flows(c):
+        for step in w.steps if w is not None else ():
+            query = step.with_.get("query")
+            for text in (step.when, query if isinstance(query, str) else None):
+                if text and "{{" not in text:
+                    out += [f"step '{step.id}': {lint}" for lint in query_lints(text)]
+    return out
+
+
+def _beets_move_warnings(c: Checked) -> list[str]:
+    """B-113: when beets copies or moves an album it takes only the music; cue sheets,
+    rip logs and images stay in the input folder."""
+    out: list[str] = []
+    for w in _flows(c):
+        for step in w.steps if w is not None else ():
+            options = step.with_.get("options") if step.uses == "beets.import" else None
+            if not isinstance(options, dict):
+                continue
+            for key in ("move", "copy"):
+                if str(options.get(key)).lower() in ("true", "yes", "on", "1"):  # pyright: ignore[reportUnknownMemberType]
+                    out.append(
+                        f"step '{step.id}': with {key}: yes beets takes only the music files; "
+                        "cue sheets, logs and images stay in the input folder. Import in place "
+                        "and use library.move with artifacts to take them along"
+                    )
+    return out
+
+
+def _uses(c: Checked, step_type: str) -> bool:
+    """Whether the workflow, or a file it calls, has a step of ``step_type``."""
+    return any(s.uses == step_type for w in _flows(c) if w is not None for s in w.steps)
+
+
 def cmd_validate(args: argparse.Namespace) -> int:
     profile = _profile(args.profile, "validate")
     if isinstance(profile, int):
@@ -191,6 +256,14 @@ def cmd_validate(args: argparse.Namespace) -> int:
             status = EXIT_INVALID
         else:
             print(f"{path}: ok")
+        for lint in [*_query_warnings(c), *_beets_move_warnings(c)]:
+            print(f"warning: {path}: {lint}", file=sys.stderr)
+        if profile is not None and not profile.notify.targets and _uses(c, "notify"):
+            print(  # B-114: every notify step would send to nobody
+                f"warning: {path}: has a notify step, but profile '{profile.name}' has no "
+                "notify.targets, so it sends nothing",
+                file=sys.stderr,
+            )
         if args.safety and c.workflow is not None:
             print_safety(path, safety_report(c.workflow, c.calls, beets_plugins=_plugins(profile)))
     return status

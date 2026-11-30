@@ -311,6 +311,9 @@ it is, then tidy it in place with Rifferr, in batches.
 4. Open the workflow's page and click **Start run**. It shows how many albums the query
    matches. Each run takes up to `limit` albums (200 by default), oldest added first.
    Albums that got through are marked `rf_tidied`, so the next run takes the next batch.
+   To pick albums where a field is empty, query `^genres::.` ("genres doesn't match any
+   character"). `genres:^$` matches nothing: one colon is a plain text match, so it looks
+   for the text `^$`; `rifferr validate` warns about it.
 
 In-place workflows start only by hand (F-IN-PLACE). To try one tag script on part of the
 library without a workflow, switch on **Run on library** for that script on the Scripts page.

@@ -717,3 +717,59 @@ def test_CLI_8_example_two_step_workflow_end_to_end(
     assert "[list-files]" in out
     assert "First.flac" in out
     assert out.rstrip().endswith("succeeded")
+
+
+def test_NOTIFY_12_validate_warns_when_the_profile_has_no_targets(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """B-114: a notify step in a profile without notify.targets sends to nobody."""
+    make_profile(tmp_path)
+    path = add_workflow("tell", wf("{id: tell, uses: notify, with: {title: t, body: b}}"))
+    assert cli("validate", str(path), "--profile", "main") == 0
+    assert "has no notify.targets" in capsys.readouterr().err
+    quiet = add_workflow("quiet", ECHO)
+    assert cli("validate", str(quiet), "--profile", "main") == 0
+    assert "notify.targets" not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("query", "warned"),
+    [
+        ("genres:^$", True),
+        ("^genres:^$", True),
+        ("album:Live$", True),
+        ("^genres::.", False),
+        ("genres::^$", False),
+        ("artist:Ke$ha", False),
+        ("albumartist:'Bad Manners'", False),
+    ],
+)
+def test_validate_warns_about_regex_anchors_after_one_colon(query: str, warned: bool) -> None:
+    """B-106: ``genres:^$`` is a text match for ``^$`` and matches nothing."""
+    from rifferr.cli.files import query_lints
+
+    assert bool(query_lints(query)) is warned
+
+
+def test_validate_prints_query_lints_for_when(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    make_profile(tmp_path)
+    path = add_workflow(
+        "empty", wf("{id: x, uses: shell, when: 'genres:^$', with: {run: [echo, hi]}}")
+    )
+    assert cli("validate", str(path), "--profile", "main") == 0
+    assert "step 'x': 'genres:^$' matches the text '^$'" in capsys.readouterr().err
+
+
+def test_validate_warns_that_a_beets_move_leaves_other_files(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """B-113: beets moves only the music; the folder's other files stay behind."""
+    make_profile(tmp_path)
+    step = "{id: imp, uses: beets.import, with: {path: /in, options: {move: yes}}}"
+    assert cli("validate", str(add_workflow("mv", wf(step))), "--profile", "main") == 0
+    assert "step 'imp': with move: yes beets takes only the music" in capsys.readouterr().err
+    plain = "{id: imp, uses: beets.import, with: {path: /in, options: {write: yes}}}"
+    assert cli("validate", str(add_workflow("ok", wf(plain))), "--profile", "main") == 0
+    assert "takes only the music" not in capsys.readouterr().err
