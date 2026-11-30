@@ -364,3 +364,17 @@ def test_LANES_14_pending_lane_is_renamed_keeping_its_history() -> None:
     store.rename("r", "pending:1", "album-7")
     (lane,) = store.load("r").values()
     assert (lane.key, lane.position, lane.steps) == ("album-7", "tag", {"imp": "succeeded"})
+
+
+async def test_WORKFLOW_8_a_steps_own_when_resolves_expressions(h: Harness) -> None:
+    """B-057: ``when: album:{{ vars.pick }}`` reached the backend as written."""
+    src = (
+        "name: lanes\nvars:\n  pick: {default: B}\nsteps:\n"
+        "  - {id: seen, uses: test.seen, when: 'album:{{ vars.pick }}'}\n"
+    )
+    run = h.run(src)
+    for name in ("A", "B"):
+        h.backend.add_album({"album": name, RUN_MARKER: run.id, "items": [{"title": "t"}]})
+    await h.engine.execute(run)
+    assert run.state is RunState.succeeded
+    assert h.logs(run)[-1] == "seen: B"

@@ -1026,7 +1026,8 @@ class Engine:
                 Selection(query=query, run_id=run_id, album_ids=album_ids)
             )
             album_ids = tuple(a.id for a in matching)
-        return Selection(query=spec.when or "", run_id=run_id, album_ids=album_ids)
+        query = self._interpolate_text(state, spec.when) if spec.when else ""  # WORKFLOW-8
+        return Selection(query=query, run_id=run_id, album_ids=album_ids)
 
     async def _run_cancellable(self, state: _RunState, coro: Any) -> Any:
         task: asyncio.Task[Any] = asyncio.ensure_future(coro)
