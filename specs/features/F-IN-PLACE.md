@@ -1,5 +1,5 @@
 # F-IN-PLACE: Workflows that work on albums already in the library
-Status: Approved
+Status: Implemented
 Milestone: M5
 
 ## Context
@@ -211,4 +211,4 @@ for free. A plugin step can't create lanes from a query itself. That stays with 
 - [x] `examples/workflows/in-place-tidy.yaml` with the date_added copy off by default (-6, Examples)
 - [x] docs/getting-started.md: "Bring an existing library in" (`beet import -A -C -W` with
       the profile's `BEETSDIR`, then `in-place-tidy`)
-- [ ] tests for each behavior ID; Playwright: start an in-place run, review one album
+- [x] tests for each behavior ID; Playwright: start an in-place run, review one album
