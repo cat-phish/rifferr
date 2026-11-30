@@ -113,7 +113,22 @@ def from_profile(
     )
 
 
-class _QueryOnlyLibrary(Library):
+#: BEETS-IMPORT-14a: seconds a library call waits for another process's SQLite lock
+#: (a `beet` subprocess, the read-only worker) before failing; beets' own default is 5.
+LOCK_WAIT = 30.0
+
+
+class _Library(Library):
+    """The profile's Library, waiting at least ``LOCK_WAIT`` for a locked database."""
+
+    def _create_connection(self) -> Any:
+        conn = super()._create_connection()
+        wait = max(self.timeout, LOCK_WAIT)
+        conn.execute(f"PRAGMA busy_timeout = {int(wait * 1000)}")
+        return conn
+
+
+class _QueryOnlyLibrary(_Library):
     """A Library whose connections refuse every write (``PRAGMA query_only``)."""
 
     def _create_connection(self) -> Any:
@@ -177,7 +192,7 @@ class BeetsBackend:
         if not db.parent.is_dir():
             raise QueryError(f"beets library directory {db.parent} does not exist")
         try:
-            lib = (_QueryOnlyLibrary if self.read_only else Library)(str(db), str(directory))
+            lib = (_QueryOnlyLibrary if self.read_only else _Library)(str(db), str(directory))
         except sqlite3.OperationalError as exc:  # read-only and not set up yet
             raise QueryError(f"can't open the beets library {db} read-only: {exc}") from exc
         try:

@@ -106,6 +106,17 @@ def test_BEETS_IMPORT_16_no_stop_imports_everything(beets_env: BeetsEnv) -> None
     assert len(run_import(backend, beets_env.inbox).imported) == 2
 
 
+def test_BEETS_IMPORT_14a_library_calls_wait_30_s_for_a_lock(beets_env: BeetsEnv) -> None:
+    """B-079: beets' default 5 s wait crashed a run while another process held the lock."""
+    backend = beets_env.backend()
+    for read_only in (False, True):
+        backend.read_only = read_only
+        with backend.library() as lib:
+            conn = lib._connection()  # pyright: ignore[reportPrivateUsage]
+            (ms,) = conn.execute("PRAGMA busy_timeout").fetchone()
+        assert ms == 30000
+
+
 def test_BEETS_IMPORT_14_library_is_not_held_between_calls(beets_env: BeetsEnv) -> None:
     import sqlite3
 

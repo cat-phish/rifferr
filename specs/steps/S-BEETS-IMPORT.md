@@ -24,6 +24,7 @@ F-IMPORT-UI in M2. Prior art: beets-flask's `ImportSession` subclass (MIT).
 - BEETS-IMPORT-11: `BeetsBackend` MUST pass the backend contract suite (BACKEND-8) for the capabilities it declares.
 - BEETS-IMPORT-13: `with.set` values (after `{{ }}` interpolation, no beets templates) MUST be applied to imported albums through beets' `import.set_fields`.
 - BEETS-IMPORT-14: `BeetsBackend` MUST open the beets `Library` for each backend call and close it afterwards, never holding it between calls, so `beet` subprocesses started by other steps don't compete for SQLite write locks.
+- BEETS-IMPORT-14a: A backend call MUST wait at least 30 s for a lock another process holds on the library database (beets' `timeout`, default 5 s, when larger) before failing, so a `beet` subprocess or the read-only worker can't crash a run with `database is locked` (B-079).
 - BEETS-IMPORT-15: The package MUST register a `rifferr.backends` entry point `beets` whose factory refuses a profile without `beets.beetsdir` (PROFILE-8).
 - BEETS-IMPORT-16: The import MUST run in a thread so the worker's event loop stays responsive; cancellation (RUN-8) MUST take effect between albums.
 - BEETS-IMPORT-12: Contract tests MUST pin, against a temp profile under `tmp_path` and generated audio fixtures: quiet import of a tagged fixture album, flexible attribute storage, `evaluate_template` on `$albumartist - $album`, and a query with `::` regex. They run first on any beets version bump.
