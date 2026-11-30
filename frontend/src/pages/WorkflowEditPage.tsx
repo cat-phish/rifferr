@@ -29,6 +29,12 @@ steps:
 /** Edit a workflow file's YAML in the browser (F-WORKFLOW-EDIT). */
 export function WorkflowEditPage() {
   const { name = "" } = useParams();
+  return <WorkflowEditor name={name} />;
+}
+
+/** The editor itself, on its own page or as the workflow page's Edit tab
+ * (WORKFLOW-EDIT-16). Embedded, leaving the tab with unsaved edits asks first (-17). */
+export function WorkflowEditor({ name, embedded = false }: { name: string; embedded?: boolean }) {
   const { profile } = useProfile();
   const loaded = useQuery({
     queryKey: ["workflow", profile, name],
@@ -44,17 +50,27 @@ export function WorkflowEditPage() {
   });
   if (loaded.error) return <Alert color="red">{loaded.error.message}</Alert>;
   if (loaded.data === undefined || profile === null) return <Text c="dimmed">Loading…</Text>;
-  return <Editor key={`${profile}/${name}`} profile={profile} name={name} file={loaded.data} />;
+  return (
+    <Editor
+      key={`${profile}/${name}`}
+      profile={profile}
+      name={name}
+      file={loaded.data}
+      embedded={embedded}
+    />
+  );
 }
 
 function Editor({
   profile,
   name,
   file,
+  embedded,
 }: {
   profile: string;
   name: string;
   file: WorkflowDetail | null;
+  embedded: boolean;
 }) {
   const queryClient = useQueryClient();
   const [text, setText] = useState(file?.yaml ?? starter(name));
@@ -116,9 +132,12 @@ function Editor({
   };
 
   // WORKFLOW-EDIT-12: ask before leaving with unsaved edits, in the app and on reload.
+  // As the Edit tab (-17), switching to another tab is leaving too.
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) =>
-      dirty && currentLocation.pathname !== nextLocation.pathname,
+      dirty &&
+      (currentLocation.pathname !== nextLocation.pathname ||
+        (embedded && new URLSearchParams(nextLocation.search).get("tab") !== "edit")),
   );
   useEffect(() => {
     if (!dirty) return;
@@ -152,10 +171,12 @@ function Editor({
 
   return (
     <Stack>
-      <Group justify="space-between">
-        <Title order={2}>
-          {file === null && savedText === null ? "New workflow" : "Edit workflow"} {name}
-        </Title>
+      <Group justify={embedded ? "flex-end" : "space-between"}>
+        {!embedded && (
+          <Title order={2}>
+            {file === null && savedText === null ? "New workflow" : "Edit workflow"} {name}
+          </Title>
+        )}
         <Group gap="xs">
           {result !== undefined && (
             <Badge color={result.valid ? "green" : "red"} variant="light" data-testid="valid">
@@ -167,7 +188,7 @@ function Editor({
               unsaved
             </Badge>
           )}
-          {savedText !== null && (
+          {savedText !== null && !embedded && (
             <Anchor component={Link} to={workflowLink(profile, name, { tab: "details" })}>
               Workflow page
             </Anchor>

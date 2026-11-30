@@ -63,4 +63,11 @@ test("WORKFLOW_EDIT_14 _10 _6 new workflow: error marker, save, trust again", as
   const row = page.getByTestId("workflows").getByRole("row", { name: /edited/ });
   await expect(row).toContainText("trusted");
   await expect(row).not.toContainText("needs review");
+
+  // WORKFLOW-EDIT-16: the same editor as the workflow page's Edit tab.
+  await page.goto("/workflows/edited?profile=main");
+  await page.getByTestId("edit-tab").click();
+  await expect(page).toHaveURL(/tab=edit/);
+  await expect(page.getByTestId("valid")).toHaveText("valid");
+  await expect(page.locator(".cm-content")).toContainText("# made in the browser");
 });

@@ -62,7 +62,7 @@ test("UI_REFRESH_26 Inbox tab before Pipeline: pending first, imported below and
   const labels = within(screen.getByTestId("workflow-tabs"))
     .getAllByRole("tab")
     .map((t) => t.textContent);
-  expect(labels).toEqual(["Inbox", "Pipeline", "Runs", "Details"]);
+  expect(labels).toEqual(["Inbox", "Pipeline", "Runs", "Details", "Edit"]);
   // Pipeline stays the default.
   expect(screen.getByRole("tab", { name: "Pipeline" })).toHaveAttribute("aria-selected", "true");
   fireEvent.click(tab);

@@ -1,5 +1,5 @@
 # F-WORKFLOW-EDIT: Edit workflow YAML in the browser
-Status: Approved
+Status: Implemented
 Milestone: M4
 
 ## Context
@@ -149,6 +149,6 @@ check endpoint uses the same registry. A later GUI editor (B-115) MUST reuse
 - [x] editor page, dirty guard, conflict state, trust panel after save
 - [x] `/workflow-files` edit links and New workflow
 - [x] Playwright: edit, see an error marker, save, trust again
-- [ ] Edit tab on the workflow page, sharing the editor with the edit route (-16)
-- [ ] unsaved-changes prompt on tab switch (-17)
-- [ ] tests: WorkflowHubPage unit tests for -16, -17; Playwright opens the editor from the tab
+- [x] Edit tab on the workflow page, sharing the editor with the edit route (-16)
+- [x] unsaved-changes prompt on tab switch (-17)
+- [x] tests: unit tests for -16, -17 (`WorkflowEditPage.test.tsx`); Playwright opens the editor from the tab

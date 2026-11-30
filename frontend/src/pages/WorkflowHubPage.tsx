@@ -9,9 +9,10 @@ import { useProfile } from "../hooks/useProfile";
 import { OTHER_WORKFLOW } from "../lib/review";
 import { ReviewPage } from "./ReviewPage";
 import { RunsPage } from "./RunsPage";
+import { WorkflowEditor } from "./WorkflowEditPage";
 import { WorkflowPage } from "./WorkflowPage";
 
-const TABS = ["inbox", "review", "runs", "details"] as const;
+const TABS = ["inbox", "review", "runs", "details", "edit"] as const;
 type Tab = (typeof TABS)[number];
 
 /** One workflow (UI-REFRESH-23): its pipeline (every step as a stage tab, review items
@@ -19,7 +20,7 @@ type Tab = (typeof TABS)[number];
  * run), one tab each, the tab kept in `?tab=` (`review` is the pipeline). Items of no known
  * workflow ("Other") have only the pipeline tab. A workflow with a watch trigger also has an
  * Inbox tab before Pipeline (UI-REFRESH-26), and every known workflow has "Start run" next to
- * its title (UI-REFRESH-25). */
+ * its title (UI-REFRESH-25). The last tab edits the workflow's YAML (WORKFLOW-EDIT-16). */
 export function WorkflowHubPage() {
   const { name = "" } = useParams();
   const [params, setParams] = useSearchParams();
@@ -64,6 +65,11 @@ export function WorkflowHubPage() {
           <Tabs.Tab value="review">Pipeline</Tabs.Tab>
           {!other && <Tabs.Tab value="runs">Runs</Tabs.Tab>}
           {!other && <Tabs.Tab value="details">Details</Tabs.Tab>}
+          {!other && (
+            <Tabs.Tab value="edit" data-testid="edit-tab">
+              Edit
+            </Tabs.Tab>
+          )}
         </Tabs.List>
         {hasInbox && (
           <Tabs.Panel value="inbox" pt="sm">
@@ -85,6 +91,11 @@ export function WorkflowHubPage() {
         {!other && (
           <Tabs.Panel value="details" pt="sm">
             <WorkflowPage />
+          </Tabs.Panel>
+        )}
+        {!other && (
+          <Tabs.Panel value="edit" pt="sm">
+            <WorkflowEditor name={name} embedded />
           </Tabs.Panel>
         )}
       </Tabs>

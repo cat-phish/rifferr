@@ -232,3 +232,40 @@ test("WORKFLOW_EDIT_3 new names follow the file-name rule", () => {
   expect(nameProblem(".hidden", [])).not.toBeNull();
   expect(nameProblem("a\\b", [])).not.toBeNull();
 });
+
+const HUB = {
+  "GET /api/review": () => [],
+  "GET /api/pipeline": () => ({ lanes: [], starting: [] }),
+  "GET /api/profiles/main/inbox": () => [],
+};
+
+test("WORKFLOW_EDIT_16 the workflow page has an Edit tab with the editor", async () => {
+  const { calls } = setup(HUB);
+  renderApp("/workflows/t?profile=main");
+  fireEvent.click(await screen.findByTestId("edit-tab"));
+  await screen.findByTestId("valid");
+  expect(currentLocation()).toMatch(/[?&]tab=edit/);
+  expect(editor().state.doc.toString()).toBe(YAML);
+  type(YAML + "# tab\n");
+  fireEvent.click(screen.getByTestId("save"));
+  await waitFor(() => {
+    expect(calls.some((c) => c.method === "PUT" && c.path === "/api/workflows/t")).toBe(true);
+  });
+});
+
+test("WORKFLOW_EDIT_17 switching tabs with unsaved edits asks first", async () => {
+  setup(HUB);
+  renderApp("/workflows/t?profile=main&tab=edit");
+  await screen.findByTestId("valid");
+  type(YAML + "# unsaved\n");
+  fireEvent.click(screen.getByRole("tab", { name: "Runs" }));
+  expect(await screen.findByText("Leave without saving?")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Stay" }));
+  expect(currentLocation()).toMatch(/tab=edit/);
+  expect(editor().state.doc.toString()).toContain("# unsaved");
+  fireEvent.click(screen.getByRole("tab", { name: "Runs" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
+  await waitFor(() => {
+    expect(currentLocation()).toMatch(/tab=runs/);
+  });
+});
