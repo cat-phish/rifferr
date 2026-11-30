@@ -21,6 +21,7 @@ import { BeetsTerm } from "../components/BeetsTerm";
 import { ErrorList } from "../components/ErrorList";
 import { useProfile } from "../hooks/useProfile";
 import { tc } from "../theme";
+import { RunOnLibraryButton, RunOnLibrarySwitch } from "../components/RunOnLibrary";
 
 /** Preview waits this long after the last edit (TAGSCRIPT-22). */
 export const PREVIEW_DELAY_MS = 300;
@@ -147,6 +148,12 @@ function Editor({
           <Badge color="yellow" variant="light">
             unsaved
           </Badge>
+        )}
+        {file !== null && (
+          <Group gap="xs" ml="auto">
+            <RunOnLibrarySwitch name={name} enabled={file.run_on_library} />
+            {file.run_on_library && file.valid && !dirty && <RunOnLibraryButton name={name} />}
+          </Group>
         )}
       </Group>
       <Grid>

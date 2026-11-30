@@ -1,0 +1,282 @@
+# Bring albums that are already in the library up to the tags foobar-style.yaml gives new
+# imports, in place and in batches (F-IN-PLACE). For a library brought in with beets as it
+# is, without the import workflow (docs/getting-started.md, "Bring an existing library in"):
+#   BEETSDIR=<profile beets folder> beet import -A -C -W -q /path/to/music
+#
+# Copy it into a profile's workflows/ folder with release-suffixes.yaml (which it calls) and
+# the scripts and rules foobar-style uses, and trust it. Start it by hand from its workflow
+# page: "Start run" shows how many albums the query matches. It never starts by itself.
+#
+# Each run takes up to `limit` albums, oldest added first. The last step marks every album
+# that got through with `rf_tidied`, and the default query skips marked albums, so the next
+# run takes the next batch. An album waiting in review in one run is skipped by the next
+# one (busy). Nothing moves: albums keep their folders. Add library.move from foobar-style
+# if you want them renamed to the profile's path formats too.
+name: in-place-tidy
+description: >-
+  Bring albums already in the library up to foobar-style's tags, in batches: release
+  suffixes, artist names, album kinds, dates, genre buckets and covers, with review, without
+  moving any files.
+vars:
+  query:
+    description: Albums to tidy (a beets query); default every album not tidied yet
+    default: "^rf_tidied::."
+  limit:
+    description: Albums per run, oldest added first
+    default: "200"
+  # The album artist (and its sort name) of each album kind, so these albums sort into
+  # their own folders ("Split/", "Collaboration/", ...) on an iPod and in the library.
+  label_split:
+    description: Album artist of splits
+    default: Split
+  label_collab:
+    description: Album artist of collaborations
+    default: Collaboration
+  label_soundtrack:
+    description: Album artist of soundtracks
+    default: Soundtrack
+  label_compilation:
+    description: Album artist of compilations
+    default: Compilation
+steps:
+  - id: select
+    uses: library.select
+    with:
+      query: "{{ vars.query }}"
+      limit: "{{ vars.limit }}"
+  # Release-type suffixes live in their own file, so other import workflows can call
+  # them too. Its steps run here as suffixes/likely-type and suffixes/release-types;
+  # compilation and anthology suffixes come from album-kind below.
+  - id: suffixes
+    uses: workflow
+    with:
+      workflow: release-suffixes.yaml
+  # Checklist lines 7, 9, 10, 18, first question: is an album artist with a joiner one
+  # act or several (author, 2026-11-25)? Asked when the album artist contains a joiner
+  # outside the known names and MusicBrainz didn't list the artists separately. Joiners
+  # and known names (AC/DC, Simon & Garfunkel) are the artist-name rules,
+  # `rifferr.artist_names` in the beets config. "One artist" remembers the name there, so
+  # it's never asked again, and changes nothing; "Several artists" puts the names into the
+  # multi-valued `albumartists`, cut at the joiners, so album-kind below asks about a
+  # split or collaboration. `albumartists` can also be typed in, here and in the final
+  # review. Skip leaves the album as it is.
+  - id: artist-names
+    uses: tags.choose
+    with:
+      query: "rf_joined_albumartist:1 rf_count_albumartists:..1"
+      show: [albumartist, albumartists, artist]
+      known_name: albumartist
+      known_name_option: One artist
+      options:
+        - label: One artist
+          actions: []
+        - label: Several artists
+          suggest: { when: "rf_share_multi_artist_tracks:51.." }
+          actions:
+            - copy: { from: albumartist, to: albumartists }
+            - split: { field: albumartists, by_joiners: true }
+      custom: [albumartists]
+  # Checklist lines 7, 9, 10, 18, second question: every album with several album artists
+  # and every soundtrack or compilation waits in the review queue for its kind (author,
+  # 2026-11-23). The likely one is preselected:
+  #   - collaboration when most tracks credit several artists (featured artists are in the
+  #     titles by now),
+  #   - split with 2 to 4 album artists,
+  #   - soundtrack when beets says so,
+  #   - compilation when beets flags various artists (`comp`), anthology for one
+  #     artist's compilation, otherwise nothing.
+  # Any option can be chosen, or the fields typed in. The album artist and its sort name
+  # become the kind's label; the individual artists stay in the multi-valued
+  # `albumartists`. If artist-names was skipped, Split and Collaboration still copy the
+  # album artist there first, cut at the joiners, so the names aren't lost. Skip leaves
+  # the album as it is (no kind, no suffix). Albums already given a kind aren't asked
+  # again.
+  - id: album-kind
+    uses: tags.choose
+    with:
+      query: >-
+        ^albumkind::. albumtypes:soundtrack ,
+        ^albumkind::. albumtypes:compilation ,
+        ^albumkind::. rf_count_albumartists:2..
+      show: [albumartist, albumartists, albumtypes]
+      options:
+        - label: Collaboration
+          suggest: { when: "rf_share_multi_artist_tracks:51.." }
+          actions:
+            - &artists-from-albumartist
+              when: "^albumkind::. rf_count_albumartists:..1"
+              copy: { from: albumartist, to: albumartists }
+            - &artists-split
+              when: "^albumkind::. rf_count_albumartists:..1"
+              split: { field: albumartists, by_joiners: true }
+            - set:
+                albumkind: collab
+                albumartist: "{{ vars.label_collab }}"
+                albumartist_sort: "{{ vars.label_collab }}"
+        - label: Split
+          suggest: { when: "rf_count_albumartists:2..4" }
+          actions:
+            - *artists-from-albumartist
+            - *artists-split
+            - set:
+                albumkind: split
+                albumartist: "{{ vars.label_split }}"
+                albumartist_sort: "{{ vars.label_split }}"
+        - label: Soundtrack
+          suggest: { when: "albumtypes:soundtrack" }
+          actions:
+            - set:
+                albumkind: soundtrack
+                albumartist: "{{ vars.label_soundtrack }}"
+                albumartist_sort: "{{ vars.label_soundtrack }}"
+        # Compilation vs anthology (author, 2026-11-25): a compilation collects tracks by
+        # various artists (beets' `comp` flag) and sorts under the Compilation label like
+        # splits; an anthology collects one artist's earlier releases, best-ofs, demos or
+        # tapes and stays under its album artist. MusicBrainz calls both "compilation"
+        # (`albumtypes`), so `comp` tells them apart. Either one ends the album name with
+        # its suffix, " (Compilation)" or " (Anthology)", replacing the other.
+        - label: Compilation
+          suggest: { when: "comp:1" }
+          actions:
+            - &drop-collection-suffix
+              replace: { fields: [album], regex: '\s*\((?:Compilation|Anthology)\)$', with: "" }
+            - set:
+                album: "$album (Compilation)"
+                albumkind: compilation
+                albumartist: "{{ vars.label_compilation }}"
+                albumartist_sort: "{{ vars.label_compilation }}"
+        - label: Anthology
+          suggest: { when: "albumtypes:compilation comp:0" }
+          actions:
+            - *drop-collection-suffix
+            - set:
+                album: "$album (Anthology)"
+                albumkind: anthology
+      custom: [albumartist, albumartists, albumkind]
+  # Checklist line 10: splits and collaborations carry their artists in the album name,
+  # "A / B - Split EP" (author, 2026-11-23). Before path-characters, which turns the "/"
+  # into a lookalike for folder names.
+  - id: kind-album-name
+    uses: tags.script
+    apply: auto
+    with:
+      script: kind-album-name.yaml
+  # Dates still missing: an album without a release date waits for one to be typed in
+  # (`year`, `month`, `day`), and the original date if it differs. The dates step below
+  # then does the copies.
+  - id: dates-missing
+    uses: tags.choose
+    with:
+      query: "year:0"
+      show: [original_year, year, label, catalognum]
+      custom: [year, month, day, original_year, original_month, original_day]
+  # Checklist "Manage Dates/Years": an album without an original date takes the release
+  # date; the release date is kept in `releasedate`, then DATE becomes the original date,
+  # so albums sort by first release on an iPod and in folders (author, 2026-11-23).
+  # Albums with no release date are left as they are.
+  - id: dates
+    uses: tags.script
+    apply: auto
+    with:
+      script: dates.yaml
+  # Checklist line 14, genres: beets' genres move to the multi-valued `subgenres`
+  # (subgenres.yaml), then every album waits for its broad genre (author, 2026-11-23). The
+  # buckets come from the profile's rules/genres.yaml (start from examples/rules/), ranked
+  # by how many of the album's sub-genres each matches; sub-genres no rule knows are offered
+  # as their top-level genre in beets lastgenre's genre tree. A bucket typed in review is
+  # added to the rules file (`learn`), so the next album with those sub-genres gets it.
+  - id: subgenres
+    uses: tags.script
+    apply: auto
+    with:
+      script: subgenres.yaml
+  - id: genre-bucket
+    uses: tags.choose
+    with:
+      show: [subgenres, genres]
+      options_from: genres.yaml
+      rank_by: subgenres
+      custom: [genres]
+      learn: true
+      # AI suggestions (F-AI-SUGGEST): an Ask AI button on each card, and on its own when
+      # the rules are unsure (the profile's `ai.suggest.mode`). The AI sees only these
+      # fields, the bucket labels with their descriptions, and the guidance notes; its
+      # suggestions are never preselected and never applied without you.
+      ai:
+        context: [albumartist, album, year, label]
+        guidance: rules/genre-guidance.md
+        max_suggestions: 3
+      # On the review page, "Group by albumartist" puts an artist's waiting albums on one
+      # card, to put them all into one bucket at once (F-CHOICE-GROUPS).
+      group_by: albumartist
+      # Search buttons on each card for the artist: the profile's `artist` list of
+      # choices.search_links (Discogs, RateYourMusic, Last.fm unless you change it in
+      # Settings, F-SEARCH-LINKS).
+      search_links: artist
+  # Holiday albums: deciding a whole artist at once would put a seasonal album into the
+  # artist's usual bucket. An album whose name or any track title has a holiday keyword
+  # waits here, with the matching tracks listed; picking the holiday replaces the bucket
+  # (author, 2026-11-28), Skip keeps it. The keywords are named album facts in the
+  # profile's beets config: copy examples/beets/holiday-facts.yaml there first.
+  - id: holiday-check
+    uses: tags.choose
+    with:
+      query: "rf_christmas_hits:1.. ^genres:Christmas , rf_halloween_hits:1.. ^genres:Halloween"
+      show: [genres, subgenres]
+      show_tracks: { facts: [christmas_hits, halloween_hits] }
+      options:
+        - label: Christmas
+          suggest: { when: "rf_christmas_hits:1.." }
+          actions: [{ set: { genres: [Christmas] } }]
+        - label: Halloween
+          suggest: { when: "rf_halloween_hits:1.." }
+          actions: [{ set: { genres: [Halloween] } }]
+      custom: [genres]
+  # Checklist line 6, album art: albums without art get a cover from the providers in
+  # the profile's `covers` settings (Cover Art Archive, local images, iTunes and Deezer
+  # by default). Every such album waits in the review queue with the ranked covers, best
+  # first, so each added cover is seen before it's used (author, 2026-11-22); only that
+  # album's lane waits. The cover is a ChangeSet, so undo removes it.
+  # Albums that already have art skip the search: art beets' fetchart set during import,
+  # or a cover image that came in the album folder (folder.jpg, cover.jpg), which becomes
+  # the album's art here (adopt_local). Their cover is checked in the final review.
+  - id: art
+    uses: covers.search
+    with:
+      choose: review
+  # Covers larger than 1200x1200 shrink to 1200 on their longest side; the original stays
+  # next to the cover as cover-hires.jpg (author, 2026-11-22). Runs on every album, so a
+  # cover fetchart found during import is resized too. Journaled; undo restores the original.
+  - id: art-size
+    uses: covers.resize
+    with:
+      max: 1200
+      original: "{stem}-hires{ext}"
+  # The final check (REVIEW-13): the album's cover, fields and tracks, each editable, with
+  # the value before the run on hover. The edits and a changed cover are held until
+  # Continue, which writes them in one journaled ChangeSet.
+  - id: final-write
+    uses: review
+    with:
+      edit: true
+      message: "Last edits for $albumartist - $album"
+      show: [albumartist, albumartists, albumartist_sort, album, albumtype, albumtypes,
+             year, original_year, label, catalognum, country, media, albumstatus, genre,
+             comp, disctotal, mb_albumid, mb_releasegroupid]
+  # Off by default: DATE ADDED for albums that have none, from the day beets first saw them
+  # (`added`). Albums brought in with `beet import -A` have no date_added; uncomment this
+  # step to give them one.
+  # - id: date-added-from-beets
+  #   uses: tags.script
+  #   apply: auto
+  #   with:
+  #     actions:
+  #       - when: "^date_added::."
+  #         set: { date_added: "%time{$added,%Y-%m-%d}" }
+  # Done: the next run's query skips this album.
+  - id: tidied
+    uses: tags.script
+    apply: auto
+    with:
+      actions:
+        - set: { rf_tidied: "yes" }

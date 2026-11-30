@@ -14,6 +14,7 @@ function script(over: Partial<ScriptDetail> = {}): ScriptDetail {
     valid: true,
     errors: [],
     text: TEXT,
+    run_on_library: false,
     ...over,
   };
 }

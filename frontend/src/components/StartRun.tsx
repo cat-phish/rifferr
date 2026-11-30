@@ -5,6 +5,7 @@ import { useNavigate } from "react-router";
 import { ApiError, api, ok } from "../api/client";
 import type { WorkflowDetail } from "../api/types";
 import { withProfile } from "../hooks/useProfile";
+import { MatchCount } from "./RunOnLibrary";
 
 /** Vars form and Start (UI-SHELL-5, -6). Never asks about trust. On the Details tab it opens
  * the new run; the workflow page header passes `onStarted` to open Pipeline (UI-REFRESH-25). */
@@ -27,6 +28,15 @@ export function StartRun({
   const vars = wf.vars ?? [];
   const reason = !wf.valid ? "Fix the errors first." : !wf.trusted ? "Review it first." : null;
   const unset = [...missing].filter((n) => !(values[n] ?? "").trim());
+  // F-IN-PLACE IN-PLACE-9: an in-place workflow picks library albums; show how many match.
+  const select = wf.steps?.find((s) => s.select_query !== null && s.select_query !== undefined);
+  const selectQuery =
+    select?.select_query === undefined || select.select_query === null
+      ? null
+      : fillVars(select.select_query, (n) => {
+          const v = vars.find((x) => x.name === n);
+          return values[n] || v?.profile_value || v?.default || "";
+        });
   const start = useMutation({
     mutationFn: async () => {
       const filled = Object.fromEntries(Object.entries(values).filter(([, v]) => v !== ""));
@@ -72,15 +82,19 @@ export function StartRun({
           }}
         />
       ))}
-      <TextInput
-        label="Input folder"
-        description="Absolute path for {{ run.input }}; leave empty for the workflow's input"
-        placeholder="/path/to/Artist - Album"
-        value={input}
-        onChange={(e) => {
-          setInput(e.currentTarget.value);
-        }}
-      />
+      {select === undefined ? (
+        <TextInput
+          label="Input folder"
+          description="Absolute path for {{ run.input }}; leave empty for the workflow's input"
+          placeholder="/path/to/Artist - Album"
+          value={input}
+          onChange={(e) => {
+            setInput(e.currentTarget.value);
+          }}
+        />
+      ) : (
+        <MatchCount query={selectQuery} />
+      )}
       {start.error && (
         <Alert color="red">
           {start.error instanceof ApiError && start.error.code === "hash_mismatch"
@@ -118,4 +132,13 @@ export function StartRun({
   ) : (
     <div data-testid="start-dialog">{body}</div>
   );
+}
+
+/** `{{ vars.NAME }}` filled in from the form; `null` when anything else is interpolated
+ * (that query can only be known when the run starts). */
+export function fillVars(text: string, value: (name: string) => string): string | null {
+  const filled = text.replace(/\{\{\s*vars\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g, (_, n: string) =>
+    value(n),
+  );
+  return filled.includes("{{") ? null : filled;
 }

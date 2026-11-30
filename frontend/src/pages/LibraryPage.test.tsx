@@ -35,6 +35,7 @@ function page(year = 2001, over: Partial<S["AlbumSnapshot"]["fields"]> = {}): S[
     album_fields: ["album", "albumartist", "genres", "year"],
     item_fields: ["artist", "title", "track"],
     truncated: false,
+    matched: 2,
   };
 }
 

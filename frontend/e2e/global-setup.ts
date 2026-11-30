@@ -244,6 +244,10 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     join(dirs.config, "profiles", "main", "workflows", "review-flow.yaml"),
   );
   cpSync(
+    join(here, "in-place-flow.yaml"),
+    join(dirs.config, "profiles", "main", "workflows", "in-place-flow.yaml"),
+  );
+  cpSync(
     join(here, "import-flow.yaml"),
     join(dirs.config, "profiles", "main", "workflows", "import-flow.yaml"),
   );

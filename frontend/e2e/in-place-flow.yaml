@@ -1,0 +1,19 @@
+# Workflow for the in-place e2e test (F-IN-PLACE): pick an album already in the library
+# by query, then stop at a review gate. Started by hand only.
+name: in-place-flow
+description: Check albums already in the library, in place.
+vars:
+  query:
+    description: Albums to check (a beets query)
+    default: "album:Preview Sessions"
+steps:
+  - id: select
+    uses: library.select
+    with:
+      query: "{{ vars.query }}"
+      limit: 1
+  - id: look
+    uses: review
+    with:
+      message: Look at it in place
+      show: [album]

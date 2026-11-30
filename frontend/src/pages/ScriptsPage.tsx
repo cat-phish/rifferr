@@ -14,6 +14,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { api, ok } from "../api/client";
+import { RunOnLibraryButton, RunOnLibrarySwitch } from "../components/RunOnLibrary";
 import { useProfile, withProfile } from "../hooks/useProfile";
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
@@ -62,6 +63,7 @@ export function ScriptsPage() {
               <Table.Th>Name</Table.Th>
               <Table.Th>File</Table.Th>
               <Table.Th>Status</Table.Th>
+              <Table.Th>Library</Table.Th>
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
@@ -81,6 +83,12 @@ export function ScriptsPage() {
                   <Badge color={s.valid ? "green" : "red"} variant="light">
                     {s.valid ? "valid" : "invalid"}
                   </Badge>
+                </Table.Td>
+                <Table.Td>
+                  <Group gap="xs" wrap="nowrap">
+                    <RunOnLibrarySwitch name={s.name} enabled={s.run_on_library} />
+                    {s.run_on_library && s.valid && <RunOnLibraryButton name={s.name} />}
+                  </Group>
                 </Table.Td>
               </Table.Tr>
             ))}

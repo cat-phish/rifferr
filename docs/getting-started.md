@@ -291,6 +291,32 @@ puts MusicBrainz values back over fields the workflow set on purpose, such as `y
 (the original date) and `albumartist` ("Split", "Collaboration"). Rifferr's journal doesn't see
 those changes, so they can't be undone (B-083).
 
+## 6. Bring an existing library in
+
+An existing collection doesn't have to go through the import workflow. Let beets read it as
+it is, then tidy it in place with Rifferr, in batches.
+
+1. Back up the music folder. Point the profile's beets config at it (`directory`) and at a
+   new, empty `library` DB.
+2. Let beets add every album with the tags already in its files. Nothing is looked up,
+   copied, moved or written:
+   ```bash
+   BEETSDIR=<the profile's beets folder> beet import -A -C -W -q /path/to/music
+   ```
+   (`-A` no autotag, `-C` no copy or move, `-W` no writes, `-q` no questions.)
+3. Copy `examples/workflows/in-place-tidy.yaml` into the profile's `workflows/` folder and
+   trust it. It runs foobar-style's tagging steps on albums already in the library, with the
+   same review cards, and moves nothing. To give these albums a DATE ADDED from the day
+   beets first saw them, uncomment its `date-added-from-beets` step.
+4. Open the workflow's page and click **Start run**. It shows how many albums the query
+   matches. Each run takes up to `limit` albums (200 by default), oldest added first.
+   Albums that got through are marked `rf_tidied`, so the next run takes the next batch.
+
+In-place workflows start only by hand (F-IN-PLACE). To try one tag script on part of the
+library without a workflow, switch on **Run on library** for that script on the Scripts page.
+It's off for every script until you switch it on, because some scripts change more than
+others. Every change it proposes waits in review.
+
 ## When something goes wrong
 
 - **`beets directory … does not exist`, or a "set beets.beetsdir" error:** check

@@ -1036,6 +1036,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/profiles/{profile}/scripts/{name}/run-on-library": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Switch Run On Library
+         * @description Switch "Run on library" on or off for one script (IN-PLACE-10), in profile.yaml.
+         */
+        put: operations["switch_run_on_library_api_profiles__profile__scripts__name__run_on_library_put"];
+        /**
+         * Run On Library
+         * @description Start an in-place run of one script on library albums (IN-PLACE-10).
+         */
+        post: operations["run_on_library_api_profiles__profile__scripts__name__run_on_library_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/profiles/{profile}/settings": {
         parameters: {
             query?: never;
@@ -3698,6 +3722,12 @@ export interface components {
              */
             item_fields: string[];
             /**
+             * Matched
+             * @description Albums the query matched before 'limit' (IN-PLACE-9)
+             * @default 0
+             */
+            matched: number;
+            /**
              * Truncated
              * @description More matched than 'limit'
              */
@@ -4735,6 +4765,12 @@ export interface components {
             file: string;
             /** Name */
             name: string;
+            /**
+             * Run On Library
+             * @description Switched on for "Run on library" (IN-PLACE-10)
+             * @default false
+             */
+            run_on_library: boolean;
             /** Sha256 */
             sha256: string;
             /** Text */
@@ -4755,6 +4791,28 @@ export interface components {
             message: string;
             /** Path */
             path: string;
+        };
+        /**
+         * ScriptLibraryRun
+         * @description Run one script on library albums in place, every change to review (IN-PLACE-10).
+         */
+        ScriptLibraryRun: {
+            /**
+             * Limit
+             * @default 200
+             */
+            limit: number;
+            /**
+             * Query
+             * @description A beets query (album scope)
+             * @default
+             */
+            query: string;
+        };
+        /** ScriptLibrarySwitch */
+        ScriptLibrarySwitch: {
+            /** Enabled */
+            enabled: boolean;
         };
         /** ScriptSave */
         ScriptSave: {
@@ -4777,6 +4835,12 @@ export interface components {
             file: string;
             /** Name */
             name: string;
+            /**
+             * Run On Library
+             * @description Switched on for "Run on library" (IN-PLACE-10)
+             * @default false
+             */
+            run_on_library: boolean;
             /** Sha256 */
             sha256: string;
             /** Valid */
@@ -5284,6 +5348,11 @@ export interface components {
              * @description The step can put something in the review queue (UI-REFRESH-13)
              */
             may_wait: boolean;
+            /**
+             * Select Query
+             * @description A step that picks library albums (F-IN-PLACE): its query as written, for the match count before a run starts (IN-PLACE-9)
+             */
+            select_query?: string | null;
             /** Uses */
             uses: string;
         };
@@ -8439,6 +8508,132 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ScriptDetail"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    switch_run_on_library_api_profiles__profile__scripts__name__run_on_library_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                profile: string;
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScriptLibrarySwitch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScriptDetail"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    run_on_library_api_profiles__profile__scripts__name__run_on_library_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                profile: string;
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScriptLibraryRun"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunCreated"];
                 };
             };
             /** @description Bad Request */
