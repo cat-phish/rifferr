@@ -389,3 +389,11 @@ steps:
         - match: ["*.jpg", "*.jpeg", "*.png", "*.gif", "*.webp", "*.tif", "*.tiff", "*.bmp"]
           to: Art
         - "*"
+  # Remove the artist and album folders final-move left empty in staging. Only empty
+  # folders go (no `delete` patterns); an album still waiting in staging keeps its files,
+  # and the staging folder itself stays.
+  - id: empty-staging
+    uses: files.cleanup
+    with:
+      path: "{{ vars.staging }}"
+      mode: delete
