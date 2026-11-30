@@ -54,10 +54,42 @@ function schemeVars(scheme: "light" | "dark"): Record<string, string> {
   return Object.fromEntries(STATUS_TOKENS.map((t) => [varName(t), TOKEN_VALUES[scheme][t]]));
 }
 
+/**
+ * YAML editor colors: each color of CodeMirror's `defaultHighlightStyle` (light-only) gets
+ * a light and a dark value, so code reads in both schemes (AA on both backgrounds).
+ */
+export const CODE_COLORS: Record<string, { light: string; dark: string }> = {
+  "#404740": { light: "#404740", dark: "#b4bcb4" }, // meta
+  "#708": { light: "#770088", dark: "#d0a0ff" }, // keyword
+  "#219": { light: "#221199", dark: "#9bb8ff" }, // atom, bool, null
+  "#164": { light: "#116644", dark: "#7ee0b0" }, // number
+  "#a11": { light: "#aa1111", dark: "#ffa8a8" }, // string
+  "#e40": { light: "#b03000", dark: "#ffa94d" }, // regexp, escape
+  "#00f": { light: "#0000ff", dark: "#8ab4ff" }, // variable definition
+  "#30a": { light: "#3300aa", dark: "#b9a3ff" }, // local variable
+  "#085": { light: "#007a4d", dark: "#63e6be" }, // type, namespace
+  "#167": { light: "#116677", dark: "#66d9e8" }, // class name
+  "#256": { light: "#225566", dark: "#9cc9e3" }, // special variable, macro
+  "#00c": { light: "#0000cc", dark: "#8cc8ff" }, // property definition (YAML keys)
+  "#940": { light: "#8a4500", dark: "#b0b0b0" }, // comment
+  "#f00": { light: "#c42727", dark: "#ff8787" }, // invalid
+};
+
+/** CSS value for one of `defaultHighlightStyle`'s colors. */
+export function codeColor(original: string): string {
+  return `var(--rifferr-code-${original.slice(1)})`;
+}
+
+function codeVars(scheme: "light" | "dark"): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(CODE_COLORS).map(([k, v]) => [`--rifferr-code-${k.slice(1)}`, v[scheme]]),
+  );
+}
+
 export const cssVariablesResolver: CSSVariablesResolver = () => ({
   variables: {},
-  light: schemeVars("light"),
-  dark: schemeVars("dark"),
+  light: { ...schemeVars("light"), ...codeVars("light") },
+  dark: { ...schemeVars("dark"), ...codeVars("dark") },
 });
 
 export const theme = createTheme({});

@@ -1,6 +1,11 @@
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { yaml } from "@codemirror/lang-yaml";
-import { bracketMatching, defaultHighlightStyle, syntaxHighlighting } from "@codemirror/language";
+import {
+  HighlightStyle,
+  bracketMatching,
+  defaultHighlightStyle,
+  syntaxHighlighting,
+} from "@codemirror/language";
 import { type Diagnostic, lintGutter, setDiagnostics } from "@codemirror/lint";
 import { EditorState, type Text } from "@codemirror/state";
 import {
@@ -12,6 +17,7 @@ import {
 } from "@codemirror/view";
 import { useEffect, useRef } from "react";
 import type { WorkflowError } from "../api/types";
+import { codeColor } from "../theme";
 
 /** Server errors as editor diagnostics: 1-based line and column (WORKFLOW-EDIT-10). An
  * error without a line, or past the end, gets no marker; the list below shows it. */
@@ -28,6 +34,13 @@ export function diagnostics(doc: Text, errors: WorkflowError[]): Diagnostic[] {
   }
   return out;
 }
+
+/** CodeMirror's default highlighting with each color swapped for a light/dark variable. */
+export const highlight = HighlightStyle.define(
+  defaultHighlightStyle.specs.map((s) =>
+    typeof s.color === "string" ? { ...s, color: codeColor(s.color) } : s,
+  ),
+);
 
 const theme = EditorView.theme({
   "&": {
@@ -80,7 +93,7 @@ export function YamlEditor({
           drawSelection(),
           highlightActiveLine(),
           bracketMatching(),
-          syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
+          syntaxHighlighting(highlight),
           yaml(),
           keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
           EditorView.contentAttributes.of({ "aria-label": label }),

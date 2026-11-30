@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { STATUS_TOKENS, TOKEN_BACKGROUNDS, TOKEN_VALUES, contrast, tc } from "./theme";
+import { defaultHighlightStyle } from "@codemirror/language";
+import { CODE_COLORS, STATUS_TOKENS, TOKEN_BACKGROUNDS, TOKEN_VALUES, contrast, tc } from "./theme";
 
 describe("status tokens", () => {
   it("UI_REFRESH_1_every_token_has_a_value_in_both_schemes", () => {
@@ -23,5 +24,23 @@ describe("status tokens", () => {
   it("contrast matches known WCAG values", () => {
     expect(contrast("#000000", "#ffffff")).toBeCloseTo(21, 1);
     expect(contrast("#777777", "#ffffff")).toBeCloseTo(4.48, 1);
+  });
+});
+
+describe("YAML editor colors", () => {
+  it("every color of CodeMirror's default style has a light and a dark value", () => {
+    for (const s of defaultHighlightStyle.specs) {
+      if (typeof s.color === "string") expect(CODE_COLORS[s.color], s.color).toBeDefined();
+    }
+  });
+
+  it("code colors reach wcag aa on both backgrounds of their scheme", () => {
+    for (const scheme of ["light", "dark"] as const) {
+      for (const bg of TOKEN_BACKGROUNDS[scheme]) {
+        for (const [k, v] of Object.entries(CODE_COLORS)) {
+          expect(contrast(v[scheme], bg), `${scheme} ${k} on ${bg}`).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    }
   });
 });
