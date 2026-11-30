@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, cast
 
 from pydantic import JsonValue
 
@@ -26,7 +26,7 @@ from rifferr.appdb import (
     AppReviewGates,
 )
 from rifferr.core.review import REJECTED_AT_REVIEW, ReviewGate
-from rifferr.engine.lanes import FINAL_LANE_STATES, Lane, lane_json
+from rifferr.engine.lanes import FINAL_LANE_STATES, Lane, failed_step, lane_json
 
 #: (event type, step id, data) -> None; puts an event on the run's stream.
 EmitRun = Callable[[str, str | None, dict[str, JsonValue]], None]
@@ -135,6 +135,98 @@ def send_lane_back(db: AppDB, run_id: str, key: str, to_step: str, emit: EmitRun
         "run.step.log", to_step, {"stream": "info", "line": f"{lane.label}: sent back to {to_step}"}
     )
     return settle(db, run_id, emit)
+
+
+class RetryError(ValueError):
+    """The lane or run can't be retried (LANE-RETRY-1, -2a, -5)."""
+
+
+def retry_lanes(
+    db: AppDB,
+    run_id: str,
+    keys: Sequence[str],
+    emit: EmitRun,
+    *,
+    payload: dict[str, JsonValue],
+    workflow_hash: str,
+    by: str | None,
+    note: str | None,
+    workflow: Literal["stored", "current"],
+    old_hash: str | None,
+) -> list[str]:
+    """Reopen failed lanes at the step each failed at and queue their run again
+    (LANE-RETRY-1). ``payload`` is the run job's payload as the retry runs it (trust,
+    and for ``workflow: current`` the new text, -2a). The caller has checked the run's
+    state and that no lane failed in a run-level step (-5). Returns the steps, one per key."""
+    store = AppLanes(db)
+    lanes = store.load(run_id)
+    steps: list[str] = []
+    for key in keys:
+        lane = lanes.get(key)
+        if lane is None:
+            raise KeyError(key)
+        step = failed_step(lane)
+        if step is None:
+            raise RetryError(f"album {lane.label} is {lane.state}, not failed")
+        steps.append(step)
+    errors = {k: last_error(db, run_id, step, k) for k, step in zip(keys, steps, strict=True)}
+    before = [lanes[k] for k in keys]
+    reopened = [
+        Lane(lane.key, lane.label, "waiting", step, [], dict(lane.steps), dict(lane.passes))
+        for lane, step in zip(before, steps, strict=True)
+    ]
+    # Lanes first, so the worker that claims the job finds them released (LANES-8).
+    store.save(run_id, reopened)
+    old = payload.get("retried")
+    prior = [str(k) for k in old] if isinstance(old, list) else []
+    payload["retried"] = cast(list[JsonValue], sorted({*prior, *keys}))
+    if not db.reopen(run_id, steps[0], payload, workflow_hash):
+        store.save(run_id, before)
+        job = db.job_for_run(run_id)
+        raise RetryError(f"run {run_id} is {job.state if job else 'gone'}, not finished")
+    for lane, step in zip(before, steps, strict=True):
+        data: dict[str, JsonValue] = {
+            "album": lane.key,
+            "label": lane.label,
+            "step_id": step,
+            "error": errors[lane.key],
+            "workflow": workflow,
+            "decided_by": by,
+        }
+        if note:
+            data["note"] = note
+        if workflow == "current":
+            data["old_hash"], data["new_hash"] = old_hash, workflow_hash
+        emit("run.lane.retried", step, data)
+        emit("run.step.log", step, {"stream": "info", "line": f"{lane.label}: retried from {step}"})
+    return steps
+
+
+def last_error(db: AppDB, run_id: str, step: str, album: str | None = None) -> str | None:
+    """The error of the step's last finished pass in the run that has one (UI-REFRESH-27):
+    the album's own target failure when there is one, else the step's error."""
+    error: str | None = None
+    for event in db.events_since(run_id, 0):
+        if event.type != "run.step.finished" or event.step_id != step:
+            continue
+        found = _target_message(event.data.get("failed_targets"), album)
+        value = found or event.data.get("error")
+        if isinstance(value, str):
+            error = value
+    return error
+
+
+def _target_message(failures: object, album: str | None) -> str | None:
+    """The failure naming ``album`` (else the only one) of a step's ``failed_targets``."""
+    if not isinstance(failures, list):
+        return None
+    messages = [
+        (str(f.get("target")), str(f.get("message")))
+        for f in cast(list[object], failures)
+        if isinstance(f, dict)
+    ]
+    own = [m for target, m in messages if target == album]
+    return own[-1] if own else messages[0][1] if len(messages) == 1 else None
 
 
 def settle(db: AppDB, run_id: str, emit: EmitRun) -> Settled:

@@ -17,7 +17,14 @@ from rifferr.api.models import (
     PipelineFailed,
     PipelineLane,
     PipelineOut,
+    PipelineRetried,
+    PipelineRetryBody,
     PipelineStart,
+    Retried,
+    RetryBody,
+    RetryCheck,
+    RetryCurrent,
+    RetrySkipped,
     RunCreate,
     RunCreated,
     RunDetail,
@@ -26,7 +33,7 @@ from rifferr.api.models import (
     StepState,
     StepStatusOut,
 )
-from rifferr.api.routes.workflows import check, error_out, find_workflow, get_profile
+from rifferr.api.routes.workflows import Checked, check, error_out, find_workflow, get_profile
 from rifferr.api.state import ServerState, State
 from rifferr.appdb import AppChangeSets, AppJournal, AppLanes, Job
 from rifferr.core.profile import merged_vars
@@ -36,9 +43,11 @@ from rifferr.core.workflow.interpolation import (
     InterpolationError,
     interpolate,
 )
-from rifferr.engine.lanes import Lane, counts
+from rifferr.engine.lanes import Lane, counts, failed_step
+from rifferr.engine.steps import is_run_level
 from rifferr.engine.undo import run_entries
-from rifferr.worker.gates import SendBackError, back_targets
+from rifferr.trust import workflow_hash
+from rifferr.worker.gates import RetryError, SendBackError, back_targets, last_error
 from rifferr.workflow_calls import called_hashes, stored_calls
 
 router = APIRouter(prefix="/api", tags=["runs"])
@@ -144,8 +153,9 @@ async def get_pipeline(
     and the albums that failed (UI-REFRESH-27)."""
     lanes, starting = AppLanes(state.db).live(profile, workflow)
     failed = AppLanes(state.db).failed(profile, workflow)
+    jobs: dict[str, Job | None] = {}
     return PipelineOut(
-        failed=[failed_entry(state, run_id, lane, at) for run_id, lane, at in failed],
+        failed=[failed_entry(state, run_id, lane, at, jobs) for run_id, lane, at in failed],
         lanes=[
             PipelineLane(
                 run_id=run_id,
@@ -168,19 +178,75 @@ async def get_pipeline(
     )
 
 
-def failed_entry(state: ServerState, run_id: str, lane: Lane, at: datetime) -> PipelineFailed:
-    """UI-REFRESH-27: the lane's failed step and that step's last error in the run."""
-    step = next((s for s, status in lane.steps.items() if status == "failed"), None)
-    error: str | None = None
-    if step is not None:
-        for event in state.db.events_since(run_id, 0):
-            if event.type == "run.step.finished" and event.step_id == step:
-                value = event.data.get("error")
-                if isinstance(value, str):
-                    error = value
+def failed_entry(
+    state: ServerState, run_id: str, lane: Lane, at: datetime, jobs: dict[str, Job | None]
+) -> PipelineFailed:
+    """UI-REFRESH-27: the lane's failed step and that step's last error in the run, and
+    whether it can be retried (LANE-RETRY-1, -5)."""
+    step = failed_step(lane)
+    error = last_error(state.db, run_id, step, lane.key) if step is not None else None
+    if run_id not in jobs:
+        jobs[run_id] = state.db.job_for_run(run_id)
+    job = jobs[run_id]
+    problem = retry_problem(state, job, lane) if job is not None else "the run is gone"
+    import_input = None
+    if problem is not None and run_level_failure(state, job, lane) and job and job.input:
+        import_input = job.input if Path(job.input).is_dir() else None
     return PipelineFailed(
-        run_id=run_id, key=lane.key, label=lane.label, step=step, error=error, failed_at=at
+        run_id=run_id,
+        key=lane.key,
+        label=lane.label,
+        step=step,
+        error=error,
+        failed_at=at,
+        retryable=problem is None,
+        reason=problem,
+        import_input=import_input,
     )
+
+
+@router.post(
+    "/pipeline/retry", status_code=202, response_model=PipelineRetried, responses=ERROR_RESPONSES
+)
+async def retry_at_step(body: PipelineRetryBody, state: State) -> PipelineRetried:
+    """Retry every retryable failed album the Pipeline lists at one step (LANE-RETRY-8).
+    One album that can't be retried never fails the rest: it is listed as skipped."""
+    by_run: dict[str, list[Lane]] = {}
+    skipped: list[RetrySkipped] = []
+    for run_id, lane, _ in AppLanes(state.db).failed(body.profile, body.workflow):
+        if failed_step(lane) != body.step_id:
+            continue
+        job = state.db.job_for_run(run_id)
+        problem = retry_problem(state, job, lane) if job is not None else "the run is gone"
+        if problem is None and job is not None and body.workflow_text == "current":
+            problem = current_check(state, job, body.step_id)[0].reason
+        if problem is not None:
+            skipped.append(
+                RetrySkipped(run_id=run_id, album=lane.key, label=lane.label, reason=problem)
+            )
+            continue
+        by_run.setdefault(run_id, []).append(lane)
+    runs: list[str] = []
+    albums: list[str] = []
+    for run_id, run_lanes in by_run.items():
+        job = state.db.job_for_run(run_id)
+        assert job is not None
+        current = (
+            current_source(state, job, body.step_id) if body.workflow_text == "current" else None
+        )
+        try:
+            await state.supervisor.retry(
+                run_id, [lane.key for lane in run_lanes], by="user", note=body.note, current=current
+            )
+        except (RetryError, KeyError) as exc:
+            skipped.extend(
+                RetrySkipped(run_id=run_id, album=lane.key, label=lane.label, reason=str(exc))
+                for lane in run_lanes
+            )
+            continue
+        runs.append(run_id)
+        albums.extend(lane.key for lane in run_lanes)
+    return PipelineRetried(runs=runs, albums=albums, skipped=skipped)
 
 
 @router.get("/runs/{run_id}", response_model=RunDetail, responses=ERROR_RESPONSES)
@@ -235,6 +301,61 @@ async def send_back(run_id: str, album_id: str, body: SendBackBody, state: State
         raise ApiError(409, "not_waiting", str(exc)) from None
     sent = AppLanes(state.db).load(run_id)[album_id]
     return lane_out(sent)
+
+
+@router.get("/runs/{run_id}/retry-check", response_model=RetryCheck, responses=ERROR_RESPONSES)
+async def retry_check(
+    run_id: str, state: State, album: Annotated[str, Query(max_length=500)]
+) -> RetryCheck:
+    """Whether a failed album can be retried, and with the current workflow file
+    (LANE-RETRY-6, -2a)."""
+    job, lane = _job_lane(state, run_id, album)
+    step = failed_step(lane)
+    problem = retry_problem(state, job, lane)
+    current = (
+        current_check(state, job, step)[0]
+        if step is not None
+        else RetryCurrent(changed=False, allowed=False, reason=problem)
+    )
+    return RetryCheck(
+        retryable=problem is None,
+        reason=problem,
+        step=step,
+        error=last_error(state.db, run_id, step, album) if step is not None else None,
+        current=current,
+    )
+
+
+@router.post(
+    "/runs/{run_id}/lanes/{album_id}/retry",
+    status_code=202,
+    response_model=Retried,
+    responses=ERROR_RESPONSES,
+)
+async def retry_lane(run_id: str, album_id: str, body: RetryBody, state: State) -> Retried:
+    """Retry a failed album from the step it failed at (LANE-RETRY-1): its run is
+    queued again and only that album runs the step again."""
+    job, lane = _job_lane(state, run_id, album_id)
+    problem = retry_problem(state, job, lane)
+    if problem is not None:
+        raise ApiError(409, "not_retryable", problem)
+    step = failed_step(lane)
+    assert step is not None
+    current = None
+    if body.workflow == "current":
+        checked, _ = current_check(state, job, step)
+        if not checked.allowed:
+            raise ApiError(409, "not_retryable", checked.reason or "can't use the current workflow")
+        current = current_source(state, job, step)
+    try:
+        steps = await state.supervisor.retry(
+            run_id, [album_id], by="user", note=body.note, current=current
+        )
+    except KeyError:
+        raise not_found(f"album {album_id} in run {run_id}") from None
+    except RetryError as exc:
+        raise ApiError(409, "not_retryable", str(exc)) from None
+    return Retried(run_id=run_id, steps=steps)
 
 
 @router.get(
@@ -298,6 +419,95 @@ def _run_steps(job: Job) -> list[Any]:
     except WorkflowLoadError:
         return []
     return list(expand(wf, stored_calls(wf, doc, job.payload)).steps)
+
+
+def _job_lane(state: ServerState, run_id: str, album: str) -> tuple[Job, Lane]:
+    job = state.db.job_for_run(run_id)
+    lane = AppLanes(state.db).load(run_id).get(album) if job is not None else None
+    if job is None or lane is None:
+        raise not_found(f"album {album} in run {run_id}")
+    return job, lane
+
+
+def run_level_failure(state: ServerState, job: Job | None, lane: Lane) -> bool:
+    """LANE-RETRY-5: the lane failed in a step that runs once for the whole run (or it
+    has no album yet), so it can't be retried by album."""
+    if lane.pending:
+        return True
+    step = failed_step(lane)
+    spec = next((s for s in _run_steps(job) if s.id == step), None) if job else None
+    if spec is None:
+        return False
+    try:
+        step_type = state.registry.step_type(spec.uses)
+    except KeyError:
+        return False
+    return is_run_level(step_type, spec.with_)
+
+
+def retry_problem(state: ServerState, job: Job | None, lane: Lane) -> str | None:
+    """Why the lane can't be retried from its failed step, or None (LANE-RETRY-1, -5)."""
+    if job is None:
+        return "the run is gone"
+    step = failed_step(lane)
+    if step is None:
+        return f"album {lane.label} is {lane.state}, not failed"
+    if job.state not in ("failed", "succeeded"):
+        return f"the run is {job.state}"
+    if run_level_failure(state, job, lane):
+        return f"{step} runs once for the whole run; import the input again"
+    if step not in {s.id for s in _run_steps(job)}:
+        return f"the run has no step {step}"
+    return None
+
+
+def _current(state: ServerState, job: Job) -> Checked | None:
+    if job.workflow is None:
+        return None
+    try:
+        profile = get_profile(state, job.profile)
+        path = find_workflow(state, job.profile, job.workflow)
+    except ApiError:
+        return None
+    run_vars = job.payload.get("vars")
+    known = {str(k): str(v) for k, v in run_vars.items()} if isinstance(run_vars, dict) else {}
+    return check(state, profile, job.workflow, path, known, for_start=True)
+
+
+def current_check(state: ServerState, job: Job, step: str) -> tuple[RetryCurrent, Checked | None]:
+    """LANE-RETRY-2a: whether the workflow file as it is now can run the retry."""
+    c = _current(state, job)
+    if c is None or (c.workflow is None and not c.errors):
+        return RetryCurrent(changed=False, allowed=False, reason="the workflow file is gone"), None
+    stored_called = called_hashes(job.payload)
+    now_called = {p: workflow_hash(t) for p, t in (c.calls.texts() if c.calls else {}).items()}
+    changed = c.sha256 != job.workflow_hash or stored_called != now_called
+
+    def no(reason: str) -> tuple[RetryCurrent, Checked | None]:
+        return RetryCurrent(changed=changed, allowed=False, reason=reason), c
+
+    if not changed:
+        return no("the workflow file hasn't changed since the run started")
+    if c.errors or c.workflow is None:
+        return no("the workflow file has errors")
+    if not c.trusted(state):
+        return no("the current workflow isn't trusted")
+    stored = {s.id: s.uses for s in _run_steps(job)}
+    wf = expand(c.workflow, c.calls) if c.calls is not None else c.workflow
+    now = {s.id: s.uses for s in wf.steps}
+    if step not in now:
+        return no(f"the current workflow has no step {step}")
+    if now[step] != stored.get(step):
+        return no(f"step {step} is now {now[step]}, not {stored.get(step)}")
+    return RetryCurrent(changed=True, allowed=True), c
+
+
+def current_source(state: ServerState, job: Job, step: str) -> tuple[str, dict[str, str]]:
+    """The current workflow text and the texts it calls, checked by ``current_check``."""
+    checked, c = current_check(state, job, step)
+    if not checked.allowed or c is None:
+        raise RetryError(checked.reason or "can't use the current workflow")
+    return c.text, c.calls.texts() if c.calls is not None else {}
 
 
 def step_order(job: Job) -> list[tuple[str, str]]:

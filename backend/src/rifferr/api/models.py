@@ -277,6 +277,66 @@ class PipelineFailed(_Model):
     step: str | None = Field(description="Expanded id of the step that failed")
     error: str | None = Field(description="That step's error in the run")
     failed_at: datetime
+    retryable: bool = Field(
+        default=False, description="It can be retried from its step (LANE-RETRY-1)"
+    )
+    reason: str | None = Field(default=None, description="Why it can't be retried")
+    import_input: str | None = Field(
+        default=None,
+        description="A run-level failure: the run's input folder, still there, to import "
+        "again (LANE-RETRY-5)",
+    )
+
+
+class RetryBody(_Model):
+    """Retry a failed album from its step (LANE-RETRY-1, -2a)."""
+
+    note: str | None = Field(default=None, max_length=2000)
+    workflow: Literal["stored", "current"] = "stored"
+
+
+class RetryCurrent(_Model):
+    changed: bool = Field(description="The workflow file differs from the run's text")
+    allowed: bool
+    reason: str | None = None
+
+
+class RetryCheck(_Model):
+    """Whether an album can be retried, and with the current workflow (LANE-RETRY-6)."""
+
+    retryable: bool
+    reason: str | None = None
+    step: str | None = None
+    error: str | None = None
+    current: RetryCurrent
+
+
+class Retried(_Model):
+    run_id: str
+    steps: list[str]
+
+
+class PipelineRetryBody(_Model):
+    """Retry every retryable failed album at one step (LANE-RETRY-8)."""
+
+    profile: str = Field(max_length=200)
+    workflow: str = Field(max_length=200)
+    step_id: str = Field(max_length=200)
+    workflow_text: Literal["stored", "current"] = "stored"
+    note: str | None = Field(default=None, max_length=2000)
+
+
+class RetrySkipped(_Model):
+    run_id: str
+    album: str
+    label: str
+    reason: str
+
+
+class PipelineRetried(_Model):
+    runs: list[str] = Field(description="Runs queued again")
+    albums: list[str] = Field(description="Albums retried")
+    skipped: list[RetrySkipped]
 
 
 class PipelineOut(_Model):

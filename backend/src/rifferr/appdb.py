@@ -346,6 +346,19 @@ class AppDB:
                 return False
         return True
 
+    def reopen(
+        self, run_id: str, resume_after: str, payload: dict[str, JsonValue], workflow_hash: str
+    ) -> bool:
+        """failed/succeeded -> queued for a retry (LANE-RETRY-1): the job resumes after
+        ``resume_after`` with ``payload`` (the old one with the retry's changes)."""
+        cur = self._conn.execute(
+            "UPDATE jobs SET state = 'queued', claimed_at = NULL, finished_at = NULL,"
+            " error = NULL, workflow_hash = ?, payload = json_set(?, '$.resume_after', ?)"
+            " WHERE run_id = ? AND kind = 'run' AND state IN ('failed', 'succeeded')",
+            (workflow_hash, json.dumps(payload), resume_after, run_id),
+        )
+        return cur.rowcount == 1
+
     def requeue(self, run_id: str) -> bool:
         """waiting_review -> queued, so a worker resumes the run (RUN-14)."""
         cur = self._conn.execute(

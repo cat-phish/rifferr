@@ -57,6 +57,14 @@ class Lane:
         return self.key.startswith(PENDING_PREFIX)
 
 
+def failed_step(lane: Lane) -> str | None:
+    """The step a ``failed`` lane failed at: its last step with status ``failed``
+    (UI-REFRESH-27, LANE-RETRY-1). ``None`` for a lane in another state."""
+    if lane.state != "failed":
+        return None
+    return next((s for s, status in reversed(lane.steps.items()) if status == "failed"), None)
+
+
 class LaneStore(Protocol):
     """Where a run's lanes are kept between passes and across a suspension."""
 

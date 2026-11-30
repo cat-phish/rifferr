@@ -5651,6 +5651,18 @@
             "title": "Failed At",
             "type": "string"
           },
+          "import_input": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A run-level failure: the run's input folder, still there, to import again (LANE-RETRY-5)",
+            "title": "Import Input"
+          },
           "key": {
             "title": "Key",
             "type": "string"
@@ -5658,6 +5670,24 @@
           "label": {
             "title": "Label",
             "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it can't be retried",
+            "title": "Reason"
+          },
+          "retryable": {
+            "default": false,
+            "description": "It can be retried from its step (LANE-RETRY-1)",
+            "title": "Retryable",
+            "type": "boolean"
           },
           "run_id": {
             "title": "Run Id",
@@ -5796,6 +5826,90 @@
           "starting"
         ],
         "title": "PipelineOut",
+        "type": "object"
+      },
+      "PipelineRetried": {
+        "additionalProperties": false,
+        "properties": {
+          "albums": {
+            "description": "Albums retried",
+            "items": {
+              "type": "string"
+            },
+            "title": "Albums",
+            "type": "array"
+          },
+          "runs": {
+            "description": "Runs queued again",
+            "items": {
+              "type": "string"
+            },
+            "title": "Runs",
+            "type": "array"
+          },
+          "skipped": {
+            "items": {
+              "$ref": "#/components/schemas/RetrySkipped"
+            },
+            "title": "Skipped",
+            "type": "array"
+          }
+        },
+        "required": [
+          "runs",
+          "albums",
+          "skipped"
+        ],
+        "title": "PipelineRetried",
+        "type": "object"
+      },
+      "PipelineRetryBody": {
+        "additionalProperties": false,
+        "description": "Retry every retryable failed album at one step (LANE-RETRY-8).",
+        "properties": {
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "profile": {
+            "maxLength": 200,
+            "title": "Profile",
+            "type": "string"
+          },
+          "step_id": {
+            "maxLength": 200,
+            "title": "Step Id",
+            "type": "string"
+          },
+          "workflow": {
+            "maxLength": 200,
+            "title": "Workflow",
+            "type": "string"
+          },
+          "workflow_text": {
+            "default": "stored",
+            "enum": [
+              "stored",
+              "current"
+            ],
+            "title": "Workflow Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "profile",
+          "workflow",
+          "step_id"
+        ],
+        "title": "PipelineRetryBody",
         "type": "object"
       },
       "PipelineStart": {
@@ -6963,6 +7077,169 @@
           "albums"
         ],
         "title": "RecentImport",
+        "type": "object"
+      },
+      "Retried": {
+        "additionalProperties": false,
+        "properties": {
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "run_id",
+          "steps"
+        ],
+        "title": "Retried",
+        "type": "object"
+      },
+      "RetryBody": {
+        "additionalProperties": false,
+        "description": "Retry a failed album from its step (LANE-RETRY-1, -2a).",
+        "properties": {
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "workflow": {
+            "default": "stored",
+            "enum": [
+              "stored",
+              "current"
+            ],
+            "title": "Workflow",
+            "type": "string"
+          }
+        },
+        "title": "RetryBody",
+        "type": "object"
+      },
+      "RetryCheck": {
+        "additionalProperties": false,
+        "description": "Whether an album can be retried, and with the current workflow (LANE-RETRY-6).",
+        "properties": {
+          "current": {
+            "$ref": "#/components/schemas/RetryCurrent"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step"
+          }
+        },
+        "required": [
+          "retryable",
+          "current"
+        ],
+        "title": "RetryCheck",
+        "type": "object"
+      },
+      "RetryCurrent": {
+        "additionalProperties": false,
+        "properties": {
+          "allowed": {
+            "title": "Allowed",
+            "type": "boolean"
+          },
+          "changed": {
+            "description": "The workflow file differs from the run's text",
+            "title": "Changed",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "changed",
+          "allowed"
+        ],
+        "title": "RetryCurrent",
+        "type": "object"
+      },
+      "RetrySkipped": {
+        "additionalProperties": false,
+        "properties": {
+          "album": {
+            "title": "Album",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "album",
+          "label",
+          "reason"
+        ],
+        "title": "RetrySkipped",
         "type": "object"
       },
       "ReviewGate": {
@@ -11289,6 +11566,78 @@
         ]
       }
     },
+    "/api/pipeline/retry": {
+      "post": {
+        "description": "Retry every retryable failed album the Pipeline lists at one step (LANE-RETRY-8).\nOne album that can't be retried never fails the rest: it is listed as skipped.",
+        "operationId": "retry_at_step_api_pipeline_retry_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PipelineRetryBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PipelineRetried"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Retry At Step",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
     "/api/profiles": {
       "get": {
         "description": "Profiles with variable and secret *names* only (API-2, PROFILE-5).",
@@ -14982,6 +15331,181 @@
           }
         },
         "summary": "Send Back",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/runs/{run_id}/lanes/{album_id}/retry": {
+      "post": {
+        "description": "Retry a failed album from the step it failed at (LANE-RETRY-1): its run is\nqueued again and only that album runs the step again.",
+        "operationId": "retry_lane_api_runs__run_id__lanes__album_id__retry_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "album_id",
+            "required": true,
+            "schema": {
+              "title": "Album Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetryBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Retried"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Retry Lane",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/runs/{run_id}/retry-check": {
+      "get": {
+        "description": "Whether a failed album can be retried, and with the current workflow file\n(LANE-RETRY-6, -2a).",
+        "operationId": "retry_check_api_runs__run_id__retry_check_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "album",
+            "required": true,
+            "schema": {
+              "maxLength": 500,
+              "title": "Album",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetryCheck"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Retry Check",
         "tags": [
           "runs"
         ]

@@ -13,7 +13,7 @@ import logging
 import os
 import signal
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal, cast
@@ -53,6 +53,7 @@ from rifferr.worker.gates import (
     cancel_lanes,
     cancel_pending_items,
     reject_gate_lanes,
+    retry_lanes,
     send_lane_back,
     settle,
 )
@@ -64,6 +65,7 @@ from rifferr.worker.protocol import (
     encode,
     printable,
 )
+from rifferr.workflow_calls import called_hashes
 
 log = logging.getLogger("rifferr.worker")
 
@@ -471,6 +473,54 @@ class WorkerSupervisor:
         )
         if settled == "requeued":
             await self._wake(job.profile)
+
+    async def retry(
+        self,
+        run_id: str,
+        keys: Sequence[str],
+        *,
+        by: str | None = None,
+        note: str | None = None,
+        current: tuple[str, Mapping[str, str]] | None = None,
+    ) -> list[str]:
+        """Retry failed albums of a finished run from the step each failed at
+        (LANE-RETRY-1). ``current`` is the workflow file's text now and the texts it
+        calls (-2a); without it the run's stored text runs again (-2). Trust is decided
+        again here from the hashes, as for a new run. Returns the steps, one per key.
+        Raises ``KeyError`` (unknown run or lane) or ``RetryError``."""
+        if self._shutting_down:
+            raise RuntimeError("server is shutting down")
+        job = self.db.job_for_run(run_id)
+        if job is None:
+            raise KeyError(run_id)
+        payload = dict(job.payload)
+        old_hash = job.workflow_hash
+        if current is not None:
+            source, called = current
+            payload["source"] = source
+            payload.pop("called", None)
+            if called:
+                payload["called"] = [
+                    {"path": path, "source": text, "sha256": workflow_hash(text)}
+                    for path, text in sorted(called.items())
+                ]
+        digest = workflow_hash(str(payload.get("source", "")))
+        hashes = [digest, *called_hashes(payload).values()]
+        payload["trusted"] = all(self.db.is_trusted(h, job.profile) for h in hashes)
+        steps = retry_lanes(
+            self.db,
+            run_id,
+            keys,
+            lambda t, step, d: self._emit_run(run_id, t, step, d),
+            payload=payload,
+            workflow_hash=digest,
+            by=by,
+            note=note,
+            workflow="current" if current is not None else "stored",
+            old_hash=old_hash,
+        )
+        await self._wake(job.profile)
+        return steps
 
     async def decide_overdue_gates(self) -> list[str]:
         """Decide every pending gate whose deadline passed with its ``on_timeout``

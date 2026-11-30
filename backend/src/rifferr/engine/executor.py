@@ -189,6 +189,8 @@ class _RunState:
         self.gates: dict[str, list[str]] = {}
         """step id -> review gates it opened (S-REVIEW)."""
         self.lanes: dict[str, Lane] = {}
+        self.retried: list[str] = []
+        """Albums a person retried in this run (LANE-RETRY-3), named in ``run.finished``."""
         self.pass_lanes: list[Lane] = []
         self.lane_holds: dict[str, list[Hold]] = {}
         """Album id -> holds raised during the current pass (LANES-5)."""
@@ -377,7 +379,9 @@ class Engine:
             if record.id in records:
                 run.steps[i] = records[record.id]
 
-    async def execute(self, run: Run, *, resume_after: str | None = None) -> None:
+    async def execute(
+        self, run: Run, *, resume_after: str | None = None, retried: list[str] | None = None
+    ) -> None:
         """Run the steps as passes over the run's lanes (C-LANES LANES-3).
 
         A fresh run starts at the first step. A resumed run (RUN-14, LANES-8) continues
@@ -385,6 +389,7 @@ class Engine:
         run finished, or ``waiting_review`` when only waiting lanes are left (LANES-7).
         """
         state = self._state[run.id]
+        state.retried = list(retried or [])
         specs = state.workflow.steps
         ids = [s.id for s in specs]
         if resume_after is not None and resume_after not in ids:
@@ -403,7 +408,7 @@ class Engine:
             for record in run.steps:
                 if record.status == "pending":
                     record.status = "skipped"
-            self._finish(run)
+            self._finish(run, state)
             return
         run.transition(RunState.running)
         run.started_at = self.clock.now()
@@ -477,7 +482,7 @@ class Engine:
             if record.status == "pending":
                 record.status = "skipped"
         run.transition(outcome)
-        self._finish(run)
+        self._finish(run, state)
 
     # -- lanes (C-LANES) -------------------------------------------------------
 
@@ -1374,9 +1379,12 @@ class Engine:
         for listener in self._listeners:
             listener(event)
 
-    def _finish(self, run: Run) -> None:
+    def _finish(self, run: Run, state: _RunState) -> None:
         run.finished_at = self.clock.now()
-        self._emit(run, "run.finished", None, {"status": run.state.value})
+        data: dict[str, JsonValue] = {"status": run.state.value}
+        if state.retried:  # LANE-RETRY-3
+            data["retried"] = cast(list[JsonValue], list(state.retried))
+        self._emit(run, "run.finished", None, data)
 
 
 def _refuse_run_data_in_code(

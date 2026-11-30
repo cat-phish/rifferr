@@ -425,7 +425,12 @@ class Worker:
             return
         self._engine, self._run = engine, run
         try:
-            await engine.execute(run, resume_after=resume_after)
+            retried = payload.get("retried")  # LANE-RETRY-3
+            await engine.execute(
+                run,
+                resume_after=resume_after,
+                retried=[str(k) for k in retried] if isinstance(retried, list) else None,
+            )
             # Normally already done by _record_run_state; this covers anything missed.
             if run.state is RunState.waiting_review:
                 assert run.suspended_after is not None

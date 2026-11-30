@@ -63,6 +63,32 @@ class PerAlbumStep:
         return StepResult(outputs={"done": done})
 
 
+class FlakyParams(_P):
+    fail_list: str
+    """A file naming, one per line, the albums to fail (a cause fixed by editing it)."""
+
+
+class FlakyStep:
+    """Fails the albums its list file names, until the file changes (LANE-RETRY)."""
+
+    name = "test.flaky"
+    params_model = FlakyParams
+    requires = BackendCapabilities(query=True)
+
+    async def run(self, ctx: StepContext) -> StepResult:
+        params = ctx.params
+        assert isinstance(params, FlakyParams)
+        path = Path(params.fail_list)
+        failing = set(path.read_text().split()) if path.exists() else set[str]()
+        for album in ctx.albums():
+            name = str(album.fields.get("album"))
+            if name in failing:
+                ctx.fail_target(album.id, f"{name} is broken")
+            else:
+                ctx.log(f"flaky ok {name}")
+        return StepResult()
+
+
 class SlowParams(_P):
     cooperative: bool = True
 
@@ -274,6 +300,7 @@ ALL = [
     SeenStep(),
     EchoStep(),
     PerAlbumStep(),
+    FlakyStep(),
     SlowStep(),
     CrashStep(),
     ImportStep(),
