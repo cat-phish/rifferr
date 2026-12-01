@@ -1,4 +1,5 @@
 import { type Page, expect, test } from "@playwright/test";
+import { AI_STATUS_WAIT } from "./trust";
 
 const BROKEN = `# made in the browser
 name: edited
@@ -46,7 +47,7 @@ test("WORKFLOW_EDIT_14 _10 _6 new workflow: error marker, save, trust again", as
   // F-AI-SAFETY-REVIEW: Trust asks first; Run AI review shows what is sent, then the
   // explanation below the static report. After that, Trust doesn't ask again.
   const trust = review.getByRole("button", { name: /Trust this workflow/ });
-  await expect(page.getByTestId("ai-review-start")).toBeVisible();
+  await expect(page.getByTestId("ai-review-start")).toBeVisible({ timeout: AI_STATUS_WAIT });
   await trust.click();
   await page.getByRole("button", { name: "Run AI review" }).click();
   await expect(page.getByTestId("ai-preview")).toContainText("<<<workflow file edited>>>");
