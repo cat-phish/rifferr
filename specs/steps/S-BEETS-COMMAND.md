@@ -39,6 +39,29 @@ record them, given non-negotiable 3.
 - BEETS-COMMAND-13: The step MUST require the run to be trusted, as SHELL-12, and the static safety report MUST list each `beets.command` step with its command and args (open question 1).
 - BEETS-COMMAND-14: The step MUST require the backend capabilities `query` and `cli` (BACKEND-14).
 
+### Amendment: protected fields (Draft, B-083; author chose `protect:` 2026-11-30)
+Not approved yet. `mbsync` and similar subcommands write MusicBrainz values back over fields
+a workflow set on purpose (`year`/`month`/`day` from the original date, `albumartist`
+"Split"). These behaviors put them back.
+- BEETS-COMMAND-15: The step MUST accept `protect`, a list of field names (album or item
+  fields, as in tag scripts). The profile MAY set `changes.protect`, the default list for every
+  `beets.command` step in that profile. A step's own `protect` replaces the default;
+  `protect: []` turns it off for that step. Default: no protected fields.
+- BEETS-COMMAND-16: Before the command runs, the step MUST record the protected fields of every
+  album in its selection and of their items (the BEETS-COMMAND-12 snapshot already has them).
+- BEETS-COMMAND-17: After the command exits with status 0, for every album and item whose
+  protected field changed, the step MUST propose one ChangeSet per album that sets the recorded
+  values again. It is applied without review (`apply: auto`), through the engine and the
+  journal like any ChangeSet, so it can be undone. A field that was empty before is not
+  restored (the command may fill it); an album no longer in the selection is skipped and
+  logged.
+- BEETS-COMMAND-18: The step MUST log, per album, the fields it restored
+  (`<album>: restored year, month, day (beet mbsync changed them)`) and add the output
+  `restored` (number of albums). BEETS-COMMAND-12's change log still lists what the command
+  changed, before the restore.
+- BEETS-COMMAND-19: `rifferr validate` and the safety report MUST name a step's protected
+  fields, so a reader sees what the command can't change.
+
 ### C-BACKEND amendment this spec needs
 - BACKEND-14 (new): A backend MAY declare capability `cli` and implement `cli_command(subcommand: str, args: list[str], selection: Selection) -> list[str]`, the full argv for its command-line tool with the selection as query arguments last. `BeetsBackend` returns `[sys.executable, "-m", "beets", subcommand, *args, *query]`: the same Python and installed beets version and plugins as the worker (open question 6). The query is the run-marker term (`rifferr_run::^<id>$`) plus the `when` string split by beets' own rule (`shlex`, B-018). `FakeBackend` returns an argv to a test script that records its arguments.
 
@@ -48,6 +71,7 @@ class BeetsCommandParams(BaseModel):
     command: str                       # "move", "replaygain", ...
     args: list[str] = []
     timeout: Duration = "1h"
+    protect: list[str] | None = None   # Draft (BEETS-COMMAND-15); None: the profile's changes.protect
 ```
 - Entry point `beets.command` → `rifferr.steps.beets_command:BeetsCommandStep`; `requires` query + cli.
 - Events: `run.step.log` only (BEETS-COMMAND-8, -12).
@@ -112,6 +136,16 @@ Resolved 2026-11-12 (author: "go with your recommendations, approved"):
    Durations is B-040.
 5. ~~Album vs item queries?~~ The same query works for both; `-a` stays in `args`.
 6. ~~Which `beet`?~~ `python -m beets` from the worker's Python (BACKEND-14).
+- (2026-11-30, B-083 amendment) Recommendations in brackets:
+  7. Restore after a failed command (non-zero exit, timeout) too? [Yes: a command that fails
+     half way may still have changed some albums.]
+  8. A protected field that a person changed on purpose in the same run before the command:
+     the recorded value is the one just before the command, so their change is kept. [As
+     written.]
+  9. Does the profile default also cover `beets.import` re-imports and `library.move`? [No:
+     only `beets.command`; an import of a new album has nothing to protect.]
+  10. `changes.protect` in profile.yaml, or a workflow `vars` default? [profile.yaml: the
+     fields that matter belong to how the person tags, not to one workflow.]
 - (2026-11-18, audit SEC-22) How to treat run values in `beets.command args`: (a) escape only when the command is known to take templates, (b) refuse `run.*`, `steps.*` and run-supplied vars in `args` (like SEC-21), or (c) document as trusted-only.
 
 ## Tasks
