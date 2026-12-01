@@ -68,6 +68,7 @@ from rifferr.core.profile import Profile
 from rifferr.core.selection import Selection
 from rifferr.core.snapshot import AlbumSnapshot, FieldValue, ItemSnapshot
 from rifferr.core.triggers import fingerprint
+from rifferr.dblocks import log_lock
 
 CAPABILITIES = BackendCapabilities(
     import_=True,
@@ -197,6 +198,9 @@ class BeetsBackend:
             raise QueryError(f"can't open the beets library {db} read-only: {exc}") from exc
         try:
             yield lib
+        except sqlite3.OperationalError as exc:
+            log_lock(db, exc)  # B-079: which process held the library
+            raise
         finally:
             lib._close()  # pyright: ignore[reportPrivateUsage]
 

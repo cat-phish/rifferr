@@ -31,6 +31,7 @@ from rifferr.core.prune import PruneDecision
 from rifferr.core.review import GateState, HeldEdit, ReviewGate
 from rifferr.core.snapshot import AlbumSnapshot
 from rifferr.core.triggers import DedupRecord
+from rifferr.dblocks import log_lock
 from rifferr.engine.changesets import StoredChangeSet
 from rifferr.engine.events import Event
 from rifferr.engine.journal import (
@@ -151,13 +152,30 @@ def _now() -> str:
     return datetime.now(UTC).isoformat()
 
 
+class _LockLoggingConnection(sqlite3.Connection):
+    """Logs who holds the app DB when a statement times out on its lock (B-079)."""
+
+    db_path: Path | None = None
+
+    def execute(self, sql: str, parameters: Any = (), /) -> sqlite3.Cursor:
+        try:
+            return super().execute(sql, parameters)
+        except sqlite3.OperationalError as exc:
+            if self.db_path is not None:
+                log_lock(self.db_path, exc)
+            raise
+
+
 class AppDB:
     """One connection per process; open it in the thread that uses it."""
 
     def __init__(self, path: Path) -> None:
         self.path = path
         path.parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(path, isolation_level=None, timeout=30.0)
+        self._conn = sqlite3.connect(
+            path, isolation_level=None, timeout=30.0, factory=_LockLoggingConnection
+        )
+        self._conn.db_path = path
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute("PRAGMA busy_timeout=30000")

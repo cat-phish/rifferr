@@ -329,6 +329,11 @@ others. Every change it proposes waits in review.
   or it changed since you trusted it. Run `rifferr trust-config <profile>`.
 - **`workflow not trusted`:** the workflow file changed. Re-run `validate` and
   `trust`.
+- **`database is locked`:** another process held the beets library or Rifferr's own
+  database for more than 30 s. The run's log keeps the full error, and the server's
+  log has a line naming the database and every process that had it open, for example
+  `library.db: database is locked (this process 4242); open in: 4242 …rifferr worker…;
+  4310 beet write`. Please add that line to a bug report (B-079).
 - **`** error loading plugin X`:** the plugin or its Python package isn't in
   Rifferr's environment (see *Before you start*).
 - **Every album says "beets found no candidates", or the run log warns that beets has
