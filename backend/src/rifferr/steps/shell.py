@@ -37,6 +37,7 @@ from rifferr.core.changeset import (
     TargetChange,
     TargetRef,
 )
+from rifferr.core.duration import Duration, parse_duration
 from rifferr.core.profile import env_var_name
 from rifferr.core.snapshot import AlbumSnapshot, ItemSnapshot
 from rifferr.core.workflow.template_fields import TEMPLATE_EXTRA
@@ -62,7 +63,10 @@ class ShellParams(BaseModel):
     )
     shell: bool = Field(default=False, description="Run a string command through /bin/sh -c")
     per: Literal["run", "album", "item"] = "album"
-    timeout: PositiveInt = Field(default=600, description="Seconds before the command is stopped")
+    timeout: PositiveInt | Duration = Field(
+        default=600,
+        description="Stop the command after this long: seconds, or a duration like 30m or 1h",
+    )
     cwd: str | None = Field(
         default=None, description="Working directory (templated)", json_schema_extra=TEMPLATE_EXTRA
     )
@@ -184,7 +188,8 @@ class ShellStep:
                 argv,
                 cwd=cwd,
                 env=env,
-                timeout=params.timeout,
+                timeout=_seconds(params.timeout),
+                timeout_text=params.timeout if isinstance(params.timeout, str) else None,
                 stdin=target.stdin,
                 target=target.id,
                 stdout_sink=collect.add if collect is not None else None,
@@ -423,3 +428,8 @@ def _scope_name(per: str) -> str:
 
 def _count(n: int, word: str) -> str:
     return f"{n} {word}" + ("" if n == 1 else "s")
+
+
+def _seconds(timeout: int | str) -> float:
+    """``timeout`` in seconds: a plain number is seconds, a string a Duration (B-040)."""
+    return float(timeout) if isinstance(timeout, int) else parse_duration(timeout).total_seconds()

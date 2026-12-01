@@ -14,6 +14,7 @@ from rifferr.core.profile import Secret, SecretRef
 from rifferr.core.workflow import load_workflow, validate
 from rifferr.credentials import ProfileSecrets, SecretResolver
 from rifferr.engine import RunState, StepTypeRegistry
+from rifferr.engine.executor import RunValidationError
 from rifferr.steps import process, shell
 from tests.steps.conftest import RUN_ID, STEP_PATH, ShellHarness
 
@@ -328,6 +329,17 @@ async def test_SHELL_7_timeout_kills_the_process_group(
     assert run.steps[0].failed_targets[0].message == "timed out after 1 s"
     pids = [int(p) for p in sh.lines(run)[0].split()]
     assert await _wait_dead(pids)
+
+
+async def test_SHELL_7_timeout_takes_a_duration(
+    sh: ShellHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(process, "KILL_GRACE", 0.2)
+    sh.album("A")
+    run = await sh.run(step({"run": [PY, "-c", STUBBORN], "timeout": "1s"}))
+    assert run.steps[0].failed_targets[0].message == "timed out after 1s"
+    with pytest.raises(RunValidationError, match="timeout"):
+        await sh.run(step({"run": [PY, "-c", "pass"], "timeout": "soon"}))
 
 
 async def test_SHELL_7_sigterm_comes_first(sh: ShellHarness) -> None:
