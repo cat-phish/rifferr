@@ -4025,8 +4025,15 @@
             "default": "ok",
             "title": "Status",
             "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
           }
         },
+        "required": [
+          "version"
+        ],
         "title": "Health",
         "type": "object"
       },
@@ -9284,7 +9291,7 @@
   },
   "info": {
     "title": "Rifferr",
-    "version": "0.0.0"
+    "version": "0.0.0.dev0"
   },
   "openapi": "3.1.0",
   "paths": {

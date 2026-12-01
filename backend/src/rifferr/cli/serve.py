@@ -29,6 +29,7 @@ from rifferr.api.app import (
     create_app_and_api,
 )
 from rifferr.api.security import (
+    AWAIT_PASSWORD_MESSAGE,
     DAY,
     EXCHANGE_PATH,
     SIGN_IN_LINK_PATH,
@@ -63,6 +64,12 @@ def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None
         "--no-auth", action="store_true", help="no local token (Host/Origin checks stay on)"
     )
     p.add_argument("--no-browser", action="store_true", help="don't open a browser")
+    p.add_argument(
+        "--await-password",
+        action="store_true",
+        help="start beyond localhost with no password yet; only /healthz answers until "
+        "`rifferr passwd` sets one (the Docker image uses this)",
+    )
     p.add_argument("--dev", action="store_true", help="also start the Vite dev server")
     p.add_argument(
         "--vite-port", type=int, default=VITE_PORT, help=f"Vite port (default: {VITE_PORT})"
@@ -240,9 +247,15 @@ class _Server(uvicorn.Server):
 
 def cmd_serve(args: argparse.Namespace) -> int:
     try:
-        check_bind(args.host, real_auth=read_login(auth_path(config_root())) is not None)
+        check_bind(
+            args.host,
+            real_auth=read_login(auth_path(config_root())) is not None,
+            await_password=args.await_password,
+        )
     except BindRefusedError as exc:
         return _fail(2, str(exc))
+    if args.await_password and args.no_auth:  # PACKAGING-9a
+        return _fail(2, "--await-password can't be used with --no-auth")
     if args.no_auth and not is_loopback(args.host):  # SECURITY-20: a login needs auth on
         return _fail(2, f"binding to {args.host} can't be used with --no-auth")
     if args.no_auth and args.allowed_host:  # SEC-46: a proxied server keeps its auth
@@ -251,6 +264,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
         port=args.port,
         host=args.host,
         no_auth=args.no_auth,
+        await_password=args.await_password,
         dev=args.dev,
         vite_port=args.vite_port,
         extra_hosts=tuple(args.allowed_host),
@@ -289,6 +303,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
         if not server.started:
             return
         write_server_file(info)
+        if args.await_password and read_login(auth_path(config_root())) is None:
+            print(f"Rifferr is waiting for a password: {AWAIT_PASSWORD_MESSAGE}", flush=True)
         # One code for the printed link and the browser: once the browser has used it,
         # the link in the scrollback is dead (SEC-43).
         link = None if args.no_auth else exchange_url(ui_port, settings.sessions.sign_in_code())

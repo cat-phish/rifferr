@@ -71,6 +71,16 @@ DEFAULT_PORT = 8765
 VITE_PORT = 5173
 KEEPALIVE = 15.0
 REPO_FRONTEND = Path(__file__).resolve().parents[4] / "frontend" / "dist"
+BUNDLED_FRONTEND = Path(__file__).resolve().parents[1] / "web"
+
+
+def frontend_dir(repo: Path = REPO_FRONTEND, bundled: Path = BUNDLED_FRONTEND) -> Path | None:
+    """PACKAGING-1: a checkout's ``frontend/dist`` wins over the wheel's bundled copy."""
+    for d in (repo, bundled):
+        if (d / "index.html").is_file():
+            return d
+    return None
+
 
 NO_FRONTEND = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Rifferr</title></head>
@@ -112,9 +122,11 @@ class ApiSettings:
     port: int = DEFAULT_PORT
     host: str = "127.0.0.1"
     no_auth: bool = False
+    await_password: bool = False
+    """PACKAGING-9a: start without a password; only ``/healthz`` answers until one exists."""
     dev: bool = False
     vite_port: int = VITE_PORT
-    frontend_dir: Path | None = REPO_FRONTEND
+    frontend_dir: Path | None = field(default_factory=frontend_dir)
     config_root: Path | None = None
     db_path: Path | None = None
     token: str = field(default_factory=generate_token)
@@ -167,6 +179,7 @@ class ApiSettings:
             dev_origins=dev_origins,
             sessions=self.sessions,
             passwords=self.passwords,
+            await_password=self.await_password,
             # SECURITY-3: webhooks are called by other programs, not browsers, and check
             # their own secrets (TRIGGERS-17). The Host allowlist still applies.
             exempt_prefixes=(HOOKS_PREFIX,),
@@ -307,7 +320,7 @@ def create_api(settings: ApiSettings | None = None) -> FastAPI:
 
     @app.get("/healthz", response_model=Health, tags=["health"])
     async def healthz() -> Health:
-        return Health()
+        return Health(version=__version__)
 
     frontend = settings.frontend_dir
     if frontend is not None and (frontend / "index.html").is_file():

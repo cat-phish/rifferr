@@ -70,6 +70,10 @@ SECURITY_HEADERS: tuple[tuple[bytes, bytes], ...] = (
     (b"referrer-policy", b"no-referrer"),
 )
 DOCS_HINT = "see specs/features/F-SECURITY.md"
+AWAIT_PASSWORD_MESSAGE = (
+    "no password is set; set one with `rifferr passwd` "
+    "(in Docker: `docker exec -it rifferr rifferr passwd`)"
+)
 SIGNED_OUT_PAGE = b"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Rifferr - signed out</title>
 <meta name="viewport" content="width=device-width, initial-scale=1"></head>
@@ -359,6 +363,8 @@ class SecurityConfig:
     passwords: PasswordCheck | None = field(default=None, compare=False)
     """The password login (SECURITY-17, -18); None: no password sign-in."""
     throttle: SignInThrottle = field(default_factory=SignInThrottle, compare=False)
+    await_password: bool = False
+    """PACKAGING-9a: until ``passwords`` has a login, only public paths answer (503)."""
 
     @property
     def cookie_name(self) -> str:
@@ -441,9 +447,10 @@ def is_loopback(host: str) -> bool:
         return False
 
 
-def check_bind(host: str, *, real_auth: bool = False) -> None:
-    """SECURITY-1, -9, -20: beyond loopback only with a password login (``real_auth``)."""
-    if not is_loopback(host) and not real_auth:
+def check_bind(host: str, *, real_auth: bool = False, await_password: bool = False) -> None:
+    """SECURITY-1, -9, -20: beyond loopback only with a password login (``real_auth``), or
+    while waiting for one with nothing but ``/healthz`` answering (PACKAGING-9a)."""
+    if not is_loopback(host) and not real_auth and not await_password:
         raise BindRefusedError(f"binding to {host} requires authentication; {DOCS_HINT}")
 
 
@@ -757,6 +764,12 @@ class TokenAuth:
             await self.app(scope, receive, send)
             return
         path = scope.get("path", "")
+        if self._awaiting_password() and path not in self.config.public_paths:
+            if scope["type"] == "websocket":
+                await send({"type": "websocket.close", "code": 1008})
+            else:
+                await _respond(send, 503, "no_password", AWAIT_PASSWORD_MESSAGE)
+            return
         if scope["type"] == "http":
             route = {
                 EXCHANGE_PATH: self._exchange,
@@ -795,6 +808,10 @@ class TokenAuth:
             await self._signed_out(send)  # a browser tab: explain, don't dump JSON
             return
         await _respond(send, 401, "unauthenticated", "authentication required")
+
+    def _awaiting_password(self) -> bool:
+        passwords = self.config.passwords
+        return self.config.await_password and (passwords is None or not passwords.enabled())
 
     # -- sessions --
 

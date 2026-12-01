@@ -47,3 +47,7 @@ test-results/
 
 # --- Claude Code local settings ---
 .claude/settings.local.json
+
+# --- F-PACKAGING build output (scripts/build_release.py) ---
+backend/src/rifferr/web/
+backend/src/rifferr/LICENSES.md

@@ -44,6 +44,7 @@ class ErrorEnvelope(_Model):
 
 class Health(_Model):
     status: Literal["ok"] = "ok"
+    version: str
 
 
 class ProfileSummary(_Model):
