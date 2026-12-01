@@ -42,9 +42,15 @@ wheel has no UI, and `docker/` doesn't exist. Default paths already follow XDG n
   with the entrypoint skipping the switch.
 - PACKAGING-9: The image MUST set `RIFFERR_CONFIG_DIR=/config` and the data dir under
   `/config`, expose port 8765, declare volumes `/config` and `/music`, and start
-  `rifferr serve --host 0.0.0.0 --no-browser`. Startup in the container MUST keep the
-  F-SECURITY rule: no password, no listening beyond the container's localhost, with a log
-  line saying how to set one (`docker exec -it rifferr rifferr passwd`).
+  `rifferr serve --host 0.0.0.0 --no-browser --await-password`.
+- PACKAGING-9a: `--await-password` (used by the image; native `serve` without it is
+  unchanged and still refuses a non-localhost bind without a password) MUST let `serve` start
+  on a non-localhost bind while no password exists. Until one exists, only `/healthz` answers;
+  every other route MUST return 503 with a message saying how to set one
+  (`docker exec -it rifferr rifferr passwd`), and the same line MUST be logged at startup.
+  Host-header, Origin and JSON-only checks stay on. Once `rifferr passwd` writes a password,
+  the server MUST require sign-in for every route without a restart. `--await-password` MUST
+  be refused with `--no-auth`.
 - PACKAGING-10: The image MUST have a `HEALTHCHECK` on `/healthz` and stop gracefully on
   `SIGTERM` (pause running steps, resume them on the next start, architecture §8) within the
   compose default stop timeout or a documented `stop_grace_period`. If the server doesn't yet
@@ -59,8 +65,8 @@ wheel has no UI, and `docker/` doesn't exist. Default paths already follow XDG n
   with the pip error.
 
 ### Release
-- PACKAGING-13: A CI job on version tags MUST build the wheel and sdist and the image for
-  linux/amd64 and linux/arm64, run a smoke test against each (install the wheel in a clean
+- PACKAGING-13: A CI job on `v*` tags on `main` MUST build the wheel and sdist and the image
+  for linux/amd64 (arm64 later, BACKLOG), run a smoke test against each (install the wheel in a clean
   venv, `rifferr --version`, start `serve` on a temp profile, `GET /healthz` and `/`; start
   the image with a temp `/config`, check the health status and the files' owner), and publish
   only when the smoke tests pass.
@@ -101,7 +107,8 @@ today.
 ## Security & safety
 - The image never runs Rifferr as root (PACKAGING-8) and never `chown`s the music or inboxes.
 - Non-localhost binding still needs a password (F-SECURITY); the image doesn't weaken that,
-  and no default password exists.
+  and no default password exists. Under `--await-password` nothing but `/healthz` answers
+  until a password is set (PACKAGING-9a; author's decision 2026-11-30).
 - No secret is baked into the image; secrets come from env or Docker secrets.
 - The release pipeline runs gitleaks over the build context and the license check (PACKAGING-6).
 
@@ -111,17 +118,14 @@ today.
 - An image variant with a GPU or local LLM.
 
 ## Open questions
-1. Image registry and name: `ghcr.io/<owner>/rifferr`, Docker Hub, or both? Who owns the PyPI
-   name `rifferr` (is it free and registered)?
-2. Base image: Debian slim (ffmpeg from apt, bigger) or Alpine (smaller, musl wheel issues)?
-   Proposed Debian slim.
-3. In the container, should binding beyond localhost without a password refuse to start
-   (as natively) or start bound to container-localhost only, which makes the port useless
-   until a password is set? Proposed: start, serve only `/healthz` publicly, and log how to
-   set a password.
+1. ~~Image registry~~ Decided 2026-11-30 (author): `ghcr.io/<owner>/rifferr` only. Still open:
+   who owns the PyPI name `rifferr` (is it free and registered)?
+2. ~~Base image~~ Decided 2026-11-30 (author): Debian slim.
+3. ~~No password in the container~~ Decided 2026-11-30 (author): start, serve only `/healthz`,
+   log how to set a password (PACKAGING-9a).
 4. ~~ImageMagick?~~ Not needed: covers resize with Pillow (`covers/resize.py`).
-5. arm64 builds in CI: needed now (Raspberry Pi / ARM NAS), or amd64 only first?
-6. Release trigger: git tags `v*` on `main` only?
+5. ~~arm64~~ Decided 2026-11-30 (author): amd64 only first; arm64 in BACKLOG.
+6. ~~Release trigger~~ Decided 2026-11-30 (author): `v*` tags on `main`.
 
 ## Tasks
 - [ ] Frontend bundled in the wheel and sdist; serve fallback
