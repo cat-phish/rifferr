@@ -1,0 +1,71 @@
+name: Release
+
+# F-PACKAGING PACKAGING-13: on a `v*` tag on main, build the wheel, the sdist and the
+# linux/amd64 image, smoke-test them, and publish the image to ghcr.io only when both pass.
+# PyPI publishing waits for the PyPI name question (F-PACKAGING open question 1).
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # attach the wheel and sdist to the GitHub release
+      packages: write   # push to ghcr.io
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: tag is on main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: wheel and sdist
+        run: python3 scripts/build_release.py --version "$GITHUB_REF_NAME"
+      - name: smoke test the wheel
+        run: |
+          uv venv /tmp/smoke --python 3.12
+          wheel="$(echo backend/dist/rifferr-*.whl)"
+          uv pip install --python /tmp/smoke/bin/python "rifferr[plugins] @ file://$PWD/$wheel"
+          /tmp/smoke/bin/rifferr --version | grep -q "rifferr ${GITHUB_REF_NAME#v}"
+          export RIFFERR_CONFIG_DIR="$(mktemp -d)"
+          /tmp/smoke/bin/rifferr serve --port 8799 --no-browser &
+          for i in $(seq 30); do curl -sf http://127.0.0.1:8799/healthz && break; sleep 1; done
+          curl -sf http://127.0.0.1:8799/healthz | grep -q "${GITHUB_REF_NAME#v}"
+          /tmp/smoke/bin/python -c "from rifferr.api.app import BUNDLED_FRONTEND as w; assert (w / 'index.html').is_file()"
+          kill %1
+
+      - name: image
+        run: |
+          docker build -f docker/Dockerfile --build-arg VERSION="$GITHUB_REF_NAME" \
+            -t rifferr:release .
+      - name: smoke test the image
+        run: sh scripts/smoke_image.sh rifferr:release
+
+      - name: publish the image
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          repo="ghcr.io/$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')/rifferr"
+          for tag in "${GITHUB_REF_NAME#v}" latest; do
+            docker tag rifferr:release "$repo:$tag"
+            docker push "$repo:$tag"
+          done
+      - name: GitHub release with the wheel and sdist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" backend/dist/rifferr-* --verify-tag --generate-notes

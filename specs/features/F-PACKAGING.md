@@ -1,5 +1,5 @@
 # F-PACKAGING: PyPI package with the frontend, and the Docker image
-Status: Draft
+Status: Approved
 Milestone: M5
 
 ## Context
@@ -82,6 +82,7 @@ backend/src/rifferr/cli/doctor.py
 scripts/build_release.py      # pnpm build → copy to rifferr/web → uv build → license lists
 ```
 Environment (image): `PUID`, `PGID`, `UMASK`, `TZ`, `EXTRA_PIP_PACKAGES`,
+`RIFFERR_ALLOWED_HOSTS` (the names browsers use, with port; each becomes `--allowed-host`),
 `RIFFERR_CONFIG_DIR=/config`.
 
 ## Examples
@@ -128,10 +129,10 @@ today.
 6. ~~Release trigger~~ Decided 2026-11-30 (author): `v*` tags on `main`.
 
 ## Tasks
-- [ ] Frontend bundled in the wheel and sdist; serve fallback
+- [x] Frontend bundled in the wheel and sdist; serve fallback
 - [ ] `rifferr doctor`; startup report
-- [ ] Single-source version
-- [ ] License lists
-- [ ] Dockerfile, entrypoint (PUID/PGID/UMASK), compose example, docs
-- [ ] Graceful stop and health check in the image
-- [ ] Release CI with smoke tests
+- [x] Single-source version
+- [x] License lists
+- [x] Dockerfile, entrypoint (PUID/PGID/UMASK), compose example, docs
+- [ ] Graceful stop and health check in the image (health check and clean SIGTERM stop done; pause and resume of running steps not checked)
+- [x] Release CI with smoke tests (not yet run on GitHub)

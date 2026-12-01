@@ -1,0 +1,30 @@
+# Rifferr with Docker Compose (F-PACKAGING PACKAGING-11). Copy next to your compose files
+# and adjust the paths. Profile and workflow paths inside Rifferr are container paths
+# (/music, /inbox), not the host paths on the left.
+#
+# First start: set a password, then open http://<host>:8765/
+#   docker exec -it rifferr rifferr passwd
+services:
+  rifferr:
+    image: ghcr.io/<owner>/rifferr:latest
+    container_name: rifferr
+    environment:
+      PUID: "1000"            # owner of ./config and the user Rifferr runs as
+      PGID: "1000"
+      TZ: "Europe/Berlin"     # schedule triggers fire in this time zone
+      # Names browsers use to reach Rifferr, with the port; comma or space separated.
+      RIFFERR_ALLOWED_HOSTS: "nas:8765"
+      # Third-party beets plugins and their packages, pinned (installed at every start):
+      # EXTRA_PIP_PACKAGES: "some-beets-plugin==1.2.3"
+    volumes:
+      - ./config:/config                          # profiles, beets configs, app DB
+      - /srv/music:/music                         # the library
+      - /srv/downloads/complete:/inbox            # an inbox a watch trigger watches
+    ports:
+      - "8765:8765"
+    restart: unless-stopped
+    stop_grace_period: 30s
+
+# Behind a reverse proxy (https, recommended beyond your LAN): drop `ports:`, put the
+# proxy on the same network, set RIFFERR_ALLOWED_HOSTS to the public name
+# (e.g. "music.example.com"), and pass Host and Origin through unchanged.

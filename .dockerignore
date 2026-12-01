@@ -1,0 +1,18 @@
+# Docker build context (docker/Dockerfile): only what the image builds from.
+**/node_modules
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+**/.hypothesis
+backend/dist
+backend/src/rifferr/web
+backend/src/rifferr/LICENSES.md
+frontend/dist
+frontend/test-results
+frontend/playwright-report
+.git
+.claude
+.env
+.env.*
+audit
