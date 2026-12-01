@@ -9,7 +9,9 @@ services:
     image: ghcr.io/<owner>/rifferr:latest
     container_name: rifferr
     environment:
-      PUID: "1000"            # owner of ./config and the user Rifferr runs as
+      # Owner of ./config and the user Rifferr runs as. Rootless Docker or Podman: leave
+      # both unset (or "0"): container root there is your own user, not the host's root.
+      PUID: "1000"
       PGID: "1000"
       TZ: "Europe/Berlin"     # schedule triggers fire in this time zone
       # Names browsers use to reach Rifferr, with the port; comma or space separated.

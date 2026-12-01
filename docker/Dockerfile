@@ -46,10 +46,9 @@ RUN python3 -m venv /opt/rifferr \
  && mkdir -p /config /music
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 COPY docker/rifferr.sh /usr/local/bin/rifferr
+COPY docker/ids.sh /usr/local/lib/rifferr/ids.sh
 ENV RIFFERR_CONFIG_DIR=/config \
     HOME=/config \
-    PUID=1000 \
-    PGID=1000 \
     UMASK=022 \
     PYTHONUNBUFFERED=1
 VOLUME ["/config", "/music"]

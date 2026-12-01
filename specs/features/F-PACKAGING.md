@@ -35,7 +35,7 @@ wheel has no UI, and `docker/` doesn't exist. Default paths already follow XDG n
 - PACKAGING-7: `docker/Dockerfile` MUST build a multi-stage image: Node stage builds the
   frontend, a uv stage builds the wheel, and the runtime stage (Debian slim, Python 3.12+)
   installs the wheel with `[plugins]` plus ffmpeg, chromaprint (`fpcalc`) and `tini`.
-- PACKAGING-8: The entrypoint MUST run Rifferr as `PUID`/`PGID` (default 1000/1000), creating
+- PACKAGING-8: The entrypoint MUST run Rifferr as `PUID`/`PGID` (defaults: PACKAGING-14), creating
   the user and group when needed and `chown`ing only `/config` (never `/music` or inboxes),
   then drop root with `setpriv`/`gosu` before starting. `UMASK` (default `022`) is applied.
   Running the container as a non-root user directly (`user:` in compose) MUST also work,
@@ -63,6 +63,16 @@ wheel has no UI, and `docker/` doesn't exist. Default paths already follow XDG n
   `EXTRA_PIP_PACKAGES` (B-073, author's choice): the entrypoint installs them before dropping
   to `PUID`/`PGID`, the docs say to pin versions, and a failed install stops the container
   with the pip error.
+
+- PACKAGING-14: When `PUID` or `PGID` is unset, the entrypoint and `rifferr` in the image
+  MUST pick the default from the container's user namespace (`/proc/self/uid_map`): `0`
+  when container root maps to a non-root host uid (rootless Docker, rootless Podman,
+  `userns-remap`), because container root is then the host user who runs Docker and any
+  other uid maps to an unnamed subordinate uid; otherwise `1000`. A set value always wins.
+  When it picks `0`, the entrypoint MUST say so in one log line.
+- PACKAGING-15: `docs/docker.md` and `docker/compose.example.yaml` MUST explain rootless
+  Docker and Podman: leave `PUID`/`PGID` unset (or set `0`), and container root there is
+  the host user, not the host's root.
 
 ### Release
 - PACKAGING-13: A CI job on `v*` tags on `main` MUST build the wheel and sdist and the image
@@ -134,5 +144,6 @@ today.
 - [x] Single-source version
 - [x] License lists
 - [x] Dockerfile, entrypoint (PUID/PGID/UMASK), compose example, docs
+- [x] Rootless Docker and Podman: default IDs and docs (PACKAGING-14, -15)
 - [ ] Graceful stop and health check in the image (health check and clean SIGTERM stop done; pause and resume of running steps not checked)
 - [x] Release CI with smoke tests (not yet run on GitHub)

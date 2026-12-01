@@ -44,4 +44,15 @@ proc="$(docker top "$name" -o pid,uid,args | awk '/rifferr serve/ && !/awk/ {pri
 docker stop -t 30 "$name" >/dev/null
 code="$(docker inspect -f '{{.State.ExitCode}}' "$name")"
 [ "$code" = 0 ] || { echo "stopped with exit code $code" >&2; exit 1; }
+
+# PACKAGING-14: unset PUID/PGID default to 0 under rootless Docker, else 1000.
+if docker info -f '{{.SecurityOptions}}' | grep -q rootless; then want=0:0; else want=1000:1000; fi
+docker rm -f "$name" >/dev/null
+docker run -d --name "$name" -v "$config:/config" "$image" >/dev/null
+for _ in $(seq 30); do
+    docker logs "$name" 2>&1 | grep -q "waiting for a password" && break
+    sleep 1
+done
+owner="$(docker exec "$name" stat -c '%u:%g' /config/rifferr.db)"
+[ "$owner" = "$want" ] || { echo "default IDs: rifferr.db owner $owner, expected $want" >&2; exit 1; }
 echo "ok: $image"

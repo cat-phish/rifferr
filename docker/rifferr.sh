@@ -5,7 +5,8 @@
 # as that user.
 umask "${UMASK:-022}"
 if [ "$(id -u)" = 0 ]; then
-    exec setpriv --reuid="${PUID:-1000}" --regid="${PGID:-1000}" --clear-groups \
+    . /usr/local/lib/rifferr/ids.sh
+    exec setpriv --reuid="$PUID" --regid="$PGID" --clear-groups \
         /opt/rifferr/bin/rifferr "$@"
 fi
 exec /opt/rifferr/bin/rifferr "$@"

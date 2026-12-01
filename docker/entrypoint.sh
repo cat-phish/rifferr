@@ -16,8 +16,11 @@ if [ -n "${EXTRA_PIP_PACKAGES:-}" ]; then
 fi
 
 if [ "$(id -u)" = 0 ]; then
-    PUID="${PUID:-1000}"
-    PGID="${PGID:-1000}"
+    . /usr/local/lib/rifferr/ids.sh
+    if [ "${rifferr_default_id:-}" = 0 ]; then
+        echo "rootless Docker or Podman: PUID/PGID default to 0, container root, which is" \
+            "your own user on the host (set PUID/PGID to override)"
+    fi
     getent group "$PGID" >/dev/null || groupadd -g "$PGID" rifferr
     getent passwd "$PUID" >/dev/null \
         || useradd -u "$PUID" -g "$PGID" -d /config -M -s /usr/sbin/nologin rifferr

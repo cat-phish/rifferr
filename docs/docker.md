@@ -27,11 +27,16 @@ Profile and workflow paths are container paths (`/music/...`, `/inbox/...`).
 Running the container with compose `user: "1000:1000"` also works; then `PUID`/`PGID` are
 ignored and `EXTRA_PIP_PACKAGES` can't be used.
 
+**Rootless Docker or Podman:** leave `PUID`/`PGID` unset. Container root is then the host
+user who runs Docker, not the host's root, so Rifferr runs as container root and its files
+stay yours; the log says so at start. Any other `PUID` maps to an unnamed subordinate uid on
+the host (e.g. `166535`) that you can't edit as yourself.
+
 ## Environment
 
 | Variable | Default | |
 |---|---|---|
-| `PUID`, `PGID` | `1000` | user and group Rifferr runs as |
+| `PUID`, `PGID` | `1000`; `0` under rootless Docker or Podman | user and group Rifferr runs as |
 | `UMASK` | `022` | for new files |
 | `TZ` | UTC | time zone for schedule triggers |
 | `RIFFERR_ALLOWED_HOSTS` | none | addresses browsers use, comma or space separated |

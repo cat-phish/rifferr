@@ -1,8 +1,10 @@
-"""F-PACKAGING: version, bundled frontend, ``--await-password`` (PACKAGING-1, -5, -9a)."""
+"""F-PACKAGING: version, frontend, `--await-password`, image IDs (PACKAGING-1, -5, -9a, -14)."""
 
 from __future__ import annotations
 
 import importlib.metadata
+import shutil
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -92,3 +94,40 @@ def test_PACKAGING_9a_await_password_refused_with_no_auth(
 ) -> None:
     assert cli("serve", "--await-password", "--no-auth") == 2
     assert "--await-password" in capsys.readouterr().err
+
+
+# -- PACKAGING-14 -----------------------------------------------------------------------
+
+IDS_SH = Path(__file__).resolve().parents[2] / "docker" / "ids.sh"
+
+
+def default_ids(env: dict[str, str], *, rootless: bool) -> str:
+    prefix = ["unshare", "-r"] if rootless else []
+    if rootless and shutil.which("unshare") is None:
+        pytest.skip("needs unshare")
+    run = subprocess.run(
+        [*prefix, "sh", "-c", f'. "{IDS_SH}"; echo "$PUID:$PGID"'],
+        env={"PATH": "/usr/bin:/bin:/run/current-system/sw/bin", **env},
+        capture_output=True,
+        text=True,
+    )
+    if rootless and run.returncode != 0:
+        pytest.skip(f"no user namespaces here: {run.stderr.strip()}")
+    assert run.returncode == 0, run.stderr
+    return run.stdout.strip()
+
+
+def test_PACKAGING_14_rootless_defaults_to_container_root() -> None:
+    # unshare -r maps container root to this (non-root) user, like rootless Docker.
+    assert default_ids({}, rootless=True) == "0:0"
+
+
+def test_PACKAGING_14_set_ids_win_under_rootless() -> None:
+    assert default_ids({"PUID": "1234", "PGID": "5678"}, rootless=True) == "1234:5678"
+
+
+def test_PACKAGING_14_rootful_defaults_to_1000() -> None:
+    first = Path("/proc/self/uid_map").read_text().split()
+    if first[:2] != ["0", "0"]:
+        pytest.skip("already inside a user namespace")
+    assert default_ids({}, rootless=False) == "1000:1000"
