@@ -155,6 +155,11 @@ class TagsChooseParams(BaseModel):
         description="auto: apply the only option that changes something without review "
         "(not with custom fields)",
     )
+    when_none: Literal["review", "skip"] = Field(
+        default="review",
+        description="skip: an album no option changes goes on without review, even with "
+        "custom fields (TAGS-CHOOSE-14)",
+    )
     on_reject: Literal["stop", "continue"] = Field(
         default="stop", description="On reject, stop the album's lane or let it go on"
     )
@@ -494,7 +499,7 @@ class TagsChooseStep:
             if suggested is None and ranked:
                 suggested = ranked[0].key
         album_label = label(album)
-        if not offers.offers and not params.custom:
+        if not offers.offers and (not params.custom or params.when_none == "skip"):
             ctx.log(f"{album.id}: no option changes anything", target=album.id)
             return None
         record: dict[str, Any] = {

@@ -2340,11 +2340,20 @@
           "type": "boolean"
         },
         "timeout": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "description": "A duration: whole numbers with d, h, m or s, e.g. 30m, 12h, 3d, 1d12h",
+              "pattern": "^(\\d+[dhms])+$",
+              "type": "string"
+            }
+          ],
           "default": 600,
-          "description": "Seconds before the command is stopped",
-          "exclusiveMinimum": 0,
-          "title": "Timeout",
-          "type": "integer"
+          "description": "Stop the command after this long: seconds, or a duration like 30m or 1h",
+          "title": "Timeout"
         }
       },
       "required": [
@@ -2519,6 +2528,16 @@
           "default": null,
           "description": "List the album's tracks a query or named facts match (CHOICE-GROUPS-12)",
           "x-rifferr-ref": "album-facts"
+        },
+        "when_none": {
+          "default": "review",
+          "description": "skip: an album no option changes goes on without review, even with custom fields (TAGS-CHOOSE-14)",
+          "enum": [
+            "review",
+            "skip"
+          ],
+          "title": "When None",
+          "type": "string"
         },
         "when_single": {
           "default": "review",

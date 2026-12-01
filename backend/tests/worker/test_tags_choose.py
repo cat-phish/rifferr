@@ -293,6 +293,25 @@ async def test_TAGS_CHOOSE_7_one_changing_option_applies_without_review(
     assert (choice["chosen"], choice["decided_by"]) == ("Mark", "auto")
 
 
+NOTHING = """{id: kind, uses: tags.choose, with: {custom: [genres],%s options: [
+  {label: Same, actions: [{set: {album: S}}]}]}}"""
+
+
+async def test_TAGS_CHOOSE_14_when_none_skip_goes_on_without_review(h: ChooseHarness) -> None:
+    split_album(h)  # album S: the only option changes nothing
+    h.submit(wf(NOTHING % " when_none: skip,", AFTER))
+    await h.until(lambda: h.state() == "succeeded")
+    assert h.reviews.pending(run_id=RUN) == []
+
+
+async def test_TAGS_CHOOSE_14_default_still_reviews_with_custom_only(h: ChooseHarness) -> None:
+    split_album(h)
+    h.submit(wf(NOTHING % "", AFTER))
+    await h.until(lambda: h.state() == "waiting_review")
+    (review,) = h.reviews.pending(run_id=RUN)
+    assert review.options == []
+
+
 # -- TAGS-CHOOSE-8 .. -10: rules files -----------------------------------------------
 
 RULES = """# genre buckets

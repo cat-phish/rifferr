@@ -38,6 +38,11 @@ waits (non-negotiable 6).
   follow `on_reject` (`stop` the album's lane or `continue`).
 - TAGS-CHOOSE-7: With `when_single: auto`, an album with exactly one changing option and no
   `custom` MUST apply that option without review. Default `review`.
+- TAGS-CHOOSE-14: With `when_none: skip`, an album for which no option changes anything MUST
+  continue its lane without a review, even when the step has `custom` fields, and the step MUST
+  log it. Default `review`: such an album still gets a review offering only `custom` (B-090;
+  author, 2026-11-30). With no `custom` fields there is nothing to choose, and the album always
+  continues.
 - TAGS-CHOOSE-8: Options MAY come from a rules file (`options_from`), each rule giving a
   label, a beets query and actions. Rules are ranked by how many of the album's values in
   `rank_by` (a list field) they match; ties keep file order. A rule's `when` MAY be left
@@ -82,6 +87,7 @@ class TagsChooseParams(BaseModel):
     rank_by: str | None = None           # list field for rules ranking
     custom: list[str] = []               # fields offered for free entry
     when_single: Literal["review", "auto"] = "review"
+    when_none: Literal["review", "skip"] = "review"
     on_reject: Literal["stop", "continue"] = "stop"
     learn: bool = False
 ```
