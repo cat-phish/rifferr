@@ -6,7 +6,7 @@ import { ApiError, api, ok } from "../api/client";
 import type { WorkflowDetail } from "../api/types";
 import { AIWorkflowReview, useAIReviewStatus } from "../components/AIWorkflowReview";
 import { ErrorList } from "../components/ErrorList";
-import { SafetyReport } from "../components/SafetyReport";
+import { SafetyReport, WorkflowWarnings } from "../components/SafetyReport";
 import { StartRun } from "../components/StartRun";
 import { Triggers } from "../components/Triggers";
 import { useProfile } from "../hooks/useProfile";
@@ -134,6 +134,7 @@ export function Review({ wf, profile }: { wf: WorkflowDetail; profile: string })
           </Stack>
         ))}
         <Title order={4}>Safety report</Title>
+        {report.data !== undefined && <WorkflowWarnings warnings={report.data.warnings ?? []} />}
         {report.data !== undefined && <SafetyReport findings={report.data.safety} />}
         <AIWorkflowReview
           profile={profile}

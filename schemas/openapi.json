@@ -8845,6 +8845,14 @@
           "valid": {
             "title": "Valid",
             "type": "boolean"
+          },
+          "warnings": {
+            "description": "Likely mistakes that don't make it invalid (rifferr validate prints them too)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
           }
         },
         "required": [

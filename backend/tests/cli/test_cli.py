@@ -726,7 +726,7 @@ def test_NOTIFY_12_validate_warns_when_the_profile_has_no_targets(
     make_profile(tmp_path)
     path = add_workflow("tell", wf("{id: tell, uses: notify, with: {title: t, body: b}}"))
     assert cli("validate", str(path), "--profile", "main") == 0
-    assert "has no notify.targets" in capsys.readouterr().err
+    assert "has no notify.targets, so it sends nothing" in capsys.readouterr().err
     quiet = add_workflow("quiet", ECHO)
     assert cli("validate", str(quiet), "--profile", "main") == 0
     assert "notify.targets" not in capsys.readouterr().err
@@ -746,7 +746,7 @@ def test_NOTIFY_12_validate_warns_when_the_profile_has_no_targets(
 )
 def test_validate_warns_about_regex_anchors_after_one_colon(query: str, warned: bool) -> None:
     """B-106: ``genres:^$`` is a text match for ``^$`` and matches nothing."""
-    from rifferr.cli.files import query_lints
+    from rifferr.workflow_warnings import query_lints
 
     assert bool(query_lints(query)) is warned
 

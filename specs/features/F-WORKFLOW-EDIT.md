@@ -55,6 +55,11 @@ the later GUI editor).
   line appears only in the list. A YAML syntax error MUST still show its line.
 - WORKFLOW-EDIT-11: The editor MUST show the static safety report for the text as typed,
   next to the errors, so a new `shell` step's finding appears before saving.
+- WORKFLOW-EDIT-18: The validate and check results MUST carry `warnings`: likely mistakes
+  that don't make the workflow invalid (a one-colon regex anchor in a query, B-106; `beets.import`
+  moving or copying without the folder's other files, B-113; a `notify` step in a profile with no
+  targets, B-114). The same checks as `rifferr validate`. The editor and the trust panel MUST show
+  them; they never block saving, trusting or running (author, 2026-11-30).
 - WORKFLOW-EDIT-12: Leaving the page, or reloading, with unsaved changes MUST ask first.
 - WORKFLOW-EDIT-13: On a 409 `hash_mismatch` the editor MUST keep the user's text, say that
   the file changed on disk, and offer **Reload** (discards the edits) or **Copy my text**.

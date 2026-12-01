@@ -121,3 +121,13 @@ async def test_WORKFLOW_EDIT_10_syntax_error_has_a_line(api: Api) -> None:
     errors = r.json()["errors"]
     assert errors
     assert errors[0]["line"] is not None
+
+
+async def test_WORKFLOW_EDIT_18_check_returns_warnings(api: Api) -> None:
+    text = "name: t\nsteps:\n  - {id: s, uses: shell, when: 'genres:^$', with: {run: [ls]}}\n"
+    r = await api.client.post("/api/workflows/check", params=Q, json={"name": "t", "yaml": text})
+    assert r.status_code == 200, r.text
+    (warning,) = r.json()["warnings"]
+    assert warning.startswith("step 's': 'genres:^$' matches the text '^$'")
+    r = await api.client.post("/api/workflows/check", params=Q, json={"name": "t", "yaml": SHELL})
+    assert r.json()["warnings"] == []

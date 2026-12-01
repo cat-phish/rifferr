@@ -143,6 +143,15 @@ test("WORKFLOW_EDIT_10 WORKFLOW_EDIT_11 lists errors and the safety report for t
   expect(screen.getByTestId("valid")).toHaveTextContent("invalid");
 });
 
+test("WORKFLOW_EDIT_18 shows warnings for the text as typed", async () => {
+  setup({
+    "POST /api/workflows/check": () =>
+      result({ warnings: ["step 's': 'genres:^$' matches the text '^$'"] }),
+  });
+  renderApp("/workflow-files/t/edit?profile=main");
+  expect(await screen.findByTestId("workflow-warnings")).toHaveTextContent("genres:^$");
+});
+
 test("WORKFLOW_EDIT_2 _6 saves over the loaded hash and then offers trust", async () => {
   const { calls } = setup();
   renderApp("/workflow-files/t/edit?profile=main");

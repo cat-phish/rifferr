@@ -1,4 +1,4 @@
-import { List, Text } from "@mantine/core";
+import { Alert, List, Text } from "@mantine/core";
 import type { SafetyFinding } from "../api/types";
 
 /** The static safety report (SECURITY-11), shown in full, also when empty (UI-SHELL-4). */
@@ -25,5 +25,19 @@ export function SafetyReport({ findings }: { findings: SafetyFinding[] }) {
         </List.Item>
       ))}
     </List>
+  );
+}
+
+/** Likely mistakes that don't make the workflow invalid (WORKFLOW-EDIT-18); nothing when none. */
+export function WorkflowWarnings({ warnings }: { warnings: string[] }) {
+  if (warnings.length === 0) return null;
+  return (
+    <Alert color="yellow" title="Warnings" data-testid="workflow-warnings">
+      <List size="sm" spacing={4}>
+        {warnings.map((w) => (
+          <List.Item key={w}>{w}</List.Item>
+        ))}
+      </List>
+    </Alert>
   );
 }

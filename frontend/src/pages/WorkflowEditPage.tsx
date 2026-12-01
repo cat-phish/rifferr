@@ -6,7 +6,7 @@ import { Link, useBlocker, useParams } from "react-router";
 import { ApiError, api, ok } from "../api/client";
 import type { WorkflowDetail } from "../api/types";
 import { ErrorList } from "../components/ErrorList";
-import { SafetyReport } from "../components/SafetyReport";
+import { SafetyReport, WorkflowWarnings } from "../components/SafetyReport";
 import { YamlEditor } from "../components/YamlEditor";
 import { useProfile } from "../hooks/useProfile";
 import { workflowLink } from "../lib/review";
@@ -255,6 +255,7 @@ function Editor({
         </Stack>
       )}
       {check.error && <Alert color="red">{check.error.message}</Alert>}
+      {result !== undefined && <WorkflowWarnings warnings={result.warnings ?? []} />}
       <Stack gap="xs">
         <Title order={4}>Safety report (as typed)</Title>
         {result !== undefined && <SafetyReport findings={result.safety} />}

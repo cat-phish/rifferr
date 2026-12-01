@@ -5206,6 +5206,11 @@ export interface components {
             trusted: boolean;
             /** Valid */
             valid: boolean;
+            /**
+             * Warnings
+             * @description Likely mistakes that don't make it invalid (rifferr validate prints them too)
+             */
+            warnings?: string[];
         };
         /** ValidationError */
         ValidationError: {

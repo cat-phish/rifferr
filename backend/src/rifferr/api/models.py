@@ -149,6 +149,10 @@ class ValidateResult(_Model):
     missing_vars: list[str] = Field(
         default_factory=list[str], description="Vars with no default that a start must supply"
     )
+    warnings: list[str] = Field(
+        default_factory=list[str],
+        description="Likely mistakes that don't make it invalid (rifferr validate prints them too)",
+    )
 
 
 class WorkflowSave(_Model):

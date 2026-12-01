@@ -44,6 +44,7 @@ from rifferr.profile_store import WORKFLOWS_DIR, atomic_write, load_profile, pro
 from rifferr.review_inputs import review_inputs
 from rifferr.trust import WorkflowFileError, read_workflow_file, workflow_hash
 from rifferr.workflow_calls import called_trust, read_calls
+from rifferr.workflow_warnings import workflow_warnings
 
 router = APIRouter(prefix="/api/workflows", tags=["workflows"])
 
@@ -289,6 +290,7 @@ def validate_result(state: ServerState, p: Profile, c: Checked) -> ValidateResul
         trusted=c.trusted(state),
         called=c.called(state),
         missing_vars=c.missing_vars,
+        warnings=workflow_warnings(c.workflow, c.calls, p),
     )
 
 
