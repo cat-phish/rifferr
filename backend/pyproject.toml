@@ -35,6 +35,7 @@ dev = [
   "pyright",
   "pytest",
   "pytest-asyncio",
+  "pytest-timeout>=2.4.0",
   "respx",
   "ruff",
 ]
@@ -118,3 +119,5 @@ testpaths = ["tests"]
 addopts = ["--strict-markers", "-ra"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
+# A hung test fails after 2 minutes with its stack, instead of stalling the run.
+timeout = 120
