@@ -45,6 +45,38 @@ the host (e.g. `166535`) that you can't edit as yourself.
 Secrets (AI keys, provider tokens) go in the environment or Docker secrets; the image has
 no keyring service.
 
+## Hardening
+
+Recommended for every install (PACKAGING-16): with these, a workflow step can't change
+Rifferr's own files and has no privileges beyond your files.
+
+```yaml
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_READ_SEARCH, KILL, SETUID, SETGID]   # rootless: leave out
+```
+
+The entrypoint needs these to switch to `PUID`/`PGID`, read `/config` and forward stop
+signals. Under rootless Docker or Podman Rifferr stays container root and needs none.
+Files in `/config` with another owner (say, after you change `PUID`) need `CHOWN` for one
+start; the log says so. `EXTRA_PIP_PACKAGES` can't install into a read-only container:
+extend the image instead (below).
+
+## Who can reach it
+
+Anyone who can reach the port gets the sign-in page; the password protects Rifferr.
+`RIFFERR_ALLOWED_HOSTS` only stops DNS rebinding from a browser; it is not access control,
+since any other client can send whatever Host it likes. That includes other containers on
+the same Docker network, so:
+
+- Compose: each compose file gets its own network already. With `docker run`, create one
+  (`docker network create rifferr`, `--network rifferr`); the default `bridge` is shared
+  by every container started without one.
+- Reverse proxy on the same host: publish on loopback only, `127.0.0.1:8765:8765`.
+- Reverse proxy in Docker: drop `ports:` and put the proxy on Rifferr's network.
+
 ## Extending the image
 
 Third-party beets plugins: set `EXTRA_PIP_PACKAGES`, pinned (`beets-foo==1.2.3`). They are

@@ -55,4 +55,34 @@ for _ in $(seq 30); do
 done
 owner="$(docker exec "$name" stat -c '%u:%g' /config/rifferr.db)"
 [ "$owner" = "$want" ] || { echo "default IDs: rifferr.db owner $owner, expected $want" >&2; exit 1; }
+
+# PACKAGING-16: read-only, no new privileges, only the documented capabilities. Restarted
+# once, so the entrypoint also walks a /config the server has written.
+docker rm -f "$name" >/dev/null
+# Rootless: default IDs, no capabilities. Otherwise PUID 1234 (a change of owner, so CHOWN
+# is used) with the documented set.
+if [ "$want" = 0:0 ]; then extra=""; else
+    extra="-e PUID=1234 -e PGID=1234 --cap-add CHOWN --cap-add DAC_READ_SEARCH"
+    extra="$extra --cap-add KILL --cap-add SETUID --cap-add SETGID"
+fi
+# shellcheck disable=SC2086 # a space-separated list on purpose
+docker run -d --name "$name" --read-only --tmpfs /tmp --security-opt no-new-privileges \
+    --cap-drop ALL $extra -v "$config:/config" "$image" >/dev/null
+wait_healthy() {
+    for _ in $(seq 60); do
+        status="$(docker inspect -f '{{.State.Health.Status}}' "$name")"
+        [ "$status" = healthy ] && return 0
+        [ "$(docker inspect -f '{{.State.Running}}' "$name")" = true ] || break
+        sleep 2
+    done
+    docker logs "$name"; echo "hardened: health status $status" >&2; exit 1
+}
+wait_healthy
+docker restart -t 30 "$name" >/dev/null
+wait_healthy
+docker exec "$name" rifferr passwd --help >/dev/null || { echo "hardened: exec rifferr failed" >&2; exit 1; }
+docker exec "$name" sh -c 'touch /opt/rifferr/x' 2>/dev/null && { echo "hardened: root fs writable" >&2; exit 1; }
+docker stop -t 30 "$name" >/dev/null
+code="$(docker inspect -f '{{.State.ExitCode}}' "$name")"
+[ "$code" = 0 ] || { docker logs "$name"; echo "hardened: stopped with exit code $code" >&2; exit 1; }
 echo "ok: $image"

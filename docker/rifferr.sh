@@ -6,6 +6,8 @@
 umask "${UMASK:-022}"
 if [ "$(id -u)" = 0 ]; then
     . /usr/local/lib/rifferr/ids.sh
+    # Staying root needs no switch (and setpriv --clear-groups needs CAP_SETGID).
+    [ "$PUID:$PGID" = 0:0 ] && exec /opt/rifferr/bin/rifferr "$@"
     exec setpriv --reuid="$PUID" --regid="$PGID" --clear-groups \
         /opt/rifferr/bin/rifferr "$@"
 fi

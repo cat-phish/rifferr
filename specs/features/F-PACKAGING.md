@@ -36,7 +36,7 @@ wheel has no UI, and `docker/` doesn't exist. Default paths already follow XDG n
   frontend, a uv stage builds the wheel, and the runtime stage (Debian slim, Python 3.12+)
   installs the wheel with `[plugins]` plus ffmpeg, chromaprint (`fpcalc`) and `tini`.
 - PACKAGING-8: The entrypoint MUST run Rifferr as `PUID`/`PGID` (defaults: PACKAGING-14), creating
-  the user and group when needed and `chown`ing only `/config` (never `/music` or inboxes),
+  the user and group when needed and `/etc` is writable, and `chown`ing only `/config` (never `/music` or inboxes),
   then drop root with `setpriv`/`gosu` before starting. `UMASK` (default `022`) is applied.
   Running the container as a non-root user directly (`user:` in compose) MUST also work,
   with the entrypoint skipping the switch.
@@ -73,6 +73,18 @@ wheel has no UI, and `docker/` doesn't exist. Default paths already follow XDG n
 - PACKAGING-15: `docs/docker.md` and `docker/compose.example.yaml` MUST explain rootless
   Docker and Podman: leave `PUID`/`PGID` unset (or set `0`), and container root there is
   the host user, not the host's root.
+- PACKAGING-16: The image MUST run with a read-only root filesystem (tmpfs `/tmp`),
+  `no-new-privileges` and all capabilities dropped when `PUID`/`PGID` are `0` (rootless);
+  with other ids it MUST need only `CHOWN`, `DAC_READ_SEARCH`, `KILL`, `SETUID` and
+  `SETGID`. The entrypoint MUST change the owner only of `/config` files with another owner
+  (so a start where none have one needs no `CHOWN`), and MUST refuse `EXTRA_PIP_PACKAGES`
+  in a read-only container with a message naming the extended-image route (PACKAGING-12).
+  `docs/docker.md` and the compose example MUST show these settings.
+- PACKAGING-17: `docs/docker.md` and the compose example MUST say that the Host allowlist
+  only stops DNS rebinding and is not access control: the password guards every client
+  that can reach the port, including other containers on the same Docker network. They
+  MUST show publishing on `127.0.0.1` for a reverse proxy on the same host, and a network
+  of Rifferr's own otherwise.
 
 ### Release
 - PACKAGING-13: A CI job on `v*` tags on `main` MUST build the wheel and sdist and the image
@@ -145,5 +157,6 @@ today.
 - [x] License lists
 - [x] Dockerfile, entrypoint (PUID/PGID/UMASK), compose example, docs
 - [x] Rootless Docker and Podman: default IDs and docs (PACKAGING-14, -15)
+- [x] Read-only, capability-free container; port exposure docs (PACKAGING-16, -17)
 - [ ] Graceful stop and health check in the image (health check and clean SIGTERM stop done; pause and resume of running steps not checked)
 - [x] Release CI with smoke tests (not yet run on GitHub)

@@ -26,7 +26,18 @@ services:
       - "8765:8765"
     restart: unless-stopped
     stop_grace_period: 30s
+    # Hardening (PACKAGING-16): the app's own files can't be changed, no extra privileges.
+    # EXTRA_PIP_PACKAGES needs a writable container: extend the image instead.
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_READ_SEARCH, KILL, SETUID, SETGID]   # rootless: delete this line
 
-# Behind a reverse proxy (https, recommended beyond your LAN): drop `ports:`, put the
-# proxy on the same network, set RIFFERR_ALLOWED_HOSTS to the public name
-# (e.g. "music.example.com"), and pass Host and Origin through unchanged.
+# Anyone who can reach the port gets the sign-in page; the password is what protects it
+# (RIFFERR_ALLOWED_HOSTS only stops DNS rebinding). Compose gives this file its own
+# network, so other compose projects can't reach it.
+# Behind a reverse proxy (https, recommended beyond your LAN): set RIFFERR_ALLOWED_HOSTS to
+# the public name (e.g. "music.example.com") and pass Host and Origin through unchanged.
+# Proxy on the same host: publish on loopback only, "127.0.0.1:8765:8765". Proxy in
+# Docker: drop `ports:` and put the proxy on this file's network.
