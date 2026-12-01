@@ -16,6 +16,7 @@ from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, PositiveInt
 from pydantic_core import PydanticCustomError
 
 from rifferr.core.ai import AISettings
+from rifferr.core.changeset import FieldName
 from rifferr.core.choices import ChoiceSettings
 from rifferr.core.covers import CoverSettings
 from rifferr.core.duration import Duration
@@ -181,6 +182,11 @@ class ChangeSettings(BaseModel):
         default=True,
         description="Also write changed tags to the audio files (beets' own writer). "
         "false: change only the library database.",
+    )
+    protect: list[FieldName] = Field(
+        default_factory=list[str],
+        description="Fields beets.command steps may not change, e.g. [year, month, day, "
+        "albumartist]: values a command changes are set back afterwards (BEETS-COMMAND-15)",
     )
 
 

@@ -10,7 +10,7 @@ import pytest
 
 from rifferr.backends.base import RUN_MARKER
 from rifferr.backends.fake import FakeBackend
-from rifferr.core.profile import Redactor
+from rifferr.core.profile import ProfileFile, Redactor
 from rifferr.core.workflow import load_workflow
 from rifferr.engine import Engine, InMemoryEventSink, Run, SecretAccess, StepTypeRegistry
 from rifferr.steps import shell
@@ -65,6 +65,7 @@ class ShellHarness:
         vars: dict[str, str] | None = None,
         secrets: SecretAccess | None = None,
         redactor: Redactor | None = None,
+        settings: ProfileFile | None = None,
     ) -> Run:
         text = textwrap.dedent(src)
         wf, doc = load_workflow(text, "wf.yaml")
@@ -79,6 +80,7 @@ class ShellHarness:
             work_dir=self.work_dir,
             secrets=secrets,
             redactor=redactor,
+            profile_settings=settings,
         )
 
     async def run(self, src: str, **kwargs: Any) -> Run:

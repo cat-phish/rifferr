@@ -304,7 +304,12 @@ def _library_command_findings(step_id: str, params: dict[str, Any]) -> list[Find
     command = str(params.get("command", ""))
     args = params.get("args")
     words = [str(a) for a in cast(list[Any], args)] if isinstance(args, list) else []
-    out = [Finding(step_id=step_id, kind="command", detail=shlex.join(["beet", command, *words]))]
+    detail = shlex.join(["beet", command, *words])
+    protect = params.get("protect")
+    if isinstance(protect, list):  # BEETS-COMMAND-19
+        names = ", ".join(str(f) for f in cast(list[Any], protect)) or "nothing"
+        detail += f" (protects {names})"
+    out = [Finding(step_id=step_id, kind="command", detail=detail)]
     if command in DESTRUCTIVE_LIBRARY_COMMANDS:
         out.append(Finding(step_id=step_id, kind="destructive", detail=f"beet {command}"))
     return out

@@ -12,11 +12,18 @@ from __future__ import annotations
 import os
 import sys
 from collections.abc import Mapping
-from typing import Final
+from typing import Any, Final
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from rifferr.backends.base import BackendCapabilities
+from rifferr.core.changeset import (
+    ChangeSetProposal,
+    FieldName,
+    ProposedFieldChange,
+    ProposedTargetChange,
+    TargetRef,
+)
 from rifferr.core.duration import Duration, parse_duration
 from rifferr.core.snapshot import AlbumSnapshot, FieldValue, ItemSnapshot, label
 from rifferr.engine import StepContext, StepFailure, StepRefused, StepResult
@@ -47,6 +54,12 @@ class BeetsCommandParams(BaseModel):
         "($path, %if{}) reach beets unchanged. The run's albums are added as the query.",
     )
     timeout: Duration = Field(default="1h", description="Stop the command after this long")
+    protect: list[FieldName] | None = Field(
+        default=None,
+        description="Fields the command may not change: values it changes are set back "
+        "afterwards, journaled and undoable (BEETS-COMMAND-15). Unset: the profile's "
+        "changes.protect; [] turns it off.",
+    )
 
     @field_validator("command", mode="before")
     @classmethod
@@ -62,6 +75,7 @@ class BeetsCommandStep:
     name = "beets.command"
     params_model = BeetsCommandParams
     requires = BackendCapabilities(query=True, cli=True)
+    default_apply = "auto"  # its only ChangeSets put protected fields back (BEETS-COMMAND-17)
 
     def __init__(self, environ: Mapping[str, str] | None = None) -> None:
         self._environ = environ
@@ -103,10 +117,73 @@ class BeetsCommandStep:
         )
         if ctx.cancelled:
             return StepResult()
+        after = ctx.albums()
+        protect = _protected(ctx, params)
         if problem is not None:
+            _restore(ctx, params.command, protect, before, after)  # it may have changed some
             raise StepFailure(f"beet {params.command} {problem}")
-        changed = _log_changes(ctx, before, ctx.albums())
-        return StepResult(outputs={"albums": len(before), "changed": changed})
+        changed = _log_changes(ctx, before, after)
+        restored = _restore(ctx, params.command, protect, before, after)
+        outputs: dict[str, Any] = {"albums": len(before), "changed": changed}
+        if protect:
+            outputs["restored"] = restored
+        return StepResult(outputs=outputs)
+
+
+def _protected(ctx: StepContext, params: BeetsCommandParams) -> list[str]:
+    """The step's ``protect``, else the profile's ``changes.protect`` (BEETS-COMMAND-15)."""
+    if params.protect is not None:
+        return params.protect
+    settings = ctx.profile_settings
+    return list(settings.changes.protect) if settings is not None else []
+
+
+def _restore(
+    ctx: StepContext,
+    command: str,
+    protect: list[str],
+    before: list[AlbumSnapshot],
+    after: list[AlbumSnapshot],
+) -> int:
+    """Set protected fields the command changed back to their values before it, one
+    ChangeSet per album (BEETS-COMMAND-16 to -18). Returns the number of albums."""
+    if not protect:
+        return 0
+    now = {a.id: a for a in after}
+    restored = 0
+    for old in before:
+        new = now.get(old.id)
+        if new is None:
+            continue  # gone from the selection; logged by the change log
+        targets: list[ProposedTargetChange] = []
+        names: set[str] = set()
+        pairs: list[tuple[TargetRef, dict[str, FieldValue], dict[str, FieldValue]]] = [
+            (TargetRef(scope="album", id=old.id), old.fields, new.fields)
+        ]
+        items = {i.id: i for i in new.items}
+        pairs += [
+            (TargetRef(scope="item", id=i.id), i.fields, items[i.id].fields)
+            for i in old.items
+            if i.id in items
+        ]
+        for ref, was, now_fields in pairs:
+            changes = [
+                ProposedFieldChange(field=f, new=was[f])
+                for f in protect
+                if not _empty(was.get(f)) and now_fields.get(f) != was[f]
+            ]
+            if changes:
+                targets.append(ProposedTargetChange(target=ref, changes=changes))
+                names |= {c.field for c in changes}
+        if not targets:
+            continue
+        ctx.propose(ChangeSetProposal(rationale=f"protect (beet {command})", targets=targets))
+        restored += 1
+        ctx.log(
+            f"{label(old)}: restored {', '.join(sorted(names))} (beet {command} changed them)",
+            target=new.id,
+        )
+    return restored
 
 
 def _log_changes(ctx: StepContext, before: list[AlbumSnapshot], after: list[AlbumSnapshot]) -> int:
@@ -162,3 +239,10 @@ IGNORED_FIELDS: Final = frozenset({"mtime"})
 def _diff(old: Mapping[str, FieldValue], new: Mapping[str, FieldValue]) -> set[str]:
     keys = (set(old) | set(new)) - IGNORED_FIELDS
     return {k for k in keys if (k in old) != (k in new) or old.get(k) != new.get(k)}
+
+
+def _empty(value: FieldValue) -> bool:
+    """Unset in beets terms: no value, an empty string or list, or 0 for a number."""
+    if isinstance(value, bool):
+        return False
+    return value in (None, "", [], 0)

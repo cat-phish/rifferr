@@ -289,7 +289,15 @@ When test runs behave:
 Don't run `beet mbsync`, or re-import albums already in the library, outside Rifferr. Either one
 puts MusicBrainz values back over fields the workflow set on purpose, such as `year`/`month`/`day`
 (the original date) and `albumartist` ("Split", "Collaboration"). Rifferr's journal doesn't see
-those changes, so they can't be undone (B-083).
+those changes, so they can't be undone (B-083). To refresh from MusicBrainz, run it from a
+workflow instead, with the fields to keep listed in `profile.yaml`:
+```yaml
+changes:
+  protect: [year, month, day, albumartist]
+```
+A `beets.command` step (for example `command: mbsync`) then sets those fields back after the
+command, as undoable changes, and logs each album it restored. A step can list its own
+`protect:` instead, or `protect: []` to allow every change.
 
 ## 6. Bring an existing library in
 

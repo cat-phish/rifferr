@@ -1364,6 +1364,22 @@
           "title": "Command",
           "type": "string"
         },
+        "protect": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Fields the command may not change: values it changes are set back afterwards, journaled and undoable (BEETS-COMMAND-15). Unset: the profile's changes.protect; [] turns it off.",
+          "title": "Protect"
+        },
         "timeout": {
           "default": "1h",
           "description": "Stop the command after this long",

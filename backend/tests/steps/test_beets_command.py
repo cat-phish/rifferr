@@ -11,7 +11,7 @@ import pytest
 
 from rifferr.backends.base import RUN_MARKER, BackendCapabilities
 from rifferr.backends.fake import FakeBackend
-from rifferr.core.profile import Secret, SecretRef
+from rifferr.core.profile import ChangeSettings, ProfileFile, Secret, SecretRef
 from rifferr.core.selection import Selection
 from rifferr.core.snapshot import AlbumSnapshot
 from rifferr.core.workflow import load_workflow, safety_report, validate
@@ -266,6 +266,75 @@ async def test_BEETS_COMMAND_12_logs_the_fields_each_album_changed(h: Harness) -
         "Artist - B: no field changes",
     ]
     assert run.steps[0].outputs == {"albums": 2, "changed": 1}
+
+
+# -- BEETS-COMMAND-15 to -19: protected fields (B-083) -----------------------------------
+
+MBSYNC = {"year": 2005, "month": 3, "albumartist": "Someone"}
+
+
+def _sync(h: Harness, *, fail: bool = False) -> ChangingBackend:
+    backend = ChangingBackend(h.tmp / "ran")
+    if fail:
+        backend.cli = [PY, "-c", f"open({str(backend.marker)!r}, 'w').close(); exit(3)"]
+    h.backend = backend
+    h.album("A", items=[{"title": "t", "year": 1979}], year=1979, month=0, albumartist="Split")
+    h.album("B", year=1990)
+    backend.pending = {"A": dict(MBSYNC)}
+    return backend
+
+
+async def test_BEETS_COMMAND_16_BEETS_COMMAND_18_protected_fields_set_back_and_logged(
+    h: Harness,
+) -> None:
+    backend = _sync(h)
+    run = await h.run(step({"command": "mbsync", "protect": ["year", "month", "albumartist"]}))
+    assert run.state is RunState.succeeded
+    (a,) = [x for x in backend.query(Selection()) if x.fields["album"] == "A"]
+    assert (a.fields["year"], a.fields["albumartist"]) == (1979, "Split")
+    assert a.items[0].fields["year"] == 1979
+    assert a.fields["month"] == 3  # empty (0) before: the command may fill it
+    assert "Split - A: restored albumartist, year (beet mbsync changed them)" in h.lines(
+        run, "info"
+    )
+    assert run.steps[0].outputs == {"albums": 2, "changed": 1, "restored": 1}
+
+
+PROTECT_YEAR = ProfileFile(changes=ChangeSettings(protect=["year"]))
+
+
+async def test_BEETS_COMMAND_15_profile_default_applies(h: Harness) -> None:
+    backend = _sync(h)
+    await h.run(step({"command": "mbsync"}), settings=PROTECT_YEAR)
+    (a,) = [x for x in backend.query(Selection()) if x.fields["album"] == "A"]
+    assert (a.fields["year"], a.fields["albumartist"]) == (1979, "Someone")
+
+
+async def test_BEETS_COMMAND_15_empty_list_turns_the_default_off(h: Harness) -> None:
+    backend = _sync(h)
+    run = await h.run(step({"command": "mbsync", "protect": []}), settings=PROTECT_YEAR)
+    (a,) = [x for x in backend.query(Selection()) if x.fields["album"] == "A"]
+    assert a.fields["year"] == 2005
+    assert "restored" not in run.steps[0].outputs
+
+
+async def test_BEETS_COMMAND_17_restores_after_a_failed_command_too(h: Harness) -> None:
+    backend = _sync(h, fail=True)
+    run = await h.run(step({"command": "mbsync", "protect": ["year"]}))
+    assert run.state is RunState.failed
+    (a,) = [x for x in backend.query(Selection()) if x.fields["album"] == "A"]
+    assert a.fields["year"] == 1979
+
+
+def test_BEETS_COMMAND_19_safety_report_names_protected_fields() -> None:
+    src = (
+        "name: t\nsteps:\n"
+        "  - {id: s, uses: beets.command, with: {command: mbsync, protect: [year, month]}}\n"
+    )
+    wf, _ = load_workflow(src, "wf.yaml")
+    assert [f.detail for f in safety_report(wf).of_kind("command")] == [
+        "beet mbsync (protects year, month)"
+    ]
 
 
 # -- BEETS-COMMAND-13, -14: trust and capabilities ---------------------------------------
