@@ -645,6 +645,29 @@ test("REVIEW_QUEUE_22 no Back button without an earlier gate", async () => {
   expect(screen.queryByRole("button", { name: /^Back to/ })).not.toBeInTheDocument();
 });
 
+test("REVIEW_QUEUE_12 a failed move says its lane failed and offers no propose again", async () => {
+  const cs: S["ChangeSet"] = {
+    ...changeset("cs3", NEW_RUN),
+    files: [
+      {
+        target: { scope: "item", id: "i1" },
+        kind: "item",
+        src: "/inbox/A/01.flac",
+        dst: "/music/A/01.flac",
+        mode: "copy",
+        size: 1,
+        sha256: "0".repeat(64),
+        state: "planned",
+      },
+    ],
+  };
+  setup({ queue: () => [csItem("cs3", NEW_RUN, "conflicted", cs)] });
+  renderApp("/review?profile=main");
+  expect(await screen.findByTestId("conflict-note")).toHaveTextContent(/lane failed/);
+  expect(screen.getByRole("button", { name: "Reject" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Propose again/ })).not.toBeInTheDocument();
+});
+
 test("REVIEW_QUEUE_12 conflicted ChangeSet: expected, current, proposed; propose again", async () => {
   const { calls } = setup({
     queue: () => [csItem("cs2", NEW_RUN, "conflicted")],

@@ -15,6 +15,7 @@ from rifferr.core.changeset import (
     ChangeSetAI,
     ChangeSource,
     FieldChange,
+    FileEffect,
     TargetChange,
     TargetRef,
 )
@@ -127,6 +128,36 @@ async def test_REVIEW_QUEUE_5_only_conflicted_changesets_can_be_reproposed(h: Ha
         await h.supervisor.repropose(cs_id)
     with pytest.raises(KeyError):
         await h.supervisor.repropose("nope")
+
+
+async def test_REVIEW_QUEUE_5_a_failed_file_move_cant_be_reproposed(h: Harness) -> None:
+    # B-121: its targets don't hold the move, so proposing it again would drop the files.
+    album = TargetRef(scope="album", id="a1")
+    cs = ChangeSet(
+        id="move-1",
+        profile="main",
+        run_id=RUN,
+        step_id="final-move",
+        source=ChangeSource(kind="step", name="library.move"),
+        created_at=datetime(2026, 12, 2, tzinfo=UTC),
+        album=album,
+        targets=[],
+        files=[
+            FileEffect(
+                target=TargetRef(scope="item", id="i1"),
+                kind="item",
+                src="/inbox/A/01.flac",
+                dst="/music/A/01.flac",
+                mode="copy",
+                size=1,
+                sha256="0" * 64,
+            )
+        ],
+    )
+    h.changesets.add(cs)
+    h.changesets.set_state(cs.id, "conflicted")
+    with pytest.raises(ValueError, match="moves files"):
+        await h.supervisor.repropose(cs.id)
 
 
 async def test_REVIEW_QUEUE_9_decision_records_who_decided_and_the_note(h: Harness) -> None:

@@ -302,7 +302,12 @@ def test_LIBRARY_MOVE_10_failure_on_the_first_file_changes_nothing(lib: Lib) -> 
     outcome = lib.move()
     assert outcome.entry is not None
     assert outcome.entry.state == "failed"
-    assert outcome.state == "conflicted"
+    # No field conflicted: it must not wait in review where "propose again" drops it (B-121).
+    assert outcome.state == "rejected"
+    stored = lib.store.get(outcome.entry.changeset_id)
+    assert stored is not None
+    assert (stored.resolved_by or "").startswith("move failed: ")
+    assert "denied" in (stored.resolved_by or "")
 
 
 def test_LIBRARY_MOVE_11_finished_move_removes_emptied_folders_up_to_the_roots(

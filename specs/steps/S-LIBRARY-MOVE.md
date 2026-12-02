@@ -106,7 +106,11 @@ effect when this spec is Approved:
   `copied` → `done`). The library's stored path changes only once the destination is verified.
 - LIBRARY-MOVE-10: Any failure stops the album at that file. Files already `done` stay done; the
   album's lane fails with the journal entry marked `partial`, and the run log names every file
-  and its state. Undo of a partial entry is allowed (LIBRARY-MOVE-13).
+  and its state. Undo of a partial entry is allowed (LIBRARY-MOVE-13). (Amended, approved by the
+  author 2026-12-02, B-121.) When no file moved, the FileChangeSet MUST end `rejected` with
+  `resolved_by` "move failed: <error>", never `conflicted`: no field conflicted, and retrying the
+  album's lane plans the move anew. `POST /api/changesets/{id}/repropose` MUST refuse a
+  ChangeSet with files (`409`), and the review queue MUST NOT offer "Propose again" for one.
 - LIBRARY-MOVE-11: (Amended, approved by the author 2026-12-01, B-120; was: never remove
   source folders.) Once every file of an album's FileChangeSet is `done` in `move` mode, the
   engine MUST remove the source folders the move left empty: each moved file's own folder,

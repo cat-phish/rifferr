@@ -1290,6 +1290,8 @@ function ChangeSetCard({ item, focused }: { item: QueueItem; focused: boolean })
   });
   if (!cs) return null;
   const conflicted = item.state === "conflicted";
+  // B-121: a move that failed is no field conflict; proposing it again would drop the move.
+  const failedMove = conflicted && isFileMove(item);
   const targets = current.data?.targets;
   const labelOf = (row: FieldRow) =>
     targets?.find((t) => targetKey(t.target) === targetKey(row.target))?.label ??
@@ -1319,8 +1321,11 @@ function ChangeSetCard({ item, focused }: { item: QueueItem; focused: boolean })
       {cs.ai_input && <SentToAI changeset={cs} />}
       {conflicted && (
         <Text size="sm" style={{ color: tc("warning") }} data-testid="conflict-note">
-          ⚠ This ChangeSet conflicted: a field changed after the step proposed it. Propose it again
-          on the current values, or reject it.
+          {failedMove
+            ? "⚠ This move failed before any file moved, and its album's lane failed. Reject it, fix" +
+              " the cause (see the run log), then retry the album from this step."
+            : "⚠ This ChangeSet conflicted: a field changed after the step proposed it. Propose it" +
+              " again on the current values, or reject it."}
         </Text>
       )}
       {current.error && (
@@ -1427,7 +1432,7 @@ function ChangeSetCard({ item, focused }: { item: QueueItem; focused: boolean })
         <>
           {!conflicted && <NoteField value={note} onChange={setNote} />}
           <HeaderActions>
-            {conflicted ? (
+            {failedMove ? null : conflicted ? (
               <Button
                 size="xs"
                 loading={repropose.isPending}

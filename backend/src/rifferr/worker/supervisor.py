@@ -261,6 +261,10 @@ class WorkerSupervisor:
         if stored.state != "conflicted":
             raise ValueError(f"ChangeSet {changeset_id} is {stored.state}, not conflicted")
         cs = stored.changeset
+        if cs.files:  # its targets don't hold the move: proposing again would drop it (B-121)
+            raise ValueError(
+                f"ChangeSet {changeset_id} moves files; reject it and retry its album instead"
+            )
         payload: dict[str, JsonValue] = {"changeset_id": changeset_id, "by": by}
         job = self.db.submit_job(cs.profile, "repropose", payload, cs.run_id)
         await self._wake(cs.profile)

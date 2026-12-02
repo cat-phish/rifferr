@@ -412,6 +412,7 @@ def _apply_files(
         except Exception as exc:
             error = f"{effect.src}: {exc}"
             break
+    file_failed = error is not None
     result = None
     if error is None and changeset.targets:
         try:
@@ -445,9 +446,16 @@ def _apply_files(
         "failed": "conflicted",
     }
     state = states[final]
+    if final == "failed" and file_failed:
+        # LIBRARY-MOVE-10: no field conflicted; the lane fails and a retry plans the move anew,
+        # so it must not wait in review as conflicted (B-121: "Propose again" would drop it).
+        state = "rejected"
+        resolved_by = f"move failed: {error}"
     store.set_state(changeset.id, state, resolved_by=resolved_by)
     emit(
-        "changeset.applied" if final != "failed" else "changeset.conflicted",
+        {"applied": "changeset.applied", "partially_applied": "changeset.applied"}.get(
+            state, f"changeset.{state}"
+        ),
         {
             "changeset_id": changeset.id,
             "journal_id": settled.id,
