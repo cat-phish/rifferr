@@ -99,7 +99,7 @@ from rifferr.core.moves import (
     check_conflicts,
     shared_folders,
 )
-from rifferr.core.selection import Selection
+from rifferr.core.selection import Selection, ordered
 from rifferr.core.snapshot import AlbumSnapshot, FieldValue, ItemSnapshot, label
 from rifferr.tagscript.functions import BUILT_INS
 
@@ -358,7 +358,10 @@ class FakeBackend:
         out: list[AlbumSnapshot] = []
         ids = None if selection.ids is None else set(selection.ids)
         album_ids = None if selection.album_ids is None else set(selection.album_ids)
+        excluded = set(selection.exclude_album_ids or ())
         for album in self._albums:
+            if album.id in excluded:
+                continue
             if selection.run_id is not None and album.fields.get(RUN_MARKER) != selection.run_id:
                 continue
             if album_ids is not None and album.id not in album_ids:
@@ -374,6 +377,8 @@ class FakeBackend:
                 ]
                 if items:
                     out.append(_album_snapshot(album, items))
+        if selection.order is not None:
+            out = ordered(out, lambda a, f: a.fields.get(f), selection.order)
         return out[: selection.limit]
 
     def count(self, selection: Selection) -> int:

@@ -89,6 +89,13 @@ def stored_fields(obj: Item | Album) -> dict[str, FieldValue]:
     return fields
 
 
+def stored_field(obj: Item | Album, field: str) -> FieldValue:
+    """One field as ``stored_fields`` has it, without reading the others (for sorting)."""
+    if field in _SKIP or field not in obj.keys(computed=False):
+        return None
+    return field_value(obj.get(field))
+
+
 def item_snapshot(item: Item) -> ItemSnapshot:
     return ItemSnapshot(id=item_id(item), path=os.fsdecode(item.path), fields=stored_fields(item))
 

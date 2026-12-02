@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from collections.abc import Callable, Iterable
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -23,6 +24,9 @@ class Selection(BaseModel):
     - ``album_ids``: only albums with these backend ids, in either scope (with
       ``scope="item"``, only their items). A pass of a step uses it to act on its
       lanes' albums only (C-LANES LANES-3).
+    - ``exclude_album_ids``: never these albums, in either scope.
+    - ``order``: ``field+`` or ``field-``, the album field to sort by; albums without a
+      value come last either way. Default: the backend's own order.
     - ``limit``: at most this many albums, the first ones in the backend's order; snapshots
       are built only for those (TAG-GRID-2: a large library's grid page).
     """
@@ -34,8 +38,26 @@ class Selection(BaseModel):
     run_id: str | None = None
     ids: tuple[str, ...] | None = None
     album_ids: tuple[str, ...] | None = None
+    exclude_album_ids: tuple[str, ...] | None = None
+    order: str | None = Field(default=None, pattern=r"^[A-Za-z_][A-Za-z0-9_]*[+-]$")
     limit: int | None = Field(default=None, ge=1)
 
     @classmethod
     def for_run(cls, run_id: str) -> Selection:
         return cls(run_id=run_id)
+
+
+def ordered[T](rows: Iterable[T], value: Callable[[T, str], object], order: str) -> list[T]:
+    """``rows`` sorted by ``Selection.order``: ``value(row, field)`` ascending (``+``) or
+    descending (``-``), text case-insensitive, rows without a value last."""
+    field, descending = order[:-1], order.endswith("-")
+    present: list[tuple[Any, T]] = []
+    empty: list[T] = []
+    for row in rows:
+        v = value(row, field)
+        if v is None or v == "":
+            empty.append(row)
+        else:
+            present.append((v if isinstance(v, int | float) else str(v).casefold(), row))
+    present.sort(key=lambda pair: pair[0], reverse=descending)
+    return [row for _, row in present] + empty

@@ -53,7 +53,7 @@ from rifferr.backends.beets.importer import (
     LookupSession,
     QuietImportSession,
 )
-from rifferr.backends.beets.snapshots import album_snapshot, field_value, parse_id
+from rifferr.backends.beets.snapshots import album_snapshot, field_value, parse_id, stored_field
 from rifferr.backends.coerce import coerce_value
 from rifferr.beets_config import ConfigTrusted
 from rifferr.core.changeset import (
@@ -69,7 +69,7 @@ from rifferr.core.ids import new_ulid
 from rifferr.core.imports import ImportAction, ImportApplyError, ImportQuestion, MatchThresholds
 from rifferr.core.moves import ALL_ARTIFACTS, ArtifactRule, MovePlan, PathFormat
 from rifferr.core.profile import Profile
-from rifferr.core.selection import Selection
+from rifferr.core.selection import Selection, ordered
 from rifferr.core.snapshot import AlbumSnapshot, FieldValue, ItemSnapshot
 from rifferr.core.triggers import fingerprint
 from rifferr.dblocks import log_lock
@@ -234,13 +234,33 @@ class BeetsBackend:
         if selection.album_ids is not None:
             wanted = _album_numbers(selection.album_ids)
             allowed = wanted if allowed is None else allowed & wanted
+        excluded = _album_numbers(selection.exclude_album_ids or ())
+        if selection.order is not None:
+            # Sorting reads only the albums' own fields, never builds snapshots.
+            found = ordered(
+                self._unordered(lib, selection, parts, allowed, excluded),
+                lambda pair, field: stored_field(pair[0], field),
+                selection.order,
+            )
+            yield from found
+            return
+        yield from self._unordered(lib, selection, parts, allowed, excluded)
+
+    def _unordered(
+        self,
+        lib: Library,
+        selection: Selection,
+        parts: list[str],
+        allowed: set[int] | None,
+        excluded: set[int],
+    ) -> Iterator[tuple[Album, list[Item] | None]]:
         if selection.scope == "album":
             if selection.ids is not None:
                 albums: Iterable[Album] = _by_ids(lib, Album, selection.ids, parts)
             else:
                 albums = _fetch(lambda: lib.albums(parts))
             for album in albums:
-                if allowed is None or album.id in allowed:
+                if (allowed is None or album.id in allowed) and album.id not in excluded:
                     yield album, None
             return
         by_album: dict[int, list[Item]] = {}
@@ -250,7 +270,11 @@ class BeetsBackend:
             else _fetch(lambda: lib.items(parts))
         )
         for item in items:
-            if item.album_id is not None and (allowed is None or item.album_id in allowed):
+            if (
+                item.album_id is not None
+                and (allowed is None or item.album_id in allowed)
+                and item.album_id not in excluded
+            ):
                 by_album.setdefault(item.album_id, []).append(item)
         if not by_album:
             return

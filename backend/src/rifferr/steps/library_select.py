@@ -7,13 +7,11 @@ It changes nothing (IN-PLACE-1). Each picked album becomes a lane at the next st
 
 from __future__ import annotations
 
-from typing import Any
-
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from rifferr.backends.base import BackendCapabilities
 from rifferr.core.selection import Selection
-from rifferr.core.snapshot import AlbumSnapshot, label
+from rifferr.core.snapshot import label
 from rifferr.engine import StepContext, StepResult
 from rifferr.engine.steps import StepFailure
 
@@ -63,13 +61,6 @@ def _limit(value: int | str) -> int:
     return n
 
 
-def _sort_value(album: AlbumSnapshot, field: str) -> tuple[int, Any]:
-    value = album.fields.get(field)
-    if value is None or value == "":
-        return (1, "")  # empty values last
-    return (0, value if isinstance(value, (int, float)) else str(value).casefold())
-
-
 class LibrarySelectStep:
     name = "library.select"
     params_model = SelectParams
@@ -85,39 +76,42 @@ class LibrarySelectStep:
             limit = None if params.all_ else _limit(params.limit or DEFAULT_LIMIT)
         except ValueError as exc:
             raise StepFailure(str(exc)) from None
-        # shortcut: reads every match to sort in Python (any backend); a backend sort if
-        # whole-library selects get slow.
-        matched = ctx.backend.query(Selection(query=params.query))
-        field, descending = params.order[:-1], params.order.endswith("-")
-        present = [a for a in matched if a.fields.get(field) not in (None, "")]
-        empty = [a for a in matched if a.fields.get(field) in (None, "")]
-        present.sort(key=lambda a: _sort_value(a, field), reverse=descending)
+        # Only the batch gets snapshots (a whole library's take minutes); the counts
+        # and sort read the backend's own fields (C-BACKEND BACKEND-5).
+        base = Selection(query=params.query)
         busy = ctx.busy_albums()
         seen = ctx.seen_albums() if params.skip_seen else set[str]()
-        selected: dict[str, str] = {}
-        skipped = 0
-        already = 0
-        for album in present + empty:
-            if limit is not None and len(selected) >= limit:
-                break
-            if album.id in seen:
-                already += 1
-                continue
-            if album.id in busy:
-                skipped += 1
-                ctx.log(f"busy: {label(album)} (run {busy[album.id]})")
-                continue
-            selected[album.id] = label(album)
+        matched = ctx.backend.count(base)
+        already = (
+            ctx.backend.count(base.model_copy(update={"album_ids": tuple(seen)})) if seen else 0
+        )
+        busy_ids = tuple(set(busy) - seen)
+        busy_hits = (
+            ctx.backend.query(base.model_copy(update={"album_ids": busy_ids})) if busy_ids else []
+        )
+        for album in busy_hits:
+            ctx.log(f"busy: {label(album)} (run {busy[album.id]})")
+        skipped = len(busy_hits)
+        chosen = ctx.backend.query(
+            base.model_copy(
+                update={
+                    "order": params.order,
+                    "exclude_album_ids": tuple(seen | set(busy)) or None,
+                    "limit": limit,
+                }
+            )
+        )
+        selected = {album.id: label(album) for album in chosen}
         if not selected:
             ctx.log("nothing to do: no album matches" if not matched else "nothing to do")
         else:
-            ctx.log(f"selected {len(selected)} of {len(matched)} matching album(s)")
+            ctx.log(f"selected {len(selected)} of {matched} matching album(s)")
         if already:
             ctx.log(f"skipped {already} album(s) an earlier run already had (skip_seen)")
         return StepResult(
             outputs={
                 "selected": len(selected),
-                "matched": len(matched),
+                "matched": matched,
                 "busy": skipped,
                 "seen": already,
             },

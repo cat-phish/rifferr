@@ -229,6 +229,19 @@ class BackendContract:
         assert backend.count(Selection(query="title:one", scope="item")) == 1
         assert backend.count(Selection(run_id="nope")) == 0
 
+    def test_BACKEND_5_order_exclude_then_limit(self, backend: LibraryBackend) -> None:
+        self.need(backend, "query")
+        names = lambda sel: [a.fields["album"] for a in backend.query(sel)]  # noqa: E731
+        assert names(Selection(order="year+")) == ["First EP", "Second (EP)", "Long Player"]
+        assert names(Selection(order="year-", limit=2)) == ["Long Player", "Second (EP)"]
+        first = self.by_album(backend, "Long Player").id
+        assert names(Selection(order="year-", exclude_album_ids=(first,), limit=1)) == [
+            "Second (EP)"
+        ]
+        assert backend.count(Selection(exclude_album_ids=(first,))) == 2
+        # albums without the field come last, ascending or descending
+        assert names(Selection(order="rf_nothing+")) == names(Selection(order="rf_nothing-"))
+
     def test_BACKEND_5_run_id_restricts_to_albums_touched_by_run(
         self, backend: LibraryBackend
     ) -> None:
