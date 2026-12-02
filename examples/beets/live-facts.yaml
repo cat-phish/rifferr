@@ -1,0 +1,21 @@
+# Live-track keywords for release-suffixes.yaml's `likely-live` step
+# (examples/scripts/likely-live.yaml). Copy the `rifferr:` section into your profile's beets
+# config (the folder `beets.beetsdir` in profile.yaml names), merging it with any
+# `rifferr:` keys already there.
+#
+# A named album fact (C-ALBUM-FACTS ALBUM-FACTS-2): a beets item query; `rf_live_tracks`
+# counts the album's tracks it matches and `rf_share_live_tracks` is their share, 0-100.
+# Items carry the album name, so an album name that matches counts every track.
+#
+# What counts as live:
+#   - a track title with "(Live", "[Live" or " - Live": "Song (Live)", "Song (Live at
+#     Wembley)", "Song [Live Version]", "Song - Live 1999"
+#   - an album name with "Live at", "Live in", "Live from", "Unplugged" or "in Concert"
+# Left out because they flag ordinary titles: "Live" on its own ("Live Forever", "Live
+# Through This"), "Alive", "Session(s)", "Acoustic", "Tour".
+rifferr:
+  album_facts:
+    live_tracks: >-
+      'title::(?i)([([]|\s-\s)live\b'
+      ,
+      'album::(?i)\b(live (at|in|from)|unplugged|in concert)\b'

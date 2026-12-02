@@ -12,11 +12,31 @@
 # Only the end of the name counts, so "Single Mothers" or "Deep Cuts" are left alone.
 # The name rules run first, so the suffix rules see the corrected `albumtype`.
 #
+# Live releases (author, 2026-12-02): MusicBrainz marks them with the secondary type Live,
+# which beets keeps in the multi-valued `albumtypes`.
+# - A name ending in "(Live)" or "[Live]", before any EP / Single suffix, adds `live` to
+#   `albumtypes`.
+# - A live release whose name doesn't end that way gets " (Live)", before an EP / Single
+#   suffix: "Name (Live) (EP)". Albums that only look live are proposed for review by
+#   likely-live.yaml first.
+#
 # Conditions are beets queries: `field::regex`, `^` negates. The character classes
 # avoid backslashes, which the query string's shell-style splitting would eat.
 scope: album
 idempotence: fail
 actions:
+  - name: live-from-name
+    when: >-
+      'album::(?i)[([]live[])]( [([](ep|single)[])])?$' ^albumtypes:live
+    append_unique: { field: albumtypes, values: [live] }
+  - name: live-suffix
+    when: >-
+      albumtypes:live ^'album::(?i)[([]live[])]( [([](ep|single)[])])?$'
+    replace:
+      fields: [album]
+      regex: '^(.*?)( [([](?:ep|single)[])])?$'
+      with: '\1 (Live)\2'
+      flags: [i]
   - name: ep-from-name
     when: 'album::(?i)(^|[^a-z0-9])ep[])]?$ ^albumtype::^ep$'
     set: { albumtype: ep }

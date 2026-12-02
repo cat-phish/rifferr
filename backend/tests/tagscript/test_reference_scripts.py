@@ -72,6 +72,21 @@ RELEASE_TYPES: list[tuple[dict[str, Any], dict[str, Any]]] = [
     ({"album": "Deep", "albumtype": "album"}, {}),  # "ep" inside a word
     ({"album": "Steep", "albumtype": "ep"}, {"album": "Steep (EP)"}),
     ({"album": "Live"}, {}),  # no albumtype
+    # Live (author, 2026-12-02): suffix before EP / Single, from albumtypes or the name
+    ({"album": "Show", "albumtypes": ["album", "live"]}, {"album": "Show (Live)"}),
+    (
+        {"album": "Show", "albumtype": "ep", "albumtypes": ["ep", "live"]},
+        {"album": "Show (Live) (EP)"},
+    ),
+    (
+        {"album": "Show (EP)", "albumtype": "ep", "albumtypes": ["ep", "live"]},
+        {"album": "Show (Live) (EP)"},
+    ),
+    ({"album": "Show (Live)", "albumtypes": ["album", "live"]}, {}),
+    ({"album": "Show [live] (Single)", "albumtype": "single", "albumtypes": ["live"]}, {}),
+    ({"album": "Show (Live)", "albumtypes": ["album"]}, {"albumtypes": ["album", "live"]}),
+    ({"album": "Show (Live) (EP)"}, {"albumtypes": ["live"], "albumtype": "ep"}),
+    ({"album": "Live Forever", "albumtypes": ["album"]}, {}),  # "Live" alone isn't enough
 ]
 
 COMPILATIONS: list[tuple[dict[str, Any], dict[str, Any]]] = [
@@ -243,7 +258,21 @@ def test_ALBUM_FACTS_1_likely_type_script(
 
 words = st.text(st.characters(categories=("L", "N"), max_codepoint=0x24F), min_size=1, max_size=8)
 endings = st.sampled_from(
-    ["", " EP", " ep", " (EP)", " [Ep]", " Single", " (single)", " (Compilation)", " (Anthology)"]
+    [
+        "",
+        " EP",
+        " ep",
+        " (EP)",
+        " [Ep]",
+        " Single",
+        " (single)",
+        " (Compilation)",
+        " (Anthology)",
+        " (Live)",
+        " [live]",
+        " (Live) (EP)",
+        " (Live) [Single]",
+    ]
 )
 #: Word separators, including the characters path-characters.yaml replaces.
 separators = st.sampled_from([" ", " / ", "/", ": ", "?", " ／ ", "？"])
@@ -294,7 +323,13 @@ def test_TAGSCRIPT_19_dates_script_is_idempotent(fields: dict[str, Any]) -> None
 @given(
     albums,
     st.sampled_from(
-        ["release-types.yaml", "compilation.yaml", "path-characters.yaml", "likely-type.yaml"]
+        [
+            "release-types.yaml",
+            "compilation.yaml",
+            "path-characters.yaml",
+            "likely-type.yaml",
+            "likely-live.yaml",
+        ]
     ),
 )
 def test_TAGSCRIPT_19_reference_scripts_are_idempotent(fields: dict[str, Any], name: str) -> None:

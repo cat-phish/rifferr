@@ -1,0 +1,16 @@
+# Live releases MusicBrainz doesn't mark (author, 2026-12-02): an album most of whose
+# tracks look live is proposed as Live, for review. release-types.yaml then adds the
+# " (Live)" suffix once it's accepted.
+#
+# `rf_share_live_tracks` is the share of the album's tracks (0-100) matching the
+# `live_tracks` album fact (C-ALBUM-FACTS): copy the `rifferr:` section of
+# examples/beets/live-facts.yaml into the profile's beets config. Without it, nothing is
+# proposed. Albums whose name already ends in "(Live)" are left to release-types.yaml.
+scope: album
+idempotence: fail
+actions:
+  - name: likely-live
+    when: >-
+      rf_share_live_tracks:51.. ^albumtypes:live
+      ^'album::(?i)[([]live[])]( [([](ep|single)[])])?$'
+    append_unique: { field: albumtypes, values: [live] }
