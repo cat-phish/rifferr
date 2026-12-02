@@ -7,6 +7,7 @@ plugins with import hooks left out); the step runs them as subprocesses, batch b
 
 from __future__ import annotations
 
+import asyncio
 import os
 import tempfile
 from collections.abc import Mapping
@@ -53,7 +54,9 @@ class BeetsAdoptStep:
             **(ctx.backend.command_env() if ctx.backend.capabilities.command_env else {}),
         }
         with tempfile.TemporaryDirectory(prefix="rifferr-adopt-") as scratch:
-            plan = ctx.backend.adopt_plan(path, ctx.run_id, Path(scratch))
+            ctx.log(f"looking for albums in {path}; on a large library this takes a while")
+            # In a thread: the scan reads every folder, and the run's events must keep flowing.
+            plan = await asyncio.to_thread(ctx.backend.adopt_plan, path, ctx.run_id, Path(scratch))
             todo = plan.found - plan.in_library
             ctx.log(
                 f"{plan.found} albums in {path}: {plan.in_library} already in the library, "

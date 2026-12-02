@@ -100,7 +100,8 @@ async def test_BEETS_ADOPT_2_leaves_out_albums_in_the_library_and_folders_withou
     assert run.state is RunState.succeeded, h.logs(run)
     assert h.batches(run)[0][3:] == [str(h.music / "New")]
     info = [str(d["line"]) for d in h.logs(run, "info")]
-    assert info[0] == f"2 albums in {h.music}: 1 already in the library, 1 to add as they are"
+    assert info[0] == f"looking for albums in {h.music}; on a large library this takes a while"
+    assert info[1] == f"2 albums in {h.music}: 1 already in the library, 1 to add as they are"
     assert run.steps[0].outputs == {"found": 2, "in_library": 1, "adopted": 0}
 
 
