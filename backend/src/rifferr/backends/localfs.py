@@ -82,7 +82,10 @@ def copy_file(effect: FileEffect) -> FileEffect:
     try:
         os.makedirs(folder, exist_ok=True)
     except OSError as exc:
-        raise FileMoveError(f"can't create {folder}: {exc.strerror}") from exc
+        # makedirs fails on the first folder it can't make, which may be a parent of `folder`
+        refused = exc.filename or folder
+        where = "" if refused == folder else f" (refused at {refused})"
+        raise FileMoveError(f"can't create {folder}{where}: {exc.strerror}") from exc
     if effect.mode == "move":
         try:
             os.link(src, dst)  # same filesystem: atomic, and never overwrites
