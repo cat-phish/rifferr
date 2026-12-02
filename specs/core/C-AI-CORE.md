@@ -32,6 +32,10 @@ retry, cache, preview and safety-report behaviors moved here.
   `response_format` is unsupported). `openai-compatible` takes a `base_url`, which covers
   OpenAI, Ollama, LM Studio and OpenRouter. Both call the APIs through the existing `httpx`
   dependency; no vendor SDK is added.
+- AI-CORE-24: When an `openai-compatible` server answers 400/422 naming `max_tokens`, the
+  provider MUST retry once with `max_completion_tokens` instead; naming `temperature`, once
+  without it (the model's default then applies). Any other 400 is not retried. This lets
+  OpenAI's reasoning models (gpt-5 and later) work without per-model settings (B-103).
 - AI-CORE-3: A provider MUST receive an `AIRequest` (system text, user text, output JSON
   Schema, `max_output_tokens`, `temperature`) and return an `AIResponse` holding the parsed
   JSON object, the raw text, the model name the server reports, and `usage` (input and output

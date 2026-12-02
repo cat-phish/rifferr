@@ -152,6 +152,46 @@ async def test_AI_CORE_2_openai_falls_back_to_function_call(client: httpx.AsyncC
 
 
 @respx.mock
+async def test_AI_CORE_24_openai_reasoning_model_parameters(client: httpx.AsyncClient) -> None:
+    def rejects(message: str) -> httpx.Response:
+        return httpx.Response(
+            400, json={"error": {"message": message, "type": "invalid_request_error"}}
+        )
+
+    route = respx.post("https://api.openai.com/v1/chat/completions").mock(
+        side_effect=[
+            rejects(
+                "Unsupported parameter: 'max_tokens' is not supported with this model. "
+                "Use 'max_completion_tokens' instead."
+            ),
+            rejects(
+                "Unsupported value: 'temperature' does not support 0 with this model. "
+                "Only the default (1) value is supported."
+            ),
+            httpx.Response(200, json=reply("openai_ok.json")),
+        ]
+    )
+    cfg = AIProviderConfig(name="oa", type="openai-compatible", model="gpt-5-mini")
+    got = await OpenAICompatibleProvider().complete(REQ, cfg, KEY, http(client, "api.openai.com"))
+    assert got.data == {"suggestions": [{"value": "Punk", "confidence": 0.6}]}
+    last = json.loads(route.calls[2].request.content)
+    assert last["max_completion_tokens"] == 300
+    assert "max_tokens" not in last
+    assert "temperature" not in last
+    assert last["response_format"]["type"] == "json_schema"
+
+
+@respx.mock
+async def test_AI_CORE_24_other_400_is_not_retried(client: httpx.AsyncClient) -> None:
+    route = respx.post("http://127.0.0.1:11434/v1/chat/completions").respond(
+        400, json={"error": {"message": "model 'x' not found"}}
+    )
+    with pytest.raises(AIError):
+        await OpenAICompatibleProvider().complete(REQ, LOCAL, None, http(client, "127.0.0.1"))
+    assert route.call_count == 1
+
+
+@respx.mock
 async def test_AI_CORE_2_openai_code_fenced_json_is_accepted(client: httpx.AsyncClient) -> None:
     body = reply("openai_ok.json")
     body["choices"][0]["message"]["content"] = '```json\n{"suggestions": []}\n```'

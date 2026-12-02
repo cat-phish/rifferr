@@ -16,6 +16,10 @@ from rifferr.core.profile import Secret
 FUNCTION = "answer"
 # A 400/422 whose text says the server doesn't understand structured output.
 _UNSUPPORTED = re.compile(r"(?i)response_format|json_schema|structured")
+# A 400/422 naming a parameter the model rejects (AI-CORE-24): OpenAI's reasoning models
+# want `max_completion_tokens` and take only their default temperature.
+_MAX_TOKENS = re.compile(r"\bmax_tokens\b")
+_TEMPERATURE = re.compile(r"(?i)\btemperature\b")
 
 
 class OpenAICompatibleProvider:
@@ -42,26 +46,34 @@ class OpenAICompatibleProvider:
             "temperature": request.temperature,
             "max_tokens": request.max_output_tokens,
         }
-        body = {
-            **common,
+        schema_format: dict[str, Any] = {
             "response_format": {
                 "type": "json_schema",
                 "json_schema": {"name": FUNCTION, "schema": request.output_schema},
             },
         }
-        reply = await http.post_json(url, body, headers)
-        if reply.status in (400, 422) and _UNSUPPORTED.search(reply.text):
-            body = {
-                **common,
-                "tools": [
-                    {
-                        "type": "function",
-                        "function": {"name": FUNCTION, "parameters": request.output_schema},
-                    }
-                ],
-                "tool_choice": {"type": "function", "function": {"name": FUNCTION}},
-            }
-            reply = await http.post_json(url, body, headers)
+        tool_format: dict[str, Any] = {
+            "tools": [
+                {
+                    "type": "function",
+                    "function": {"name": FUNCTION, "parameters": request.output_schema},
+                }
+            ],
+            "tool_choice": {"type": "function", "function": {"name": FUNCTION}},
+        }
+        output = schema_format
+        while True:  # each retry changes one thing, so this ends after at most three
+            reply = await http.post_json(url, {**common, **output}, headers)
+            if reply.status not in (400, 422):
+                break
+            if "max_tokens" in common and _MAX_TOKENS.search(reply.text):
+                common["max_completion_tokens"] = common.pop("max_tokens")
+            elif "temperature" in common and _TEMPERATURE.search(reply.text):
+                del common["temperature"]
+            elif output is schema_format and _UNSUPPORTED.search(reply.text):
+                output = tool_format
+            else:
+                break
         if reply.status >= 400:
             raise http.fail(reply)
         return _parse(reply, config)
