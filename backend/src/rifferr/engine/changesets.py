@@ -8,6 +8,7 @@ JOURNAL-1).
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -41,6 +42,8 @@ from rifferr.engine.journal import Journal
 
 #: (event type, data) -> None. Events go on the run's stream (CHANGESET-5).
 EmitChange = Callable[[str, dict[str, JsonValue]], None]
+
+log = logging.getLogger(__name__)
 
 
 class ProposalError(ValueError):
@@ -423,6 +426,7 @@ def _apply_files(
         final = "partial" if moved or (result is not None and result.applied) else "failed"
     if result is not None and not result.applied and error is None:
         error = "tag changes conflicted after the files moved"
+    removed = _remove_emptied(changeset, files, backend) if final == "applied" else []
     settled = entry.model_copy(
         update={
             "state": final,
@@ -453,9 +457,30 @@ def _apply_files(
                 [{"src": f.src, "dst": f.dst, "state": f.state} for f in files],
             ),
             "error": error,
+            "removed_folders": cast(list[JsonValue], removed),
         },
     )
     return ApplyOutcome(state, journal.get(settled.id), error=error)
+
+
+def _remove_emptied(
+    changeset: ChangeSet, files: Sequence[FileEffect], backend: LibraryBackend
+) -> list[str]:
+    """LIBRARY-MOVE-11: once every file moved, the source folders the move emptied go,
+    up to the library folders and the step's ``directory`` (never those themselves).
+    Copies leave their sources, so they empty nothing. Never fails the apply."""
+    sources = [f.src for f in files if f.mode == "move" and f.state == "done"]
+    if not sources:
+        return []
+    roots = [str(d) for d in backend.library_dirs()] if backend.capabilities.files else []
+    directory = (changeset.replan or {}).get("directory")
+    if isinstance(directory, str):
+        roots.append(directory)
+    try:
+        return backend.remove_emptied_folders(sources, roots)
+    except Exception:  # a folder left behind is never worth failing a finished move
+        log.warning("removing emptied folders failed", exc_info=True)
+        return []
 
 
 def _dated(changeset: ChangeSet, at: datetime) -> ChangeSet:

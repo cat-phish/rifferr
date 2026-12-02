@@ -257,6 +257,7 @@ class FakeBackend:
         self.same_filesystem = False
         """True: ``move`` effects rename in one step (``copy_file`` returns ``done``)."""
         self.set_paths_calls: list[list[FileEffect]] = []
+        self.prune_calls: list[tuple[list[str], list[str]]] = []
         """Message ``lookup`` and ``import_decided`` fail with (network errors)."""
 
     # -- building ------------------------------------------------------------
@@ -804,6 +805,12 @@ class FakeBackend:
             raise FileMoveError(f"{effect.dst} doesn't match; {effect.src} is kept")
         self.fs.pop(effect.src, None)
         return effect.model_copy(update={"state": "done"})
+
+    def remove_emptied_folders(self, sources: Sequence[str], roots: Sequence[str]) -> list[str]:
+        """Records the call; the fake's folders exist only through their files."""
+        self._need("move")
+        self.prune_calls.append((list(sources), list(roots)))
+        return []
 
     def set_paths(self, effects: Sequence[FileEffect]) -> None:
         self._need("move")

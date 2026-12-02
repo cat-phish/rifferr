@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from rifferr.backends.beets import BeetsBackend
-from rifferr.backends.localfs import TMP_SUFFIX
+from rifferr.backends.localfs import TMP_SUFFIX, remove_emptied_folders
 from rifferr.core.changeset import ChangeSet, ChangeSource, JournalEntry
 from rifferr.core.moves import ArtifactRule, MovePlan, PathFormat
 from rifferr.core.selection import Selection
@@ -216,10 +216,46 @@ def test_LIBRARY_MOVE_8_copy_leaves_originals(env: Env) -> None:
     assert all(p.startswith(os.path.realpath(env.library)) for p in env.paths())
 
 
-def test_LIBRARY_MOVE_11_empty_source_folder_is_left(env: Env) -> None:
-    env.apply(env.plan())
-    assert env.folder.is_dir()
-    assert list(env.folder.iterdir()) == []
+def test_LIBRARY_MOVE_11_emptied_album_folder_outside_the_library_is_removed(env: Env) -> None:
+    inbox = env.folder.parent
+    assert env.apply(env.plan()).state == "applied"
+    assert not env.folder.exists()
+    assert inbox.is_dir()  # outside the library: only the folder that held the files goes
+
+
+def test_LIBRARY_MOVE_11_folder_with_files_left_stays(env: Env) -> None:
+    (env.folder / "notes.txt").write_text("keep")
+    assert env.apply(env.plan(artifacts=[])).state == "applied"
+    assert (env.folder / "notes.txt").read_text() == "keep"
+
+
+def test_LIBRARY_MOVE_11_copy_removes_nothing(env: Env) -> None:
+    assert env.apply(env.plan(mode="copy")).state == "applied"
+    assert len(list(env.folder.glob("*.flac"))) == 2
+
+
+def test_LIBRARY_MOVE_11_rename_in_the_library_removes_emptied_parents_not_the_root(
+    env: Env,
+) -> None:
+    music = env.env.music
+    assert env.apply(env.plan(directory=music)).state == "applied"
+    old_artist = Path(os.path.realpath(music)) / "Beatles, The"
+    assert old_artist.is_dir()
+    env.set(albumartist="Wings")
+    assert env.apply(env.plan(directory=music)).state == "applied"
+    assert not old_artist.exists()  # album folder and its now-empty artist folder
+    assert all(Path(p).is_file() for p in env.paths())
+    assert music.is_dir()
+
+
+def test_LIBRARY_MOVE_11_never_removes_a_root(tmp_path: Path) -> None:
+    root = tmp_path / "library"
+    (root / "Artist").mkdir(parents=True)
+    removed = remove_emptied_folders(
+        [str(root / "loose.flac"), str(root / "Artist/a.flac")], [str(root)]
+    )
+    assert removed == [os.path.realpath(root / "Artist")]
+    assert root.is_dir()
 
 
 def test_LIBRARY_MOVE_12_recovery_removes_temporary_files(env: Env) -> None:
@@ -266,6 +302,7 @@ def test_LIBRARY_MOVE_13_undo_puts_files_and_paths_back(env: Env) -> None:
     before = env.paths()
     outcome = env.apply(env.plan())
     assert outcome.entry is not None
+    assert not env.folder.exists()  # removed once emptied (LIBRARY-MOVE-11); undo recreates it
     ctx = UndoContext(
         backend=env.backend,
         journal=env.journal,

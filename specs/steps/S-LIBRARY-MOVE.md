@@ -107,8 +107,16 @@ effect when this spec is Approved:
 - LIBRARY-MOVE-10: Any failure stops the album at that file. Files already `done` stay done; the
   album's lane fails with the journal entry marked `partial`, and the run log names every file
   and its state. Undo of a partial entry is allowed (LIBRARY-MOVE-13).
-- LIBRARY-MOVE-11: Source folders left empty by a `move` MUST NOT be removed by this step
-  (`files.cleanup` does that, S-FILES-CLEANUP).
+- LIBRARY-MOVE-11: (Amended, approved by the author 2026-12-01, B-120; was: never remove
+  source folders.) Once every file of an album's FileChangeSet is `done` in `move` mode, the
+  engine MUST remove the source folders the move left empty: each moved file's own folder,
+  then its parents while they lie inside a library folder (beets `directory`) or the step's
+  `directory`. It MUST NOT remove one of those roots, a folder with anything left in it (no
+  clutter deletion), or any folder after a `copy` or a partial/failed apply. Removal never
+  fails the apply; the removed folders are listed in `changeset.applied` as
+  `removed_folders`. Undo recreates folders as it moves files back (LIBRARY-MOVE-13).
+  Folders outside these roots (staging) keep their parents for `files.cleanup`
+  (S-FILES-CLEANUP).
 
 ### Recovery and undo
 - LIBRARY-MOVE-12: On worker start, a journal entry left in `planned` or `copied` state MUST be

@@ -305,6 +305,30 @@ def test_LIBRARY_MOVE_10_failure_on_the_first_file_changes_nothing(lib: Lib) -> 
     assert outcome.state == "conflicted"
 
 
+def test_LIBRARY_MOVE_11_finished_move_removes_emptied_folders_up_to_the_roots(
+    lib: Lib,
+) -> None:
+    [plan] = lib.plans()
+    cs = lib.changeset(plan).model_copy(update={"replan": {"directory": "/elsewhere"}})
+    assert lib.apply(cs).state == "applied"
+    [(sources, roots)] = lib.backend.prune_calls
+    assert sources == [f.src for f in plan.files]
+    assert roots == [*(str(d) for d in lib.backend.library_dirs()), "/elsewhere"]
+    [(_, applied)] = [e for e in lib.events if e[0] == "changeset.applied"]
+    assert applied["removed_folders"] == []
+
+
+def test_LIBRARY_MOVE_11_copy_removes_no_folder(lib: Lib) -> None:
+    assert lib.move("copy").state == "applied"
+    assert lib.backend.prune_calls == []
+
+
+def test_LIBRARY_MOVE_11_partial_move_removes_no_folder(lib: Lib) -> None:
+    lib.backend.fail_files[f"{SRC}/02 T2.flac"] = "disk full"
+    assert lib.move().state == "partially_applied"
+    assert lib.backend.prune_calls == []
+
+
 def _stamp(lib: Lib) -> list[TargetChange]:
     album = TargetRef(scope="album", id=lib.album.id)
     return [TargetChange(target=album, changes=[FieldChange(field="date_added", new="2026-11-18")])]

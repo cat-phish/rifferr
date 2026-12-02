@@ -396,6 +396,12 @@ class LibraryBackend(Protocol):
         """Point the library at each tracked effect's ``dst`` (items, album art)."""
         ...
 
+    def remove_emptied_folders(self, sources: Sequence[str], roots: Sequence[str]) -> list[str]:
+        """After an album's files all moved: remove the folders ``sources`` left empty,
+        each source's own folder and then its parents while inside one of ``roots``,
+        never a root itself (LIBRARY-MOVE-11). Returns the removed folders."""
+        ...
+
     def file_sha256(self, path: str) -> str | None:
         """The file's SHA-256, or ``None`` if it doesn't exist."""
         ...

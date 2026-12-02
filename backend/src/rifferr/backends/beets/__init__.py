@@ -536,6 +536,10 @@ class BeetsBackend:
         self._writable("move files")
         return localfs.remove_source(effect)
 
+    def remove_emptied_folders(self, sources: Sequence[str], roots: Sequence[str]) -> list[str]:
+        self._writable("move files")
+        return localfs.remove_emptied_folders(list(sources), list(roots))
+
     def set_paths(self, effects: Sequence[FileEffect]) -> None:
         self._writable("move files")
         with self.library() as lib:

@@ -141,3 +141,27 @@ def reconcile_file(effect: FileEffect) -> FileEffect:
         return effect.model_copy(update={"state": "planned"})
     state = "copied" if os.path.lexists(effect.src) else "done"
     return effect.model_copy(update={"state": state})
+
+
+def remove_emptied_folders(sources: list[str], roots: list[str]) -> list[str]:
+    """Remove the folders ``sources`` (moved-away files) left empty (LIBRARY-MOVE-11): each
+    source's own folder, then its parents while they are inside one of ``roots`` (the
+    library folders). Never a root, never a folder with anything left in it. Returns the
+    removed folders."""
+    real_roots = {os.path.realpath(r) for r in roots}
+    candidates: set[str] = set()
+    for src in sources:
+        folder = os.path.realpath(posixpath.dirname(src))
+        candidates.add(folder)
+        parent = posixpath.dirname(folder)
+        while parent != folder and any(parent.startswith(r + "/") for r in real_roots):
+            candidates.add(parent)
+            folder, parent = parent, posixpath.dirname(parent)
+    removed: list[str] = []
+    for folder in sorted(candidates - real_roots, key=lambda p: (-p.count("/"), p)):
+        try:
+            os.rmdir(folder)  # only ever removes an empty folder
+        except OSError:
+            continue  # not empty, gone, busy (a mount point): leave it
+        removed.append(folder)
+    return removed
