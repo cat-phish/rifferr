@@ -35,7 +35,7 @@ def accept_all(h: Harness, run: Run) -> None:
         h.engine.changesets.set_state(stored.changeset.id, "applied", resolved_by="test")
 
 
-async def resume(h: Harness, run: Run, src: str) -> Run:
+async def resume(h: Harness, run: Run, src: str, *, at: str | None = None) -> Run:
     """What the worker does on a resume job: a fresh engine over the same stores."""
     engine = Engine(
         StepTypeRegistry(ALL),
@@ -65,6 +65,9 @@ async def resume(h: Harness, run: Run, src: str) -> Run:
         last_seq=run.last_seq,
     )
     engine.restore_steps(again, {r.id: r for r in run.steps if r.passes})
+    if at is not None:  # interrupted by a shutdown (WORKER-14)
+        await engine.execute(again, resume_at=at)
+        return again
     assert run.suspended_after is not None
     await engine.execute(again, resume_after=run.suspended_after)
     return again
@@ -378,3 +381,18 @@ async def test_WORKFLOW_8_a_steps_own_when_resolves_expressions(h: Harness) -> N
     await h.engine.execute(run)
     assert run.state is RunState.succeeded
     assert h.logs(run)[-1] == "seen: B"
+
+
+async def test_WORKER_14_interrupted_run_resumes_at_the_next_step(h: Harness) -> None:
+    from tests.engine.test_run import interrupted_run
+
+    run = await interrupted_run(h)
+    src = (
+        "name: x\nsteps:\n"
+        "  - {id: a, uses: test.gated}\n"
+        "  - {id: b, uses: test.echo, with: {message: later}}\n"
+    )
+    again = await resume(h, run, src, at="b")
+    assert again.state == RunState.succeeded
+    started = [e.step_id for e in h.events(run) if e.type == "run.step.started"]
+    assert started == ["a", "b"]  # a ran once

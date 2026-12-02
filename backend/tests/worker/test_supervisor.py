@@ -17,7 +17,16 @@ from rifferr.profile_store import config_root, create_profile
 from rifferr.trust import workflow_hash
 from rifferr.worker.supervisor import WorkerSupervisor
 from tests.api.test_covers_api import review
-from tests.worker.conftest import ECHO, FAKE_WORKER, PID, SLOW, Sup, block, set_idle_timeout
+from tests.worker.conftest import (
+    ECHO,
+    FAKE_WORKER,
+    PID,
+    SLOW,
+    Sup,
+    block,
+    set_idle_timeout,
+    wf,
+)
 
 
 async def _pid_of(sup: Sup, profile: str = "main") -> int:
@@ -217,12 +226,70 @@ async def test_WORKER_7_idle_worker_exits_cleanly(sup: Sup) -> None:
 # -- WORKER-8: shutdown --------------------------------------------------------------
 
 
-async def test_WORKER_8_shutdown_cancels_cooperatively(sup: Sup) -> None:
-    run_id = await sup.submit(SLOW)
-    await sup.wait_for(run_id, "run.step.started")
+TWO_STEPS = wf(
+    "{id: a, uses: test.block, with: {seconds: 0.5}}",
+    "{id: b, uses: test.echo, with: {message: hi}}",
+)
+
+
+def run_job_state(sup: Sup, run_id: str) -> str:
+    return next(j.state for j in sup.db.jobs("main") if j.run == run_id and j.kind == "run")
+
+
+async def test_WORKER_14_shutdown_interrupts_after_the_step_then_resumes(
+    sup: Sup, tmp_path: Path
+) -> None:
+    run_id = await sup.submit(TWO_STEPS)
+    await sup.wait_for(run_id, "run.step.log")  # step a is running
     await sup.supervisor.shutdown()
-    assert (await sup.finished(run_id)).data["status"] == "cancelled"
+    interrupted = await sup.wait_for(run_id, "run.interrupted")
+    assert interrupted.data["at"] == "b"
+    assert not [e for e in sup.events(run_id) if e.type == "run.finished"]
+    assert run_job_state(sup, run_id) == "queued"
     assert sup.supervisor.worker_pid("main") is None
+
+    restarted = Sup(tmp_path)  # same app DB: the next server start
+    restarted.supervisor.start()  # WORKER-15 (b): wakes the profile's worker
+    try:
+        finished = await restarted.finished(run_id)
+        assert finished.data["status"] == "succeeded"
+        started = [e.step_id for e in sup.events(run_id) if e.type == "run.step.started"]
+        assert started == ["a", "b"]  # a is not run again
+    finally:
+        await restarted.supervisor.shutdown()
+
+
+async def test_WORKER_15_running_jobs_of_a_killed_server_fail_at_start(
+    sup: Sup, tmp_path: Path
+) -> None:
+    run_id = await sup.submit(ECHO)
+    await sup.finished(run_id)
+    await sup.supervisor.shutdown()
+    # What a server killed mid-run leaves behind: the job row still says running.
+    sup.db._conn.execute(  # pyright: ignore[reportPrivateUsage]
+        "UPDATE jobs SET state = 'running', finished_at = NULL WHERE run_id = ?", (run_id,)
+    )
+    restarted = Sup(tmp_path)
+    restarted.supervisor.start()
+    try:
+        assert run_job_state(sup, run_id) == "failed"
+        last = [e for e in sup.events(run_id) if e.type == "run.finished"][-1]
+        assert last.data["reason"] == "server_stopped"
+    finally:
+        await restarted.supervisor.shutdown()
+
+
+async def test_WORKER_15_queued_jobs_run_at_start(sup: Sup, tmp_path: Path) -> None:
+    await sup.supervisor.shutdown()
+    # A request queued while no worker ran (e.g. just before the last shutdown).
+    payload: dict[str, object] = {"source": ECHO, "source_name": "wf.yaml", "trusted": True}
+    run_id = sup.db.submit("main", payload).run  # pyright: ignore[reportArgumentType]
+    restarted = Sup(tmp_path)
+    restarted.supervisor.start()
+    try:
+        assert (await restarted.finished(run_id)).data["status"] == "succeeded"
+    finally:
+        await restarted.supervisor.shutdown()
 
 
 async def test_WORKER_8_unresponsive_worker_is_killed_after_grace(sup: Sup) -> None:

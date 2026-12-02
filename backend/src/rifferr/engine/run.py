@@ -22,8 +22,15 @@ class RunState(StrEnum):
 
 _ALLOWED: dict[RunState, frozenset[RunState]] = {
     RunState.queued: frozenset({RunState.running, RunState.cancelled}),
+    # F-WORKER WORKER-14: running -> queued when a server shutdown interrupts the run.
     RunState.running: frozenset(
-        {RunState.succeeded, RunState.failed, RunState.cancelled, RunState.waiting_review}
+        {
+            RunState.succeeded,
+            RunState.failed,
+            RunState.cancelled,
+            RunState.waiting_review,
+            RunState.queued,
+        }
     ),
     # RUN-14: suspended on holds (pending ChangeSets, review gates), no worker held.
     RunState.waiting_review: frozenset({RunState.queued, RunState.cancelled}),

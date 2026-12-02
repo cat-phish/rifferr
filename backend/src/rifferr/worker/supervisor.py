@@ -69,7 +69,7 @@ from rifferr.workflow_calls import called_hashes
 
 log = logging.getLogger("rifferr.worker")
 
-STOP_GRACE = 10.0
+STOP_GRACE = 20.0  # WORKER-8; the image documents a 30 s stop timeout
 """Seconds a worker gets to exit after a stop request (WORKER-8)."""
 WATCHDOG_INTERVAL = 1.0
 GATE_CHECK_INTERVAL = 60.0
@@ -80,7 +80,9 @@ Listener = Callable[[Event], None]
 ProblemListener = Callable[[str, str, str | None], None]
 """profile, reason (``worker_crashed`` / ``worker_hung`` / ``worker_failed_to_start``),
 error text."""
-ExitReason = Literal["worker_crashed", "worker_hung", "worker_failed_to_start", "server_shutdown"]
+ExitReason = Literal[
+    "worker_crashed", "worker_hung", "worker_failed_to_start", "server_shutdown", "server_stopped"
+]
 
 
 @dataclass
@@ -123,6 +125,7 @@ class WorkerSupervisor:
         self.gate_check_interval = gate_check_interval
         self._clock = clock or (lambda: datetime.now(UTC))
         self._gate_timer: asyncio.Task[None] | None = None
+        self._startup: list[asyncio.Task[None]] = []  # WORKER-15 wakes
         self._gates_changed = asyncio.Event()
 
     def default_command(self, profile: str) -> list[str]:
@@ -975,13 +978,20 @@ class WorkerSupervisor:
         return decided
 
     def start(self) -> None:
-        """Start background work: the review-gate deadline timer (REVIEW-9). First cancel
-        what ended runs left pending, since nobody can decide it any more."""
+        """Start background work: the review-gate deadline timer (REVIEW-9). First fail
+        runs a server that stopped without a clean shutdown left running (WORKER-15), then
+        cancel what ended runs left pending, since nobody can decide it any more. Wake a
+        worker for each profile with queued jobs (interrupted runs resume, WORKER-14)."""
+        for profile in self.db.profiles_with_jobs("running"):
+            log.warning("profile %s: failing jobs a stopped server left running", profile)
+            self._fail_running(profile, "server_stopped", "the server stopped during this run")
         for run_id in self.db.ended_runs_with_pending_items():
             log.warning("run %s has ended; cancelling the reviews it left pending", run_id)
             cancel_pending_items(self.db, run_id)
         if self._gate_timer is None:
             self._gate_timer = asyncio.create_task(self._gate_timer_loop())
+        for profile in self.db.profiles_with_jobs("queued"):
+            self._startup.append(asyncio.create_task(self._wake(profile)))
 
     async def _gate_timer_loop(self) -> None:
         while not self._shutting_down:
@@ -1068,6 +1078,10 @@ class WorkerSupervisor:
             with contextlib.suppress(asyncio.CancelledError):
                 await self._gate_timer
             self._gate_timer = None
+        for task in self._startup:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await task
         handles = list(self._workers.values())
         for handle in handles:
             handle.stopping = True
@@ -1157,6 +1171,18 @@ class WorkerSupervisor:
                 handle.kill_reason = "worker_hung"
                 _kill_group(handle.proc.pid)
 
+    def _fail_running(self, profile: str, reason: ExitReason, error: str) -> None:
+        """WORKER-6, -15: fail the profile's running jobs; their runs end ``failed``."""
+        for job in self.db.fail_jobs(profile, ["running"], reason):
+            if job.kind != "run":
+                # e.g. a review decision: its run stays waiting_review
+                self._job_failed(job, reason)
+                continue
+            cancel_pending_items(self.db, job.run)
+            seq = self.db.last_seq(job.run) + 1
+            data: dict[str, JsonValue] = {"status": "failed", "reason": reason, "error": error}
+            self._persist(self._event(job.run, seq, "run.finished", data))
+
     async def _on_exit(self, handle: _Handle) -> None:
         code = handle.proc.returncode
         # Whatever it left behind in its process group goes too.
@@ -1166,22 +1192,14 @@ class WorkerSupervisor:
         if not handle.ready:
             reason = "worker_failed_to_start"
             error = handle.start_error or f"worker exited with status {code} before it was ready"
-        for job in self.db.fail_jobs(handle.profile, ["running"], reason):
-            if job.kind != "run":
-                # e.g. a review decision: its run stays waiting_review
-                self._job_failed(job, reason)
-                continue
-            cancel_pending_items(self.db, job.run)
-            seq = self.db.last_seq(job.run) + 1
-            data: dict[str, JsonValue] = {"status": "failed", "reason": reason, "error": error}
-            self._persist(self._event(job.run, seq, "run.finished", data))
+        self._fail_running(handle.profile, reason, error)
         if not handle.ready:
             # Don't respawn in a loop: a worker that can't start fails the whole queue.
             for job in self.db.fail_jobs(handle.profile, ["queued"], error):
                 if job.kind != "run":
                     self._job_failed(job, error)
                     continue
-                data = {"status": "failed", "reason": reason, "error": error}
+                data: dict[str, JsonValue] = {"status": "failed", "reason": reason, "error": error}
                 seq = self.db.last_seq(job.run) + 1
                 self._persist(self._event(job.run, seq, "run.finished", data))
         handle.exited.set()

@@ -13,7 +13,7 @@ from rifferr.engine import (
     RunValidationError,
 )
 from tests.engine.conftest import Harness
-from tests.engine.steps import SlowStep
+from tests.engine.steps import GatedStep, SlowStep
 
 TWO = """\
 name: two
@@ -34,7 +34,8 @@ steps:
         (["running", "cancelled"], True),
         (["cancelled"], True),
         (["succeeded"], False),
-        (["running", "queued"], False),
+        (["running", "queued"], True),  # interrupted by a shutdown (WORKER-14)
+        (["running", "queued", "succeeded"], False),
         (["running", "succeeded", "running"], False),
         (["running", "running"], False),
     ],
@@ -358,6 +359,31 @@ async def _start_slow(h: Harness, cooperative: bool) -> tuple[Run, asyncio.Task[
     task = asyncio.create_task(h.engine.execute(run))
     await asyncio.wait_for(SlowStep.started.wait(), 1)
     return run, task
+
+
+async def interrupted_run(h: Harness) -> Run:
+    """A run interrupted while its first step ran (WORKER-14)."""
+    GatedStep.started, GatedStep.release = asyncio.Event(), asyncio.Event()
+    src = (
+        "name: x\nsteps:\n"
+        "  - {id: a, uses: test.gated}\n"
+        "  - {id: b, uses: test.echo, with: {message: later}}\n"
+    )
+    run = h.run(src)
+    task = asyncio.create_task(h.engine.execute(run))
+    await asyncio.wait_for(GatedStep.started.wait(), 1)
+    h.engine.interrupt(run.id)
+    GatedStep.release.set()
+    await asyncio.wait_for(task, 1)
+    assert run.state == RunState.queued
+    assert [s.status for s in run.steps] == ["succeeded", "pending"]
+    assert h.events(run)[-1].type == "run.interrupted"
+    assert h.events(run)[-1].data == {"at": "b"}
+    return run
+
+
+async def test_WORKER_14_interrupt_finishes_the_step_then_requeues(h: Harness) -> None:
+    await interrupted_run(h)
 
 
 async def test_RUN_8_cooperative_cancel(h: Harness) -> None:

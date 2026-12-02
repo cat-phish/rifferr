@@ -124,22 +124,6 @@ async def test_WORKER_7_no_idle_timeout_keeps_serving(tmp_path: Path) -> None:
     await asyncio.wait_for(task, 2)
 
 
-async def test_WORKER_8_stop_cancels_the_current_run(tmp_path: Path) -> None:
-    h = Harness(tmp_path)
-    run_id = h.submit(SLOW)
-    queued = h.submit(ECHO)
-    task = asyncio.create_task(h.worker.serve(h.queue))
-    await h.until(run_id, "run.step.started")
-    h.queue.put_nowait(WorkerCommand(kind="stop", profile="main"))
-    await asyncio.wait_for(task, 3)
-    job = h.db.job_for_run(run_id)
-    assert job is not None
-    assert job.state == "cancelled"
-    still = h.db.job_for_run(queued)
-    assert still is not None
-    assert still.state == "queued"  # left for the next worker
-
-
 @pytest.mark.parametrize(
     ("text", "expected"),
     [("", 600), ("worker: { idle_timeout: null }\n", None), ("worker: { idle_timeout: 30 }\n", 30)],

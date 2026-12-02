@@ -33,6 +33,7 @@ const RUN_EVENTS = [
   "run.step.finished",
   "run.waiting_review",
   "run.resumed",
+  "run.interrupted",
   "run.settings_changed",
   "run.finished",
   "lane.started",

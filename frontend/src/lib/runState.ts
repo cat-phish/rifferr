@@ -55,6 +55,10 @@ export function applyEvent(view: RunView, e: RunEvent): RunView {
     case "run.waiting_review":
       next.status = "waiting_review";
       break;
+    case "run.interrupted":
+      // WORKER-14: a server shutdown stopped it between steps; it resumes on the next start.
+      next.status = "queued";
+      break;
     case "run.settings_changed": {
       // SETTINGS-9: the run resumed with settings saved since its previous job.
       const sections = Array.isArray(e.data.sections) ? e.data.sections.map(String) : [];

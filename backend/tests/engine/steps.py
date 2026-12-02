@@ -114,6 +114,24 @@ class SlowStep:
         return StepResult()
 
 
+class GatedStep:
+    """Runs until the test sets ``release`` (WORKER-14: a step that ends on its own)."""
+
+    name = "test.gated"
+    run_level = True
+    params_model = _P
+    requires = BackendCapabilities()
+    started: asyncio.Event | None = None
+    release: asyncio.Event | None = None
+
+    async def run(self, ctx: StepContext) -> StepResult:
+        assert GatedStep.started is not None
+        assert GatedStep.release is not None
+        GatedStep.started.set()
+        await GatedStep.release.wait()
+        return StepResult()
+
+
 class CrashStep:
     name = "test.crash"
     run_level = True  # LANES-6: runs without albums
@@ -294,6 +312,7 @@ class SeenStep:
 
 
 ALL = [
+    GatedStep(),
     HoldStep(),
     HoldPassStep(),
     RemoveStep(),

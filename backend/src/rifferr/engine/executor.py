@@ -185,6 +185,8 @@ class _RunState:
         self.previous_settings: dict[str, str] | None = None
         """Names of the variables this run's caller set (SEC-21)."""
         self.cancel = asyncio.Event()
+        self.interrupt = False
+        """Stop before the next step and requeue (F-WORKER WORKER-14)."""
         self.holds: dict[str, list[str]] = {}
         """step id -> ChangeSet ids it proposed that wait for review (CHANGESET-7)."""
         self.gates: dict[str, list[str]] = {}
@@ -378,6 +380,12 @@ class Engine:
         if not state.run.finished:
             state.cancel.set()
 
+    def interrupt(self, run_id: str) -> None:
+        """Let the current step finish, then stop and requeue the run (WORKER-14)."""
+        state = self._state[run_id]
+        if not state.run.finished:
+            state.interrupt = True
+
     def restore_steps(self, run: Run, records: Mapping[str, StepRecord]) -> None:
         """Put back the records of steps a resumed run already ran (RUN-14, LANES-4)."""
         for i, record in enumerate(run.steps):
@@ -385,7 +393,12 @@ class Engine:
                 run.steps[i] = records[record.id]
 
     async def execute(
-        self, run: Run, *, resume_after: str | None = None, retried: list[str] | None = None
+        self,
+        run: Run,
+        *,
+        resume_after: str | None = None,
+        resume_at: str | None = None,
+        retried: list[str] | None = None,
     ) -> None:
         """Run the steps as passes over the run's lanes (C-LANES LANES-3).
 
@@ -402,10 +415,14 @@ class Engine:
         ids = [s.id for s in specs]
         if resume_after is not None and resume_after not in ids:
             raise ValueError(f"run {run.id} has no step {resume_after!r} to resume after")
-        resuming = resume_after is not None
+        if resume_at is not None and resume_at not in ids:
+            raise ValueError(f"run {run.id} has no step {resume_at!r} to resume at")
+        resuming = resume_after is not None or resume_at is not None
         lanes = self.lanes.load(run.id) if resuming else {}
         state.lanes = lanes
-        if resume_after is not None:
+        if resume_at is not None:  # interrupted (WORKER-14): lanes are where they were
+            self._release_lanes(state)
+        elif resume_after is not None:
             if not lanes:  # suspended before C-LANES: every album resumes together
                 self._legacy_lanes(state, ids, resume_after)
             else:
@@ -438,7 +455,12 @@ class Engine:
                 run,
                 "run.resumed",
                 None,
-                {"after": resume_after, "lanes": cast(list[JsonValue], list(resumed)), **stamp},
+                {
+                    "after": resume_after,
+                    "at": resume_at,
+                    "lanes": cast(list[JsonValue], list(resumed)),
+                    **stamp,
+                },
             )
             self._report_settings_change(state)
         start = 0
@@ -448,10 +470,15 @@ class Engine:
                 for lane in lanes.values()
                 if lane.state == "active" and lane.position is not None
             ]
+            if resume_at is not None:
+                positions.append(ids.index(resume_at))
             start = min(positions, default=len(ids))
         outcome = RunState.succeeded
         for index in range(start, len(specs)):
             spec, record = specs[index], run.steps[index]
+            if state.interrupt:
+                self._interrupted(run, state, spec.id)
+                return
             nxt = ids[index + 1] if index + 1 < len(ids) else None
             self._discover(state, spec.id)
             pass_lanes = [
@@ -493,6 +520,12 @@ class Engine:
                 record.status = "skipped"
         run.transition(outcome)
         self._finish(run, state)
+
+    def _interrupted(self, run: Run, state: _RunState, at: str) -> None:
+        """WORKER-14: stop before ``at``; lanes keep their places for the resume."""
+        self.lanes.save(run.id, state.lanes.values())
+        run.transition(RunState.queued)
+        self._emit(run, "run.interrupted", None, {"at": at})
 
     # -- lanes (C-LANES) -------------------------------------------------------
 

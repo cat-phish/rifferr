@@ -17,6 +17,7 @@ ENGINE_EVENTS = frozenset(
         "run.step.started",
         "run.step.finished",
         "run.waiting_review",
+        "run.interrupted",  # F-WORKER WORKER-14
         "run.finished",
         # C-CHANGESET (CHANGESET-5)
         "changeset.proposed",

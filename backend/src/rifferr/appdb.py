@@ -278,10 +278,22 @@ class AppDB:
         """running -> waiting_review until ``holds`` (ChangeSet ids) and ``gates`` (review
         gate ids) are resolved; the run then resumes after step ``after`` (RUN-14)."""
         cur = self._conn.execute(
-            "UPDATE jobs SET state = 'waiting_review', payload = json_set(payload,"
+            "UPDATE jobs SET state = 'waiting_review', payload = json_set("
+            "json_remove(payload, '$.resume_at'),"
             " '$.resume_after', ?, '$.holds', json(?), '$.gates', json(?))"
             " WHERE run_id = ? AND kind = 'run' AND state = 'running'",
             (after, json.dumps(holds), json.dumps(gates or []), run_id),
+        )
+        return cur.rowcount == 1
+
+    def interrupt(self, run_id: str, at: str) -> bool:
+        """running -> queued, resuming at step ``at`` (F-WORKER WORKER-14). A resume
+        point from an earlier review suspension no longer applies."""
+        cur = self._conn.execute(
+            "UPDATE jobs SET state = 'queued', claimed_at = NULL,"
+            " payload = json_remove(json_set(payload, '$.resume_at', ?), '$.resume_after')"
+            " WHERE run_id = ? AND kind = 'run' AND state = 'running'",
+            (at, run_id),
         )
         return cur.rowcount == 1
 
@@ -371,7 +383,8 @@ class AppDB:
         ``resume_after`` with ``payload`` (the old one with the retry's changes)."""
         cur = self._conn.execute(
             "UPDATE jobs SET state = 'queued', claimed_at = NULL, finished_at = NULL,"
-            " error = NULL, workflow_hash = ?, payload = json_set(?, '$.resume_after', ?)"
+            " error = NULL, workflow_hash = ?,"
+            " payload = json_set(json_remove(?, '$.resume_at'), '$.resume_after', ?)"
             " WHERE run_id = ? AND kind = 'run' AND state IN ('failed', 'succeeded')",
             (workflow_hash, json.dumps(payload), resume_after, run_id),
         )
@@ -410,6 +423,12 @@ class AppDB:
             (_now(), run_id),
         )
         return cur.rowcount == 1
+
+    def profiles_with_jobs(self, state: JobState) -> list[str]:
+        rows = self._conn.execute(
+            "SELECT DISTINCT profile FROM jobs WHERE state = ? ORDER BY profile", (state,)
+        ).fetchall()
+        return [str(r[0]) for r in rows]
 
     def fail_jobs(self, profile: str, states: Iterable[JobState], error: str) -> list[Job]:
         """Fail every job of ``profile`` in ``states``; return them as they were."""

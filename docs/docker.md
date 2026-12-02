@@ -93,8 +93,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends flac \
 
 ## Stopping
 
-`docker stop` sends `SIGTERM`; Rifferr stops the server cleanly. Keep `stop_grace_period`
-at 30 s or more.
+`docker stop` sends `SIGTERM`. A run that is busy finishes the step it is in (up to 20 s),
+then stops and continues with the next step when the container starts again; albums waiting
+in review keep waiting. A step that takes longer is stopped with it, and its run shows as
+failed after the restart: retry its albums from the run page. Keep `stop_grace_period`
+(Unraid: `--stop-timeout`) at 30 s or more.
 
 ## Unraid
 

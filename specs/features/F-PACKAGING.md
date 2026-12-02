@@ -163,5 +163,5 @@ today.
 - [x] Rootless Docker and Podman: default IDs and docs (PACKAGING-14, -15)
 - [x] Read-only, capability-free container; port exposure docs (PACKAGING-16, -17)
 - [x] Unraid template and docs (PACKAGING-18)
-- [ ] Graceful stop and health check in the image (health check and clean SIGTERM stop done; pause and resume of running steps not checked)
+- [x] Graceful stop and health check in the image; runs resume on the next start (F-WORKER WORKER-14, -15)
 - [x] Release CI with smoke tests (not yet run on GitHub)

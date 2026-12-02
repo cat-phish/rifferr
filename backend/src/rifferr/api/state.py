@@ -22,7 +22,7 @@ from rifferr.triggers import TriggerManager
 from rifferr.worker.previews import PreviewSupervisor
 from rifferr.worker.supervisor import WorkerSupervisor
 
-RUN_LEVEL_EVENTS = frozenset({"run.started", "run.finished"})
+RUN_LEVEL_EVENTS = frozenset({"run.started", "run.interrupted", "run.finished"})
 #: Also on ``/api/events``, so the review queue updates without polling (REVIEW-QUEUE-10).
 REVIEW_EVENTS = frozenset(
     {

@@ -252,7 +252,7 @@ class Worker:
     def _handle(self, command: WorkerCommand | None) -> bool:
         """Apply a command; return True when the worker must stop."""
         if command is None:  # stdin closed: the server is gone
-            self._cancel_current()
+            self._interrupt_current()
             return True
         if command.profile != self.profile.name:
             self.send(
@@ -263,8 +263,8 @@ class Worker:
                 )
             )
             return False
-        if command.kind == "stop":
-            self._cancel_current()
+        if command.kind == "stop":  # WORKER-8, -14: finish the step, resume next start
+            self._interrupt_current()
             return True
         if (
             command.kind == "cancel_run"
@@ -273,6 +273,10 @@ class Worker:
         ):
             self._cancel_current()
         return False  # start_run: the loop claims queued jobs itself
+
+    def _interrupt_current(self) -> None:
+        if self._engine is not None and self._run is not None:
+            self._engine.interrupt(self._run.id)
 
     def _cancel_current(self) -> None:
         if self._engine is not None and self._run is not None:
@@ -367,8 +371,11 @@ class Worker:
         assert isinstance(run_vars, dict)
         resume_after = payload.get("resume_after")
         assert resume_after is None or isinstance(resume_after, str)
+        resume_at = payload.get("resume_at")  # interrupted by a shutdown (WORKER-14)
+        assert resume_at is None or isinstance(resume_at, str)
+        resuming = resume_after is not None or resume_at is not None
         settings = self._current_settings()  # saved settings apply from here (SETTINGS-4)
-        history = self.db.events_since(job.run, 0) if resume_after is not None else []
+        history = self.db.events_since(job.run, 0) if resuming else []
         engine = Engine(
             self.registry,
             _ForwardSink(self.send, self._sent, self._record_run_state),
@@ -410,11 +417,11 @@ class Worker:
                 watched=lambda: watched_folders(self.profile),
                 imported=lambda path: self._supersede_imports(path, job.run),
                 calls=stored_calls(wf, doc, payload),
-                last_seq=self._next_seq(job.run) - 1 if resume_after else 0,
+                last_seq=self._next_seq(job.run) - 1 if resuming else 0,
                 settings=section_hashes(settings),
                 previous_settings=previous_settings(history),
             )
-            if resume_after is not None:
+            if resuming:
                 engine.restore_steps(run, step_records(history))
         except (WorkflowLoadError, RunValidationError) as exc:
             self._fail_unstarted(job, str(exc))
@@ -429,10 +436,13 @@ class Worker:
             await engine.execute(
                 run,
                 resume_after=resume_after,
+                resume_at=resume_at,
                 retried=[str(k) for k in retried] if isinstance(retried, list) else None,
             )
             # Normally already done by _record_run_state; this covers anything missed.
-            if run.state is RunState.waiting_review:
+            if run.state is RunState.queued:
+                pass  # interrupted: run.interrupted queued the job again (WORKER-14)
+            elif run.state is RunState.waiting_review:
                 assert run.suspended_after is not None
                 self.db.suspend(job.run, run.suspended_after, run.holds, run.gates)
             else:
@@ -456,6 +466,10 @@ class Worker:
             status = event.data.get("status")
             if status in ("succeeded", "failed", "cancelled"):
                 self.db.finish(event.run_id, status)  # type: ignore[arg-type]
+        elif event.type == "run.interrupted":
+            at = event.data.get("at")
+            if isinstance(at, str):
+                self.db.interrupt(event.run_id, at)
         elif event.type == "run.waiting_review":
             after, holds = event.data.get("after"), event.data.get("changesets")
             gates = event.data.get("gates") or []

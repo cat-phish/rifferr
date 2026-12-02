@@ -13,7 +13,7 @@ album) arrive in M2.
 
 M1 addition RUN-14 (run suspension on holds, state `waiting_review`) is specified in [S-REVIEW](../steps/S-REVIEW.md) (approved 2026-11-11), generalizing C-CHANGESET CHANGESET-7.
 ## Behavior
-- RUN-1: A run MUST move through states `queued → running → (succeeded | failed | cancelled)`; any other transition MUST raise.
+- RUN-1: A run MUST move through states `queued → running → (succeeded | failed | cancelled)`; any other transition MUST raise. Exceptions: `waiting_review` (RUN-14), and `running → queued` when a server shutdown interrupts the run (F-WORKER WORKER-14).
 - RUN-2: Steps MUST execute in file order. Before each step, the engine MUST interpolate its `with:` values (C-WORKFLOW) and evaluate its selection; a step with a `when:` condition acts only on targets for which `backend.matches` is true.
 - RUN-3: Step types MUST be discovered through the `rifferr.steps` entry-point group; built-in steps MUST be registered the same way (AGENTS.md non-negotiable 7).
 - RUN-4: A step type MUST provide a parameter model, the backend capabilities it requires, and an async `run(ctx)` that reports progress only through `ctx.emit(...)`.
