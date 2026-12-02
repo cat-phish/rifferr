@@ -79,6 +79,7 @@ through a reverse proxy's user header is B-082.
   a configured extra host, as `https://` unless `--http`, so a code made over SSH on the
   server opens on another machine. A code session is a session like any other
   (SECURITY-15).
+- SECURITY-22: The `https_required` message on both sign-in pages MUST name the plain-http way in for the address the browser is on: `rifferr sign-in --host <that address> --http`, and its `docker exec -it rifferr …` form. `rifferr sign-in` MUST note on stderr, when it prints an `https://` link, that `--http` is for an address with no https in front of it, and when it prints a loopback link, that the link opens only on the server itself (`--host`). The rule of SECURITY-20 is unchanged (author, 2026-12-01).
 - SECURITY-14: A profile's beets config that runs code (`pluginpath` non-empty, or plugins `inline` or `hook`; `config.yaml` plus its `include:` files, read as plain YAML) MUST be loaded by the worker only if its SHA-256 over those files (prefixed `rifferr beets-config v1`) is trusted for that profile in `trusted_files`. Otherwise the worker fails to start with a message naming the keys and `rifferr trust-config PROFILE`. Trust is granted only by `rifferr trust-config` (CLI-17) or `POST /api/profiles/{p}/beets-config/trust` (API-19), under SECURITY-12; any change to those files changes the hash and resets it (BEETS-IMPORT-18).
 
 ## Interfaces

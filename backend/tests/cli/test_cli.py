@@ -190,6 +190,17 @@ def test_SECURITY_21_sign_in_prints_a_link_for_a_host(
     assert capsys.readouterr().out.startswith("http://rifferr.home.lan:8080/auth/exchange?token=")
 
 
+def test_SECURITY_22_sign_in_says_when_to_use_http(
+    server: Server, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli("sign-in", "--host", "tower:8766") == 0
+    assert "add --http if nothing serves https at tower:8766" in capsys.readouterr().err
+    assert cli("sign-in", "--host", "tower:8766", "--http") == 0
+    assert "--http" not in capsys.readouterr().err
+    assert cli("sign-in") == 0
+    assert "opens only on this machine" in capsys.readouterr().err
+
+
 def test_CLI_4_filter_redacts_args_and_message() -> None:
     import logging
 

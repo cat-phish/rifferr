@@ -351,6 +351,13 @@ async def test_SECURITY_18_signed_out_page_holds_the_form(auth_file: Path) -> No
         assert 'id="sign-in"' not in page.text
 
 
+async def test_SECURITY_22_server_page_names_the_http_sign_in_link(auth_file: Path) -> None:
+    async with client(config(auth_file)) as c:
+        script = (await c.get("/auth/sign-in.js")).text
+    assert "rifferr sign-in --host ${window.location.host} --http" in script
+    assert "docker exec -it rifferr" in script
+
+
 def test_SECURITY_18_outdated_hashes_are_rehashed(tmp_path: Path) -> None:
     from argon2 import PasswordHasher
 

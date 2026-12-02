@@ -705,11 +705,16 @@ SIGN_IN_SCRIPT = b"""// Rifferr password sign-in (F-SECURITY SECURITY-18).
 "use strict";
 const form = document.getElementById("sign-in");
 const error = document.getElementById("sign-in-error");
+function httpsRequired() {
+  // SECURITY-22: the plain-http way in, for the address this page is on.
+  const cmd = `rifferr sign-in --host ${window.location.host} --http`;
+  return (
+    "Password sign-in needs https. Open Rifferr at its https address, or get a one-time " +
+    `link on the server: ${cmd} (Docker: docker exec -it rifferr ${cmd}).`
+  );
+}
 const MESSAGES = {
   bad_credentials: "Wrong user name or password.",
-  https_required:
-    "Password sign-in needs https. Open Rifferr at its https address, " +
-    "or use a sign-in link (rifferr sign-in).",
   no_password: "No password is set. Run rifferr passwd on the server, or use a sign-in link.",
 };
 form.addEventListener("submit", async (event) => {
@@ -732,6 +737,8 @@ form.addEventListener("submit", async (event) => {
   if (code === "too_many_attempts") {
     const minutes = Math.max(1, Math.ceil(Number(r.headers.get("retry-after") || 60) / 60));
     error.textContent = `Too many failed attempts. Try again in ${minutes} minutes.`;
+  } else if (code === "https_required") {
+    error.textContent = httpsRequired();
   } else {
     error.textContent = MESSAGES[code] || `Sign-in failed (${r.status}).`;
   }

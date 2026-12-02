@@ -378,6 +378,17 @@ def cmd_sign_in(args: argparse.Namespace) -> int:
             # the port the browser uses: Vite's with --dev, which proxies /auth
             print(f"http://127.0.0.1:{client.info.ui_port or client.info.port}{body['path']}")
         print(f"(works once, for {minutes} minutes)", file=sys.stderr)
+        if args.host and not args.http:  # SECURITY-22
+            print(
+                f"(an https link: add --http if nothing serves https at {args.host})",
+                file=sys.stderr,
+            )
+        elif not args.host:
+            print(
+                "(opens only on this machine; for another one: --host NAME[:PORT], "
+                "plus --http without https in front)",
+                file=sys.stderr,
+            )
         return 0
     finally:
         client.close()

@@ -29,10 +29,15 @@ export async function signIn(username: string, password: string): Promise<string
   } catch {
     // not JSON: fall through to the status
   }
-  return signInMessage(code, r.status, r.headers.get("retry-after"));
+  return signInMessage(code, r.status, r.headers.get("retry-after"), window.location.host);
 }
 
-export function signInMessage(code: string, status: number, retryAfter: string | null): string {
+export function signInMessage(
+  code: string,
+  status: number,
+  retryAfter: string | null,
+  host: string,
+): string {
   switch (code) {
     case "bad_credentials":
       return "Wrong user name or password.";
@@ -40,8 +45,14 @@ export function signInMessage(code: string, status: number, retryAfter: string |
       const minutes = Math.max(1, Math.ceil(Number(retryAfter ?? "60") / 60));
       return `Too many failed attempts. Try again in ${String(minutes)} minutes.`;
     }
-    case "https_required":
-      return "Password sign-in needs https. Open Rifferr at its https address, or use a sign-in link (rifferr sign-in).";
+    case "https_required": {
+      // SECURITY-22: the plain-http way in, for the address this page is on.
+      const cmd = `rifferr sign-in --host ${host} --http`;
+      return (
+        "Password sign-in needs https. Open Rifferr at its https address, or get a one-time " +
+        `link on the server: ${cmd} (Docker: docker exec -it rifferr ${cmd}).`
+      );
+    }
     case "no_password":
       return "No password is set. Run rifferr passwd on the server, or use a sign-in link.";
     default:
