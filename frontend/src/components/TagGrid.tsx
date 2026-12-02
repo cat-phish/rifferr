@@ -66,6 +66,12 @@ export interface GridProps {
   /** For the art column (COVER-PICKER-16): thumbnails and "Change cover". */
   profile?: string;
   onChangeCover?: (row: Row) => void;
+  /** Bumped after cover changes so thumbnails cache-bust without hashing art on every query. */
+  artVersion?: number;
+  /** Track counts per album id when album items are lazy-loaded on expand (LIBRARY-HUB-2). */
+  itemCounts?: Record<string, number>;
+  /** Album ids whose items are currently being fetched on expand. */
+  loadingItems?: Set<string>;
   /** Display kinds of fields (TAG-GRID-16): durations show as m:ss. */
   kinds?: FieldKinds;
   /** Fields the backend also writes into the files as tags (FILE-TAGS-7). */
@@ -75,9 +81,15 @@ export interface GridProps {
 type Line =
   | { kind: "album"; row: Row; album: AlbumSnapshot }
   | { kind: "items"; album: AlbumSnapshot }
+  | { kind: "loading"; album: AlbumSnapshot }
   | { kind: "item"; row: Row };
 
-function lines(albums: AlbumSnapshot[], scope: Scope, expanded: Set<string>): Line[] {
+function lines(
+  albums: AlbumSnapshot[],
+  scope: Scope,
+  expanded: Set<string>,
+  loadingItems?: Set<string>,
+): Line[] {
   const out: Line[] = [];
   for (const a of albums) {
     if (scope === "item") {
@@ -86,8 +98,13 @@ function lines(albums: AlbumSnapshot[], scope: Scope, expanded: Set<string>): Li
     }
     out.push({ kind: "album", row: albumRow(a), album: a });
     if (expanded.has(a.id)) {
-      out.push({ kind: "items", album: a });
-      for (const i of a.items ?? []) out.push({ kind: "item", row: itemRow(a, i) });
+      const items = a.items ?? [];
+      if (items.length === 0 && loadingItems?.has(a.id)) {
+        out.push({ kind: "loading", album: a });
+      } else {
+        out.push({ kind: "items", album: a });
+        for (const i of items) out.push({ kind: "item", row: itemRow(a, i) });
+      }
     }
   }
   return out;
@@ -100,7 +117,7 @@ function lines(albums: AlbumSnapshot[], scope: Scope, expanded: Set<string>): Li
 export function TagGrid(props: GridProps) {
   const { albums, scope, expanded, height = 520 } = props;
   const parent = useRef<HTMLDivElement>(null);
-  const all = lines(albums, scope, expanded);
+  const all = lines(albums, scope, expanded, props.loadingItems);
   // eslint-disable-next-line react-hooks/incompatible-library -- the virtualizer is meant to be used this way
   const virtualizer = useVirtualizer({
     count: all.length,
@@ -112,7 +129,7 @@ export function TagGrid(props: GridProps) {
     SELECT +
     EXPAND +
     props.columns[s].reduce((sum, c) => sum + (props.widths[s][c] ?? props.defaultWidth), 0);
-  const rows = all.flatMap((l) => (l.kind === "items" ? [] : [l.row]));
+  const rows = all.flatMap((l) => (l.kind === "items" || l.kind === "loading" ? [] : [l.row]));
   const allSelected = rows.length > 0 && rows.every((r) => props.selected.has(r.key));
 
   return (
@@ -172,6 +189,23 @@ export function TagGrid(props: GridProps) {
             fontSize: 13,
             borderBottom: "1px solid var(--mantine-color-default-border)",
           };
+          if (line.kind === "loading") {
+            return (
+              <div
+                key={`l:${line.album.id}`}
+                role="row"
+                style={{
+                  ...style,
+                  minWidth: width("item"),
+                  alignItems: "center",
+                  paddingLeft: SELECT + EXPAND + 8,
+                  color: "var(--mantine-color-dimmed)",
+                }}
+              >
+                Loading tracks…
+              </div>
+            );
+          }
           if (line.kind === "items") {
             return (
               <div
@@ -297,7 +331,7 @@ function GridRow({
   indent,
   ...props
 }: {
-  line: Exclude<Line, { kind: "items" }>;
+  line: Exclude<Line, { kind: "items" | "loading" }>;
   style: React.CSSProperties;
   indent: boolean;
 } & GridProps) {
@@ -329,19 +363,20 @@ function GridRow({
         />
       </Cellbox>
       <Cellbox w={indent ? EXPAND / 2 : EXPAND}>
-        {line.kind === "album" && (line.album.items ?? []).length > 0 && (
-          <ActionIcon
-            size="sm"
-            variant="subtle"
-            aria-label={props.expanded.has(row.album) ? "Collapse" : "Expand"}
-            aria-expanded={props.expanded.has(row.album)}
-            onClick={() => {
-              props.onToggle(row.album);
-            }}
-          >
-            {props.expanded.has(row.album) ? "▾" : "▸"}
-          </ActionIcon>
-        )}
+        {line.kind === "album" &&
+          ((line.album.items ?? []).length > 0 || (props.itemCounts?.[line.album.id] ?? 0) > 0) && (
+            <ActionIcon
+              size="sm"
+              variant="subtle"
+              aria-label={props.expanded.has(row.album) ? "Collapse" : "Expand"}
+              aria-expanded={props.expanded.has(row.album)}
+              onClick={() => {
+                props.onToggle(row.album);
+              }}
+            >
+              {props.expanded.has(row.album) ? "▾" : "▸"}
+            </ActionIcon>
+          )}
       </Cellbox>
       {props.columns[s].map((field) => (
         <Cell key={field} row={row} field={field} {...props} />
@@ -353,20 +388,36 @@ function GridRow({
 function Cell({ row, field, ...props }: { row: Row; field: string } & GridProps) {
   if (field === ART_COLUMN) {
     const sha = row.fields.art_sha256;
-    return <ArtCell key={typeof sha === "string" ? sha : "none"} row={row} {...props} />;
+    const artpath = row.fields.artpath;
+    const key =
+      typeof sha === "string"
+        ? sha
+        : typeof artpath === "string" && artpath
+          ? `${artpath}:${String(props.artVersion ?? 0)}`
+          : "none";
+    return <ArtCell key={key} row={row} {...props} />;
   }
   return <FieldCell row={row} field={field} {...props} />;
 }
 
-/** The album's current art, loaded only for rows on screen (the grid is virtual), and
- * "Change cover" (COVER-PICKER-2, -16). */
+/** The album's current art, loaded only for rows on screen that have art (COVER-PICKER-2,
+ * -16, LIBRARY-HUB-3), and "Change cover". */
 function ArtCell({ row, ...props }: { row: Row } & GridProps) {
   const w = props.widths[row.target.scope][ART_COLUMN] ?? props.defaultWidth;
   const [missing, setMissing] = useState(false);
   const album = row.target.scope === "album";
   const sha = row.fields.art_sha256;
-  // The sha in the URL makes a changed cover a new image for the browser's cache.
-  const version = typeof sha === "string" ? `&v=${sha.slice(0, 16)}` : "";
+  const artpath = row.fields.artpath;
+  // Skip requesting /art when the snapshot already tells us the album has no cover (LIBRARY-HUB-3).
+  const hasArt =
+    typeof sha === "string" || (typeof artpath === "string" && artpath.trim().length > 0);
+  // The sha (or artVersion) in the URL makes a changed cover a new image for the browser's cache.
+  const version =
+    typeof sha === "string"
+      ? `&v=${sha.slice(0, 16)}`
+      : props.artVersion
+        ? `&v=${String(props.artVersion)}`
+        : "";
   return (
     <div
       role="gridcell"
@@ -381,9 +432,9 @@ function ArtCell({ row, ...props }: { row: Row } & GridProps) {
         padding: "0 4px",
       }}
     >
-      {album && props.profile !== undefined && !missing && (
+      {album && props.profile !== undefined && hasArt && !missing && (
         <img
-          src={albumArt(props.profile, row.album) + version}
+          src={albumArt(props.profile, row.album, true) + version}
           alt=""
           loading="lazy"
           width={28}

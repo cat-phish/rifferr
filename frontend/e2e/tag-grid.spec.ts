@@ -7,6 +7,8 @@ test("TAG_GRID_15 READ_ORDER_8 library grid: query, expand, edit, check, apply, 
   await page.goto(`/auth/exchange?token=${token}`);
   await page.getByRole("navigation").getByRole("link", { name: "Library" }).click();
   await expect(page.getByRole("heading", { name: "Library" })).toBeVisible();
+  await expect(page.getByTestId("library-overview")).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId("tab-browse").click();
 
   // The query runs in the read-only worker against the real beets library.
   await page.getByRole("textbox", { name: "Query" }).fill("'album:Preview Sessions'");

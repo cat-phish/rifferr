@@ -36,6 +36,7 @@ function page(year = 2001, over: Partial<S["AlbumSnapshot"]["fields"]> = {}): S[
     item_fields: ["artist", "title", "track"],
     truncated: false,
     matched: 2,
+    offset: 0,
   };
 }
 
@@ -45,12 +46,55 @@ interface Opts {
   changes?: (call: Call) => unknown;
   recent?: () => unknown;
   grid?: S["GridColumns"];
+  stats?: () => unknown;
+  config?: () => unknown;
+  promoteTargets?: () => unknown;
+}
+
+function defaultStats(): S["LibraryStats"] {
+  return {
+    albums: 2,
+    items: 3,
+    artists: 1,
+    total_length: 3660,
+    formats: [{ format: "FLAC", albums: 2, items: 3 }],
+    recent: [
+      {
+        id: "album-1",
+        albumartist: "Band",
+        album: "Live",
+        year: 2001,
+        format: "FLAC",
+        added: 1700000000,
+        has_art: true,
+        item_count: 2,
+      },
+    ],
+    attention: { missing_art: 1, missing_year: 0, missing_genre: 1 },
+    plugins: ["rifferr", "missing"],
+    db_initialized: true,
+  };
+}
+
+function defaultConfig(): S["LibraryConfigOut"] {
+  return {
+    saved_queries: [],
+    library_commands: [],
+    commands_sha256: "",
+    commands_trusted: true,
+    protect_fields: [],
+  };
 }
 
 function setup(o: Opts = {}) {
   return mockApi({
     "GET /api/profiles": () => profiles(o.grid),
     "GET /api/profiles/main/library": o.library ?? (() => page()),
+    "GET /api/profiles/main/library/stats": o.stats ?? (() => defaultStats()),
+    "GET /api/profiles/main/library/config": o.config ?? (() => defaultConfig()),
+    "GET /api/profiles/main/library/promote-targets": o.promoteTargets ?? (() => []),
+    "PUT /api/profiles/main/library/saved-queries": (call) =>
+      (call.body as { saved_queries: unknown[] }).saved_queries,
     "POST /api/profiles/main/changes/check":
       o.check ??
       ((call) => ({ problems: [], targets: (call.body as { targets: unknown[] }).targets })),
@@ -91,7 +135,7 @@ async function emit(type: string, data: Record<string, unknown>, seq: number) {
 
 test("TAG_GRID_1 library page: query, scope, grid and nav", async () => {
   const { calls: all } = setup();
-  renderApp("/library?profile=main");
+  renderApp("/library?profile=main&tab=browse");
   expect(await screen.findByRole("link", { name: "Library" })).toBeInTheDocument();
   await waitFor(() => {
     expect(screen.getAllByTestId("grid-row")).toHaveLength(2);
@@ -121,7 +165,7 @@ test("TAG_GRID_1 library page: query, scope, grid and nav", async () => {
 
 test("TAG_GRID_3 default columns: built-in, profile, remembered choice", async () => {
   setup({ grid: { album: ["album", "year"], item: null } });
-  renderApp("/library?profile=main");
+  renderApp("/library?profile=main&tab=browse");
   await waitFor(() => {
     expect(screen.getAllByTestId("grid-row")).toHaveLength(2);
   });
@@ -140,7 +184,7 @@ test("TAG_GRID_3 default columns: built-in, profile, remembered choice", async (
     "rifferr.grid.main.album",
     JSON.stringify({ columns: ["albumartist"], widths: { albumartist: 222 } }),
   );
-  renderApp("/library?profile=main");
+  renderApp("/library?profile=main&tab=browse");
   await waitFor(() => {
     expect(screen.getAllByTestId("grid-row")).toHaveLength(2);
   });
@@ -150,7 +194,7 @@ test("TAG_GRID_3 default columns: built-in, profile, remembered choice", async (
 
 test("TAG_GRID_4 albums expand to their editable items", async () => {
   setup();
-  renderApp("/library?profile=main");
+  renderApp("/library?profile=main&tab=browse");
   await waitFor(() => {
     expect(screen.getAllByTestId("grid-row")).toHaveLength(2);
   });
@@ -165,7 +209,7 @@ test("TAG_GRID_4 albums expand to their editable items", async () => {
 
 test("TAG_GRID_5 edits stay pending, shown as before → after", async () => {
   const { calls: all } = setup();
-  renderApp("/library?profile=main");
+  renderApp("/library?profile=main&tab=browse");
   await waitFor(() => {
     expect(screen.getAllByTestId("grid-row")).toHaveLength(2);
   });
@@ -182,7 +226,7 @@ test("TAG_GRID_5 edits stay pending, shown as before → after", async () => {
 
 test("TAG_GRID_5 multi-value fields are edited as a list of entries", async () => {
   const { calls: all } = setup();
-  renderApp("/library?profile=main");
+  renderApp("/library?profile=main&tab=browse");
   await waitFor(() => {
     expect(screen.getAllByTestId("grid-row")).toHaveLength(2);
   });
@@ -204,7 +248,7 @@ test("TAG_GRID_5 multi-value fields are edited as a list of entries", async () =
 
 test("TAG_GRID_6 Set field adds a pending edit to each selected row", async () => {
   setup();
-  renderApp("/library?profile=main");
+  renderApp("/library?profile=main&tab=browse");
   await waitFor(() => {
     expect(screen.getAllByTestId("grid-row")).toHaveLength(2);
   });
@@ -238,7 +282,7 @@ test("TAG_GRID_7 problems show on the cell and block Apply", async () => {
       targets: (call.body as { targets: unknown[] }).targets,
     }),
   });
-  renderApp("/library?profile=main");
+  renderApp("/library?profile=main&tab=browse");
   await waitFor(() => {
     expect(screen.getAllByTestId("grid-row")).toHaveLength(2);
   });
@@ -253,7 +297,7 @@ test("TAG_GRID_7 problems show on the cell and block Apply", async () => {
 
 async function applied(o: Opts = {}) {
   const api = setup(o);
-  renderApp("/library?profile=main");
+  renderApp("/library?profile=main&tab=browse");
   await waitFor(() => {
     expect(screen.getAllByTestId("grid-row")).toHaveLength(2);
   });
@@ -306,7 +350,7 @@ test("TAG_GRID_10 applied edits refresh from a new query", async () => {
 
 test("TAG_GRID_10 events before the Apply response are not lost", async () => {
   setup();
-  renderApp("/library?profile=main");
+  renderApp("/library?profile=main&tab=browse");
   await waitFor(() => {
     expect(screen.getAllByTestId("grid-row")).toHaveLength(2);
   });
@@ -406,7 +450,7 @@ function recent(state: S["ManualEdit"]["state"] = "applied"): S["ManualEdit"][] 
 
 test("TAG_GRID_11 recent edits with Undo and its result", async () => {
   const { calls: all } = setup({ recent: () => recent() });
-  renderApp("/library?profile=main");
+  renderApp("/library?profile=main&tab=browse");
   const item = await screen.findByTestId("recent-edit");
   expect(item).toHaveTextContent("year");
   expect(item).toHaveTextContent("applied");
@@ -437,7 +481,7 @@ test("TAG_GRID_11 recent edits with Undo and its result", async () => {
 
 test("TAG_GRID_12 preview a script on the grid's query", async () => {
   setup();
-  renderApp("/library?profile=main");
+  renderApp("/library?profile=main&tab=browse");
   fireEvent.change(await screen.findByLabelText("Query"), { target: { value: "albumtype:ep" } });
   expect(screen.getByTestId("script-link")).toHaveAttribute(
     "href",
@@ -462,7 +506,7 @@ test("TAG_GRID_13 edits queued behind a running job say so", async () => {
 
 test("TAG_GRID_14 values are shown as text, never as HTML", async () => {
   setup({ library: () => page(2001, { album: "<b>bold</b><img src=x onerror=alert(1)>" }) });
-  renderApp("/library?profile=main");
+  renderApp("/library?profile=main&tab=browse");
   await waitFor(() => {
     expect(screen.getAllByTestId("grid-row")).toHaveLength(2);
   });
@@ -471,22 +515,27 @@ test("TAG_GRID_14 values are shown as text, never as HTML", async () => {
   expect(cell.querySelector("b, img")).toBeNull();
 });
 
-test("COVER_PICKER_16 the album grid shows art thumbnails in an Art column", async () => {
+test("COVER_PICKER_16 LIBRARY_HUB_3 the album grid shows art thumbnails with thumb=1 only for albums with art", async () => {
   setup({ library: () => page(2001, { art_sha256: "ab".repeat(32) }) });
-  renderApp("/library?profile=main");
+  renderApp("/library?profile=main&tab=browse");
   await screen.findAllByTestId("grid-row");
   expect(screen.getByRole("columnheader", { name: /Art/ })).toBeInTheDocument();
   const art = within(rowOf("album:a1")).getByTestId("art-cell");
   expect(art.querySelector("img")?.getAttribute("src")).toBe(
-    `/api/albums/a1/art?profile=main&v=${"ab".repeat(8)}`,
+    `/api/albums/a1/art?profile=main&thumb=1&v=${"ab".repeat(8)}`,
   );
   expect(art.querySelector("img")?.getAttribute("loading")).toBe("lazy");
+  // Album a2 has neither art_sha256 nor artpath, so no /art request is triggered.
+  const noArt = within(rowOf("album:a2")).getByTestId("art-cell");
+  expect(noArt.querySelector("img")).toBeNull();
 });
 
 test("COVER_PICKER_2 COVER_PICKER_3 COVER_PICKER_14 change cover searches for the album and sets it as a manual edit", async () => {
   const api = mockApi({
     "GET /api/profiles": () => profiles(),
     "GET /api/profiles/main/library": () => page(2001, { art_sha256: "ab".repeat(32) }),
+    "GET /api/profiles/main/library/config": () => defaultConfig(),
+    "GET /api/profiles/main/library/promote-targets": () => [],
     "GET /api/profiles/main/changes": () => [],
     "GET /api/profiles/main/albums/a1/cover-query": () => ({
       query: { artist: "Band", album: "Live", year: 2001 },
@@ -504,7 +553,7 @@ test("COVER_PICKER_2 COVER_PICKER_3 COVER_PICKER_14 change cover searches for th
       body: { changeset_id: "cs9", job_id: "j9", sha256: "cd".repeat(32), queued_behind: [] },
     }),
   });
-  renderApp("/library?profile=main");
+  renderApp("/library?profile=main&tab=browse");
   await screen.findAllByTestId("grid-row");
   fireEvent.click(screen.getByRole("button", { name: "Change cover of Live" }));
   const picker = await screen.findByTestId("cover-picker");
@@ -561,7 +610,167 @@ test("COVER_PICKER_2 COVER_PICKER_3 COVER_PICKER_14 change cover searches for th
 
 test("FILE_TAGS_7 columns written to the files as tags are marked", async () => {
   setup({ library: () => ({ ...page(), file_tags: ["album"] }) });
-  renderApp("/library?profile=main");
+  renderApp("/library?profile=main&tab=browse");
   expect(await screen.findByLabelText("written to files")).toBeInTheDocument();
   expect(screen.getByTitle("album: also written to the files as a tag")).toBeInTheDocument();
+});
+
+test("LIBRARY_HUB_12 overview is the default tab and does not auto-run the tag grid query", async () => {
+  const { calls: all } = setup();
+  renderApp("/library?profile=main");
+  expect(await screen.findByTestId("library-overview")).toBeInTheDocument();
+  expect(await screen.findByTestId("filter-missing-art")).toHaveTextContent("Missing cover art");
+  expect(calls(all, "GET", "/api/profiles/main/library")).toHaveLength(0);
+
+  // Clicking a quick filter switches to Browse with that query pre-filled.
+  fireEvent.click(screen.getByTestId("filter-missing-art"));
+  await waitFor(() => {
+    expect(screen.getByLabelText("Query")).toHaveValue("^artpath::.");
+  });
+});
+
+test("LIBRARY_HUB_1 LIBRARY_HUB_12 overview shows uninitialized DB banner without an error", async () => {
+  setup({
+    stats: () => ({
+      ...defaultStats(),
+      albums: 0,
+      items: 0,
+      artists: 0,
+      formats: [],
+      recent: [],
+      db_initialized: false,
+    }),
+  });
+  renderApp("/library?profile=main");
+  expect(await screen.findByTestId("db-uninitialized")).toBeInTheDocument();
+  expect(screen.queryByTestId("overview-error")).not.toBeInTheDocument();
+});
+
+test("LIBRARY_HUB_2 expanding an album with lazy items fetches its tracks on demand", async () => {
+  const { calls: all } = setup({
+    library: (call) => {
+      if (call.search.get("album") === "a1") return page();
+      return {
+        ...page(),
+        albums: page().albums.map((a) => ({ ...a, items: [] })),
+        item_counts: { a1: 2, a2: 1 },
+      };
+    },
+  });
+  renderApp("/library?profile=main&tab=browse");
+  await waitFor(() => {
+    expect(screen.getAllByTestId("grid-row")).toHaveLength(2);
+  });
+  fireEvent.click(within(rowOf("album:a1")).getByRole("button", { name: "Expand" }));
+  await waitFor(() => {
+    expect(screen.getAllByTestId("grid-row")).toHaveLength(4);
+  });
+  expect(cellOf("item:i1", "title")).toHaveTextContent("One");
+  expect(
+    calls(all, "GET", "/api/profiles/main/library").some(
+      (c) => c.search.get("album") === "a1" && c.search.get("include_items") === "true",
+    ),
+  ).toBe(true);
+});
+
+test("LIBRARY_HUB_12 actions tab runs prune scan, duplicates, path drift and custom command trust", async () => {
+  let trusted = false;
+  mockApi({
+    "GET /api/profiles": () => profiles(),
+    "GET /api/profiles/main/library/stats": () => defaultStats(),
+    "GET /api/profiles/main/library/config": () => ({
+      saved_queries: [],
+      library_commands: [
+        {
+          name: "List FLAC",
+          command: "ls",
+          args: ["-a"],
+          description: "List albums",
+          query: "",
+          limit: 200,
+          read_only: true,
+        },
+      ],
+      commands_sha256: "ab".repeat(32),
+      commands_trusted: trusted,
+      protect_fields: ["year"],
+    }),
+    "POST /api/profiles/main/library/commands/trust": () => {
+      trusted = true;
+      return {
+        saved_queries: [],
+        library_commands: [],
+        commands_sha256: "ab".repeat(32),
+        commands_trusted: true,
+        protect_fields: ["year"],
+      };
+    },
+    "GET /api/profiles/main/scripts": () => [],
+    "GET /api/workflows": () => [],
+    "POST /api/profiles/main/library/prune-scan": () => ({
+      checked: 2,
+      missing: [
+        { id: "a1", label: "Band - Live", path: "/m/Band/Live", item_count: 2, missing_count: 2 },
+      ],
+      partial: [],
+    }),
+    "GET /api/profiles/main/library/duplicates": () => [
+      {
+        key: "band - live",
+        entries: [
+          {
+            id: "a1",
+            album_id: "a1",
+            label: "Band - Live",
+            year: 2001,
+            format: "FLAC",
+            bitrate: 900000,
+            path: "/m/1",
+            item_count: 2,
+          },
+          {
+            id: "a2",
+            album_id: "a2",
+            label: "Band - Live",
+            year: 2001,
+            format: "MP3",
+            bitrate: 320000,
+            path: "/m/2",
+            item_count: 2,
+          },
+        ],
+      },
+    ],
+    "GET /api/profiles/main/library/path-drift": () => ({
+      checked: 2,
+      drifted: 1,
+      truncated: false,
+      albums: [
+        {
+          id: "a1",
+          label: "Band - Live",
+          current_dir: "/old/Live",
+          expected_dir: "/music/Band/Live",
+          item_count: 2,
+          drifted_files: 2,
+        },
+      ],
+    }),
+  });
+  renderApp("/library?profile=main&tab=actions");
+  expect(await screen.findByTestId("library-actions")).toBeInTheDocument();
+
+  fireEvent.click(screen.getByTestId("prune-scan-btn"));
+  expect(await screen.findByTestId("prune-scan-result")).toHaveTextContent("1 completely missing");
+
+  fireEvent.click(screen.getByTestId("dup-scan-btn"));
+  expect(await screen.findByTestId("dup-scan-result")).toHaveTextContent("Found 1 duplicate group");
+
+  fireEvent.click(screen.getByTestId("drift-scan-btn"));
+  expect(await screen.findByTestId("drift-scan-result")).toHaveTextContent("1 out of place");
+
+  fireEvent.click(await screen.findByTestId("trust-commands-btn"));
+  await waitFor(() => {
+    expect(screen.queryByTestId("trust-commands-btn")).not.toBeInTheDocument();
+  });
 });

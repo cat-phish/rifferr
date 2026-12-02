@@ -964,9 +964,230 @@ export interface paths {
         };
         /**
          * Library
-         * @description Albums or items matching a beets query; writes nothing (TAG-GRID-2).
+         * @description Albums or items matching a beets query; writes nothing (TAG-GRID-2, LIBRARY-HUB-2).
          */
         get: operations["library_api_profiles__profile__library_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/profiles/{profile}/library/actions/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Library Action
+         * @description Start a tracked run for a library action (LIBRARY-HUB-10, -11).
+         */
+        post: operations["run_library_action_api_profiles__profile__library_actions_run_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/profiles/{profile}/library/commands/trust": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Trust Library Commands
+         * @description Trust ``ui.library_commands`` in this profile by content SHA-256 (LIBRARY-HUB-11).
+         */
+        post: operations["trust_library_commands_api_profiles__profile__library_commands_trust_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/profiles/{profile}/library/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Library Config
+         * @description Saved queries, custom commands with trust status, and protected fields (LIBRARY-HUB-11).
+         */
+        get: operations["get_library_config_api_profiles__profile__library_config_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/profiles/{profile}/library/duplicates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Library Duplicates
+         * @description Read-only duplicate scan (LIBRARY-HUB-5).
+         */
+        get: operations["library_duplicates_api_profiles__profile__library_duplicates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/profiles/{profile}/library/path-drift": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Library Path Drift
+         * @description Preview albums whose paths differ from configured path formats (LIBRARY-HUB-6).
+         */
+        get: operations["library_path_drift_api_profiles__profile__library_path_drift_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/profiles/{profile}/library/promote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Library Promote
+         * @description Copy album folders into another profile's watched inbox (LIBRARY-HUB-9).
+         */
+        post: operations["library_promote_api_profiles__profile__library_promote_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/profiles/{profile}/library/promote-targets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Promote Targets
+         * @description Other profiles and their watched inbox folders (LIBRARY-HUB-9).
+         */
+        get: operations["promote_targets_api_profiles__profile__library_promote_targets_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/profiles/{profile}/library/prune-scan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Library Prune Scan
+         * @description Scan for albums whose files are missing from disk, read-only (LIBRARY-HUB-7).
+         */
+        post: operations["library_prune_scan_api_profiles__profile__library_prune_scan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/profiles/{profile}/library/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Library Remove
+         * @description Queue removal of albums from the library (LIBRARY-HUB-8).
+         */
+        post: operations["library_remove_api_profiles__profile__library_remove_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/profiles/{profile}/library/saved-queries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Saved Queries
+         * @description Save ``ui.saved_queries`` in ``profile.yaml`` via ruamel.yaml round-trip
+         *     (LIBRARY-HUB-11).
+         */
+        put: operations["put_saved_queries_api_profiles__profile__library_saved_queries_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/profiles/{profile}/library/stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Library Stats
+         * @description Fast overview stats via SQL aggregates, zero disk I/O (LIBRARY-HUB-4).
+         */
+        get: operations["library_stats_api_profiles__profile__library_stats_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3026,6 +3247,59 @@ export interface components {
             /** Note */
             note?: string | null;
         };
+        /**
+         * DriftedAlbum
+         * @description An album whose files do not match the configured path formats (LIBRARY-HUB-6).
+         */
+        DriftedAlbum: {
+            /** Current Dir */
+            current_dir: string;
+            /** Drifted Files */
+            drifted_files: number;
+            /** Expected Dir */
+            expected_dir: string;
+            /** Id */
+            id: string;
+            /** Item Count */
+            item_count: number;
+            /** Label */
+            label: string;
+        };
+        /**
+         * DuplicateEntry
+         * @description One album or item in a duplicate group (LIBRARY-HUB-5).
+         */
+        DuplicateEntry: {
+            /** Album Id */
+            album_id: string;
+            /** Bitrate */
+            bitrate?: number | null;
+            /** Format */
+            format?: string | null;
+            /** Id */
+            id: string;
+            /**
+             * Item Count
+             * @default 0
+             */
+            item_count: number;
+            /** Label */
+            label: string;
+            /** Path */
+            path?: string | null;
+            /** Year */
+            year?: number | null;
+        };
+        /**
+         * DuplicateGroup
+         * @description Two or more albums or items sharing a key (LIBRARY-HUB-5).
+         */
+        DuplicateGroup: {
+            /** Entries */
+            entries: components["schemas"]["DuplicateEntry"][];
+            /** Key */
+            key: string;
+        };
         /** ErrorBody */
         ErrorBody: {
             /** Code */
@@ -3152,6 +3426,18 @@ export interface components {
             tags?: {
                 [key: string]: boolean | number | string | string[] | null;
             };
+        };
+        /**
+         * FormatCount
+         * @description Album and track counts for one audio format (LIBRARY-HUB-4).
+         */
+        FormatCount: {
+            /** Albums */
+            albums: number;
+            /** Format */
+            format: string;
+            /** Items */
+            items: number;
         };
         /**
          * GateAlbum
@@ -3695,6 +3981,135 @@ export interface components {
             unmatched?: string[];
         };
         /**
+         * LibraryActionRunBody
+         * @description Start a tracked library action run (LIBRARY-HUB-10).
+         */
+        LibraryActionRunBody: {
+            /**
+             * Apply Auto
+             * @default false
+             */
+            apply_auto: boolean;
+            /** Command Name */
+            command_name?: string | null;
+            /**
+             * Confirm
+             * @default false
+             */
+            confirm: boolean;
+            /**
+             * Dry Run
+             * @default false
+             */
+            dry_run: boolean;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "adopt" | "move" | "prune" | "covers" | "replaygain" | "beet_write" | "beet_update" | "beet_mbsync" | "plugin_check" | "custom_command";
+            /**
+             * Limit
+             * @default 200
+             */
+            limit: number;
+            /**
+             * No Move
+             * @default true
+             */
+            no_move: boolean;
+            /** Path */
+            path?: string | null;
+            /** Plugin */
+            plugin?: ("missing" | "bad" | "check") | null;
+            /**
+             * Query
+             * @default
+             */
+            query: string;
+        };
+        /**
+         * LibraryAttention
+         * @description Counts of albums needing attention, for quick filter chips (LIBRARY-HUB-4).
+         */
+        LibraryAttention: {
+            /**
+             * Missing Art
+             * @default 0
+             */
+            missing_art: number;
+            /**
+             * Missing Genre
+             * @default 0
+             */
+            missing_genre: number;
+            /**
+             * Missing Year
+             * @default 0
+             */
+            missing_year: number;
+        };
+        /**
+         * LibraryCommand
+         * @description A profile-configured custom ``beet`` command surfaced on the Library Actions tab
+         *     (LIBRARY-HUB-11). Requires content-hash trust before running.
+         */
+        LibraryCommand: {
+            /** Args */
+            args?: string[];
+            /** Command */
+            command: string;
+            /** Description */
+            description?: string | null;
+            /**
+             * Limit
+             * @default 200
+             */
+            limit: number;
+            /** Name */
+            name: string;
+            /**
+             * Query
+             * @default
+             */
+            query: string;
+            /**
+             * Read Only
+             * @default false
+             */
+            read_only: boolean;
+        };
+        /**
+         * LibraryCommandsTrustBody
+         * @description Trust the profile's ``ui.library_commands`` by content hash (LIBRARY-HUB-11).
+         */
+        LibraryCommandsTrustBody: {
+            /** Sha256 */
+            sha256: string;
+        };
+        /**
+         * LibraryConfigOut
+         * @description Saved queries, custom beet commands (with trust status), and protected fields
+         *     for a profile (LIBRARY-HUB-11).
+         */
+        LibraryConfigOut: {
+            /**
+             * Commands Sha256
+             * @default
+             */
+            commands_sha256: string;
+            /**
+             * Commands Trusted
+             * @default true
+             */
+            commands_trusted: boolean;
+            /** Library Commands */
+            library_commands?: components["schemas"]["LibraryCommand"][];
+            /** Protect Fields */
+            protect_fields?: string[];
+            /** Saved Queries */
+            saved_queries?: components["schemas"]["SavedQuery"][];
+        };
+        /**
          * LibraryPage
          * @description Matching albums (TAG-GRID-2). In item scope each album has only its matching items.
          */
@@ -3719,6 +4134,13 @@ export interface components {
              */
             file_tags?: string[];
             /**
+             * Item Counts
+             * @description Track count per album id, populated even when include_items is false
+             */
+            item_counts?: {
+                [key: string]: number;
+            };
+            /**
              * Item Fields
              * @description Item field names seen, sorted
              */
@@ -3730,10 +4152,89 @@ export interface components {
              */
             matched: number;
             /**
+             * Offset
+             * @description Album offset of this page (LIBRARY-HUB-2)
+             * @default 0
+             */
+            offset: number;
+            /**
              * Truncated
-             * @description More matched than 'limit'
+             * @description More matched than 'offset + limit'
              */
             truncated: boolean;
+        };
+        /**
+         * LibraryPromoteBody
+         * @description Copy album folders into another profile's watched inbox (LIBRARY-HUB-9).
+         */
+        LibraryPromoteBody: {
+            /** Album Ids */
+            album_ids: string[];
+            /**
+             * Remove Source
+             * @default false
+             */
+            remove_source: boolean;
+            /** Target Folder */
+            target_folder: string;
+            /** Target Profile */
+            target_profile: string;
+        };
+        /**
+         * LibraryRemoveBody
+         * @description Remove albums from the library DB, optionally deleting files (LIBRARY-HUB-8).
+         */
+        LibraryRemoveBody: {
+            /** Album Ids */
+            album_ids: string[];
+            /**
+             * Delete Files
+             * @default false
+             */
+            delete_files: boolean;
+        };
+        /**
+         * LibraryStats
+         * @description Summary of a profile's music library, read without disk I/O (LIBRARY-HUB-4).
+         */
+        LibraryStats: {
+            /**
+             * Albums
+             * @default 0
+             */
+            albums: number;
+            /**
+             * Artists
+             * @default 0
+             */
+            artists: number;
+            attention?: components["schemas"]["LibraryAttention"];
+            /**
+             * Db Initialized
+             * @description False when the library database has not been created yet (LIBRARY-HUB-1)
+             * @default true
+             */
+            db_initialized: boolean;
+            /** Formats */
+            formats?: components["schemas"]["FormatCount"][];
+            /**
+             * Items
+             * @default 0
+             */
+            items: number;
+            /**
+             * Plugins
+             * @description Backend plugins loaded for this profile
+             */
+            plugins?: string[];
+            /** Recent */
+            recent?: components["schemas"]["RecentAlbum"][];
+            /**
+             * Total Length
+             * @description Total track duration in seconds
+             * @default 0
+             */
+            total_length: number;
         };
         /**
          * ManualChange
@@ -3929,6 +4430,29 @@ export interface components {
             sent: boolean;
             /** Target */
             target: string;
+        };
+        /**
+         * PathDriftResult
+         * @description Preview of albums whose paths differ from the backend's path formats (LIBRARY-HUB-6).
+         */
+        PathDriftResult: {
+            /** Albums */
+            albums?: components["schemas"]["DriftedAlbum"][];
+            /**
+             * Checked
+             * @default 0
+             */
+            checked: number;
+            /**
+             * Drifted
+             * @default 0
+             */
+            drifted: number;
+            /**
+             * Truncated
+             * @default false
+             */
+            truncated: boolean;
         };
         /**
          * PathFormat
@@ -4249,6 +4773,17 @@ export interface components {
             vars?: string[];
         };
         /**
+         * PromoteTarget
+         * @description Another profile's watched inbox folder that can receive promoted albums
+         *     (LIBRARY-HUB-9).
+         */
+        PromoteTarget: {
+            /** Folder */
+            folder: string;
+            /** Profile */
+            profile: string;
+        };
+        /**
          * ProviderStatus
          * @description What the AI section shows about a provider besides its settings (SETTINGS-5, -6).
          */
@@ -4358,6 +4893,45 @@ export interface components {
             note?: string | null;
         };
         /**
+         * PruneScanAlbum
+         * @description One album with all or some files missing from disk (LIBRARY-HUB-7).
+         */
+        PruneScanAlbum: {
+            /** Id */
+            id: string;
+            /** Item Count */
+            item_count: number;
+            /** Label */
+            label: string;
+            /** Missing Count */
+            missing_count: number;
+            /** Path */
+            path?: string | null;
+        };
+        /** PruneScanBody */
+        PruneScanBody: {
+            /**
+             * Query
+             * @default
+             */
+            query: string;
+        };
+        /**
+         * PruneScanResult
+         * @description Preview of library entries whose files are missing from disk (LIBRARY-HUB-7).
+         */
+        PruneScanResult: {
+            /**
+             * Checked
+             * @default 0
+             */
+            checked: number;
+            /** Missing */
+            missing?: components["schemas"]["PruneScanAlbum"][];
+            /** Partial */
+            partial?: components["schemas"]["PruneScanAlbum"][];
+        };
+        /**
          * QueueItem
          * @description One thing that waits for a decision (REVIEW-QUEUE-1). ``kind`` says which of
          *     ``changeset`` / ``gate`` / ``import_decision`` / ``cleanup_decision`` /
@@ -4446,6 +5020,40 @@ export interface components {
             title?: string | null;
             /** Width */
             width?: number | null;
+        };
+        /**
+         * RecentAlbum
+         * @description Lightweight summary of a recently added album (LIBRARY-HUB-4).
+         */
+        RecentAlbum: {
+            /** Added */
+            added?: number | null;
+            /**
+             * Album
+             * @default
+             */
+            album: string;
+            /**
+             * Albumartist
+             * @default
+             */
+            albumartist: string;
+            /** Format */
+            format?: string | null;
+            /**
+             * Has Art
+             * @default false
+             */
+            has_art: boolean;
+            /** Id */
+            id: string;
+            /**
+             * Item Count
+             * @default 0
+             */
+            item_count: number;
+            /** Year */
+            year?: number | null;
         };
         /**
          * RecentImport
@@ -4758,6 +5366,35 @@ export interface components {
              * @description The called file the step comes from (SUBWORKFLOW-14)
              */
             workflow?: string | null;
+        };
+        /**
+         * SavedQueriesBody
+         * @description Replace ``ui.saved_queries`` in ``profile.yaml`` (LIBRARY-HUB-11).
+         */
+        SavedQueriesBody: {
+            /** Saved Queries */
+            saved_queries?: components["schemas"]["SavedQuery"][];
+        };
+        /**
+         * SavedQuery
+         * @description A reusable library filter shown on the Library page (LIBRARY-HUB-11).
+         */
+        SavedQuery: {
+            /** Description */
+            description?: string | null;
+            /** Name */
+            name: string;
+            /**
+             * Query
+             * @default
+             */
+            query: string;
+            /**
+             * Scope
+             * @default album
+             * @enum {string}
+             */
+            scope: "album" | "item";
         };
         /** ScriptDetail */
         ScriptDetail: {
@@ -5572,6 +6209,8 @@ export interface operations {
         parameters: {
             query: {
                 profile: string;
+                /** @description Return a small thumbnail (LIBRARY-HUB-3) */
+                thumb?: boolean;
             };
             header?: {
                 "if-none-match"?: string | null;
@@ -8233,8 +8872,14 @@ export interface operations {
                 query?: string;
                 scope?: "album" | "item";
                 limit?: number;
+                /** @description Albums to skip (LIBRARY-HUB-2) */
+                offset?: number;
                 /** @description Only this album, by its id */
                 album?: string | null;
+                /** @description False skips loading album tracks until expanded (LIBRARY-HUB-2) */
+                include_items?: boolean;
+                /** @description False skips hashing cover files on disk (LIBRARY-HUB-2) */
+                include_art_hash?: boolean;
                 /** @description A newer query from it cancels this one */
                 client?: string | null;
                 /** @description Increases with each query from this client; says which is newer */
@@ -8255,6 +8900,749 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LibraryPage"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Gateway Timeout */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    run_library_action_api_profiles__profile__library_actions_run_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                profile: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LibraryActionRunBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunCreated"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    trust_library_commands_api_profiles__profile__library_commands_trust_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                profile: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LibraryCommandsTrustBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryConfigOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_library_config_api_profiles__profile__library_config_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                profile: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryConfigOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    library_duplicates_api_profiles__profile__library_duplicates_get: {
+        parameters: {
+            query?: {
+                by?: "album" | "mb_albumid" | "item";
+                query?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                profile: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DuplicateGroup"][];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Gateway Timeout */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    library_path_drift_api_profiles__profile__library_path_drift_get: {
+        parameters: {
+            query?: {
+                query?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                profile: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PathDriftResult"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Gateway Timeout */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    library_promote_api_profiles__profile__library_promote_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                profile: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LibraryPromoteBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobQueued"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    promote_targets_api_profiles__profile__library_promote_targets_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                profile: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromoteTarget"][];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    library_prune_scan_api_profiles__profile__library_prune_scan_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                profile: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PruneScanBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PruneScanResult"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Gateway Timeout */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    library_remove_api_profiles__profile__library_remove_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                profile: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LibraryRemoveBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobQueued"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    put_saved_queries_api_profiles__profile__library_saved_queries_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                profile: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavedQueriesBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedQuery"][];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    library_stats_api_profiles__profile__library_stats_get: {
+        parameters: {
+            query?: {
+                recent_limit?: number;
+            };
+            header?: never;
+            path: {
+                profile: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryStats"];
                 };
             };
             /** @description Bad Request */

@@ -26,9 +26,11 @@ export function candidateImage(
   return `/api/covers/image/${encodeURIComponent(id)}?${params.toString()}`;
 }
 
-/** The current art of a library album (COVERS-SEARCH-22). */
-export function albumArt(profile: string, albumId: string): string {
-  return `/api/albums/${encodeURIComponent(albumId)}/art?${new URLSearchParams({ profile }).toString()}`;
+/** The current art of a library album (COVERS-SEARCH-22, LIBRARY-HUB-3). */
+export function albumArt(profile: string, albumId: string, thumb = false): string {
+  const params = new URLSearchParams({ profile });
+  if (thumb) params.set("thumb", "1");
+  return `/api/albums/${encodeURIComponent(albumId)}/art?${params.toString()}`;
 }
 
 export function sizeLabel(c: { width?: number | null; height?: number | null }): string {

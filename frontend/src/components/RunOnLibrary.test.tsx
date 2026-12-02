@@ -12,7 +12,14 @@ function summary(name: string, on: boolean): S["ScriptSummary"] {
 }
 
 function page(matched: number): S["LibraryPage"] {
-  return { albums: [], album_fields: [], item_fields: [], truncated: matched > 1, matched };
+  return {
+    albums: [],
+    album_fields: [],
+    item_fields: [],
+    truncated: matched > 1,
+    matched,
+    offset: 0,
+  };
 }
 
 test("IN_PLACE_10 Run on library is switched on per script, then asks for a query", async () => {
