@@ -49,7 +49,9 @@ from typing import Any
 
 from rifferr.artstore import ArtStore, art_problem
 from rifferr.backends.base import (
+    ADOPT_BATCH,
     RUN_MARKER,
+    AdoptPlan,
     BackendCapabilities,
     CapabilityError,
     ChangeSetRejected,
@@ -113,6 +115,7 @@ DEFAULT_CAPABILITIES = BackendCapabilities(
     remove=True,
     art=True,
     move=True,
+    adopt=True,
 )
 #: FakeBackend's default path format (``plan_moves``); fields as in ``render_template``.
 FAKE_PATH_FORMAT = "$albumartist/$album/$track $title"
@@ -673,6 +676,20 @@ class FakeBackend:
         if not query:
             raise ValueError("an empty selection would run on the whole library")
         return [*self.cli, subcommand, *args, *query]
+
+    def adopt_plan(self, path: Path, run_id: str, scratch: Path) -> AdoptPlan:
+        """Each folder with importable files is one album; commands are ``self.cli``,
+        ``adopt``, the run id, ``--`` and the folders (reads the folder tree on disk)."""
+        self._need("adopt")
+        folders = sorted({f.parent for f in path.rglob("*") if f.is_file()})
+        albums = [d for d in folders if self.importable([f for f in d.iterdir() if f.is_file()])]
+        known = [d for d in albums if self.library_files([f for f in d.iterdir() if f.is_file()])]
+        todo = [str(d) for d in albums if d not in known]
+        commands = [
+            [*self.cli, "adopt", run_id, "--", *todo[i : i + ADOPT_BATCH]]
+            for i in range(0, len(todo), ADOPT_BATCH)
+        ]
+        return AdoptPlan(commands, found=len(albums), in_library=len(known), left_out=[])
 
     def command_env(self) -> Mapping[str, str]:
         self._need("command_env")

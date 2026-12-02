@@ -35,6 +35,7 @@ A row gets a link once its spec file exists. Build order: [docs/roadmap.md](../d
 | [S-BEETS-IMPORT](steps/S-BEETS-IMPORT.md) | `beets.import` step | 3, 8 | M0 | Implemented |
 | [S-SHELL](steps/S-SHELL.md) | `shell` step (M1: `emits: changes`) | 5 | M1 | Approved |
 | [S-BEETS-COMMAND](steps/S-BEETS-COMMAND.md) | `beets.command` step | 3 | M1 | Implemented |
+| [S-BEETS-ADOPT](steps/S-BEETS-ADOPT.md) | `beets.adopt` step: existing music in as is | 3 | M5 | Implemented |
 | [S-TAGSCRIPT](steps/S-TAGSCRIPT.md) | `tags.script` step and action set | 4 | M1 | Approved |
 | [S-REVIEW](steps/S-REVIEW.md) | `review` gate step | 3 | M1 | Approved |
 | [S-NOTIFY](steps/S-NOTIFY.md) | `notify` step and notification rules | 2a, 3 | M2 | Implemented |

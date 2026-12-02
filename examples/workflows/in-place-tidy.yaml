@@ -1,7 +1,7 @@
 # Bring albums that are already in the library up to the tags foobar-style.yaml gives new
 # imports, in place and in batches (F-IN-PLACE). For a library brought in with beets as it
-# is, without the import workflow (docs/getting-started.md, "Bring an existing library in"):
-#   BEETSDIR=<profile beets folder> beet import -A -C -W -q /path/to/music
+# is, without the import workflow (adopt-library.yaml; docs/getting-started.md, "Bring an
+# existing library in").
 #
 # Copy it into a profile's workflows/ folder with release-suffixes.yaml (which it calls) and
 # the scripts and rules foobar-style uses, and trust it. Start it by hand from its workflow

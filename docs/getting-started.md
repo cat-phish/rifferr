@@ -309,11 +309,16 @@ it is, then tidy it in place with Rifferr, in batches.
 1. Back up the music folder. Point the profile's beets config at it (`directory`) and at a
    new, empty `library` DB.
 2. Let beets add every album with the tags already in its files. Nothing is looked up,
-   copied, moved or written:
+   copied, moved or written. Copy `examples/workflows/adopt-library.yaml` into the
+   profile's `workflows/` folder, trust it, and click **Start run** on its page
+   (S-BEETS-ADOPT). It leaves out plugins with import hooks (`lastgenre` would fetch
+   genres, `chroma` fingerprint every file) and albums already in the library, so it can
+   run again after you add folders by hand. By hand instead:
    ```bash
-   BEETSDIR=<the profile's beets folder> beet import -A -C -W -q /path/to/music
+   BEETSDIR=<the profile's beets folder> beet -P lastgenre,chroma,fromfilename import -A -C -W -q /path/to/music
    ```
-   (`-A` no autotag, `-C` no copy or move, `-W` no writes, `-q` no questions.)
+   (`-A` no autotag, `-C` no copy or move, `-W` no writes, `-q` no questions; `-P` leaves
+   out the plugins named.)
 3. Copy `examples/workflows/in-place-tidy.yaml` into the profile's `workflows/` folder and
    trust it. It runs foobar-style's tagging steps on albums already in the library, with the
    same review cards, and moves nothing. To give these albums a DATE ADDED from the day

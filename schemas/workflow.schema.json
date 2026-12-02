@@ -113,6 +113,75 @@
               "type": "string"
             },
             "uses": {
+              "const": "beets.adopt",
+              "title": "Uses"
+            },
+            "when": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Backend condition (a beets query).",
+              "title": "When"
+            },
+            "with": {
+              "$ref": "#/$defs/With_beets_adopt"
+            }
+          },
+          "required": [
+            "id",
+            "uses"
+          ],
+          "title": "Step: beets.adopt",
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "One entry of ``steps:`` (WORKFLOW-2, WORKFLOW-3).",
+          "properties": {
+            "apply": {
+              "default": "review",
+              "description": "Whether this step's ChangeSets apply automatically or wait for review. Ignored by steps that don't produce ChangeSets.",
+              "enum": [
+                "auto",
+                "review"
+              ],
+              "title": "Apply",
+              "type": "string"
+            },
+            "id": {
+              "pattern": "^[a-z][a-z0-9_-]*$",
+              "title": "Id",
+              "type": "string"
+            },
+            "name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Name"
+            },
+            "on_error": {
+              "default": "stop",
+              "enum": [
+                "stop",
+                "skip",
+                "continue"
+              ],
+              "title": "On Error",
+              "type": "string"
+            },
+            "uses": {
               "const": "beets.command",
               "title": "Uses"
             },
@@ -1345,6 +1414,33 @@
         "fields"
       ],
       "title": "AITagParams",
+      "type": "object"
+    },
+    "With_beets_adopt": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Folder whose albums to add as they are; default the library folder (beets `directory`)",
+          "title": "Path"
+        },
+        "timeout": {
+          "default": "1h",
+          "description": "Stop a batch of 100 albums after this long",
+          "pattern": "^(\\d+[dhms])+$",
+          "title": "Timeout",
+          "type": "string"
+        }
+      },
+      "title": "BeetsAdoptParams",
       "type": "object"
     },
     "With_beets_command": {

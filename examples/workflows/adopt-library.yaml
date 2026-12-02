@@ -1,0 +1,18 @@
+# Add the music already in the library folder (beets `directory`) to the profile's beets
+# library, as it is (S-BEETS-ADOPT): the tags in the files are read, nothing is looked up,
+# and no file is written, copied, moved or renamed. Only the beets database changes.
+# Plugins with import hooks (lastgenre, chroma, fromfilename, ...) are not loaded for it.
+#
+# Copy it into a profile's workflows/ folder, trust it, and click "Start run" on its page.
+# Albums already in the library are left out, so running it again only adds new folders.
+# The dashboard's "Undo import" for the run removes the albums from the library only;
+# their files stay. Then tidy them in place with in-place-tidy.yaml (F-IN-PLACE).
+name: adopt-library
+description: >-
+  Add the albums already in the library folder to beets as they are: no lookups, no
+  tag writes, no file moves.
+steps:
+  - id: adopt
+    uses: beets.adopt
+    # with:
+    #   path: /another/music/folder   # default: the library folder

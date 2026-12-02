@@ -164,7 +164,7 @@ for free. A plugin step can't create lanes from a query itself. That stays with 
 - -4 keeps two runs from proposing changes to one album at the same time.
 
 ## Non-goals
-- Importing the existing library (`beet import -A -C -W` does that; docs only).
+- Importing the existing library: S-BEETS-ADOPT (`adopt-library.yaml`).
 - A Rifferr-side "already processed" register: batches use fields and queries (-6).
 - Item-level selection (singletons, B-051).
 - Running steps on albums of a finished import run again (that's LANE-RETRY).

@@ -50,6 +50,7 @@ def test_BACKEND_2_capabilities_default() -> None:
         remove=True,
         art=True,
         move=True,
+        adopt=True,
     )
 
 

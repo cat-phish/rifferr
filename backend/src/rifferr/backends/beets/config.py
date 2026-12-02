@@ -13,6 +13,9 @@ semi-internal beets/confuse APIs, all pinned by the contract tests in
   (``failed_plugins``, BEETS-IMPORT-20).
 - ``beets.metadata_plugins.find_metadata_source_plugins.__wrapped__`` (uncached; the backend's
   ``lookup_problem``, BEETS-IMPORT-19).
+- ``BeetsPlugin.listeners`` (functions wrapped with ``functools.wraps``), ``import_stages``,
+  ``early_import_stages`` and ``metadata_plugins.MetadataSourcePlugin`` (``adopt_plugins``,
+  S-BEETS-ADOPT BEETS-ADOPT-4).
 - confuse finds the config directory through the ``BEETSDIR`` environment variable.
 
 beets reads ``$BEETSDIR/config.yaml`` and never writes it; Rifferr doesn't either.
@@ -21,12 +24,14 @@ beets reads ``$BEETSDIR/config.yaml`` and never writes it; Rifferr doesn't eithe
 from __future__ import annotations
 
 import contextlib
+import inspect
 import os
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
 import beets
+import beets.metadata_plugins
 import beets.plugins
 import beets.util
 import confuse
@@ -96,6 +101,39 @@ def load(beetsdir: Path, trusted: ConfigTrusted | None = None, profile: str | No
 def plugin_names() -> list[str]:
     """The plugins this process loaded, for the ``beet`` CLI's ``-p`` (TEMPLATE-FUNCTIONS-3)."""
     return beets.plugins.get_plugin_names()
+
+
+#: Import events whose listeners change what an as-is import stores (BEETS-ADOPT-4).
+_IMPORT_EVENTS = frozenset({"import", "import_begin", "album_imported", "item_imported"})
+
+
+def adopt_plugins() -> tuple[list[str], list[str]]:
+    """The loaded plugins split into ``(kept, left_out)`` for an as-is import: left out
+    are plugins with import stages, import-event listeners, or a metadata source
+    (BEETS-ADOPT-4). ``rifferr`` is always kept: it reads Rifferr's file tags."""
+    loaded = list(beets.plugins.find_plugins())
+    by_module = {type(p).__module__: p.name for p in loaded}
+    hooked: set[str] = set()
+    for event, funcs in beets.plugins.BeetsPlugin.listeners.items():
+        if event not in _IMPORT_EVENTS and not event.startswith("import_task_"):
+            continue
+        for func in funcs:
+            raw = inspect.unwrap(func)
+            owner = getattr(raw, "__self__", None)
+            if isinstance(owner, beets.plugins.BeetsPlugin):
+                hooked.add(owner.name)
+            elif (name := by_module.get(getattr(raw, "__module__", ""))) is not None:
+                hooked.add(name)
+    for plugin in loaded:
+        if (
+            plugin.import_stages
+            or plugin.early_import_stages
+            or isinstance(plugin, beets.metadata_plugins.MetadataSourcePlugin)
+        ):
+            hooked.add(plugin.name)
+    hooked.discard("rifferr")
+    names = plugin_names()
+    return [n for n in names if n not in hooked], [n for n in names if n in hooked]
 
 
 def failed_plugins() -> list[str]:

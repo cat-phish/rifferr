@@ -7,6 +7,7 @@ handles are opened per call and closed afterwards (BEETS-IMPORT-14).
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import re
 import shlex
@@ -25,7 +26,9 @@ from beets.library.queries import parse_query_parts
 from rifferr.artstore import ArtStore
 from rifferr.backends import localfs
 from rifferr.backends.base import (
+    ADOPT_BATCH,
     RUN_MARKER,
+    AdoptPlan,
     BackendCapabilities,
     CapabilityError,
     ChangeSetRejected,
@@ -82,6 +85,7 @@ CAPABILITIES = BackendCapabilities(
     remove=True,
     art=True,
     move=True,
+    adopt=True,
 )
 
 
@@ -347,11 +351,16 @@ class BeetsBackend:
         return {"BEETSDIR": str(self.beetsdir)}
 
     def library_files(self, paths: Sequence[Path]) -> set[Path]:
-        """Items are matched by their stored path (beets keeps it as normalized bytes)."""
+        """Items are matched by their stored path (beets keeps it as normalized bytes,
+        relative to the library directory for files inside it)."""
         wanted = {os.fsencode(os.path.normpath(os.path.abspath(p))): Path(p) for p in paths}
         found: set[Path] = set()
-        keys = list(wanted)
         with self.library() as lib:
+            music = os.path.normpath(lib.directory)
+            for k, v in list(wanted.items()):
+                if k.startswith(music + os.sep.encode()):
+                    wanted[os.path.relpath(k, music)] = v
+            keys = list(wanted)
             for start in range(0, len(keys), _PATH_CHUNK):
                 chunk = keys[start : start + _PATH_CHUNK]
                 marks = ",".join("?" for _ in chunk)
@@ -379,7 +388,7 @@ class BeetsBackend:
                     cands = by_name.get(os.path.basename(raw))
                     if not cands:
                         continue
-                    real = os.path.realpath(raw)
+                    real = os.path.realpath(os.path.join(music, raw))  # absolute raw: as is
                     for v in cands:
                         if os.fsencode(os.path.realpath(v)) == os.fsencode(real):
                             found.add(v)
@@ -439,6 +448,46 @@ class BeetsBackend:
         # -p: the same plugins as in-process, including rifferr (TEMPLATE-FUNCTIONS-3).
         plugins = ",".join(config.plugin_names())
         return [sys.executable, "-m", "beets", "-p", plugins, subcommand, *args, "--", *grouped]
+
+    def adopt_plan(self, path: Path, run_id: str, scratch: Path) -> AdoptPlan:
+        """beets' own album grouping (``albums_in_dir``), albums with a file already in
+        the library left out, the rest imported by ``beet import`` with a config overlay
+        that turns off everything but reading tags (BEETS-ADOPT-2 .. -4)."""
+        from beets.importer.tasks import albums_in_dir
+
+        self._writable("import")
+        roots: list[str] = []
+        found = known = 0
+        for dirs, files in albums_in_dir(str(path)):
+            paths = [Path(f) for f in files]
+            if self.library_files(paths):
+                found += 1
+                known += 1
+            elif any(self.importable([f]) for f in paths):  # stops at the first music file
+                found += 1
+                # A multi-disc album is its disc folders; beets groups them again from
+                # their parent.
+                # shortcut: a folder with loose music and album sub-folders is passed whole,
+                # so beets re-reads those sub-folders too (rows replaced, files untouched);
+                # pass its files alone if that turns up in real libraries.
+                roots.append(dirs[0] if len(dirs) == 1 else os.path.commonpath(dirs))
+        overlay = scratch / "adopt.yaml"  # JSON is YAML
+        settings = {
+            **{k: False for k in ("autotag", "copy", "move", "link", "hardlink", "reflink")},
+            "write": False,
+            "incremental": False,
+            "quiet": True,
+            "duplicate_action": "keep",
+            "set_fields": {RUN_MARKER: escape_template(run_id)},
+        }
+        overlay.write_text(json.dumps({"import": settings}), encoding="utf-8")
+        kept, left_out = config.adopt_plugins()
+        start = [sys.executable, "-m", "beets", "-p", ",".join(kept), "-c", str(overlay)]
+        commands = [
+            [*start, "import", "--", *roots[i : i + ADOPT_BATCH]]
+            for i in range(0, len(roots), ADOPT_BATCH)
+        ]
+        return AdoptPlan(commands, found=found, in_library=known, left_out=left_out)
 
     def check(self, changes: ChangeSet) -> list[ChangeProblem]:
         with self.library() as lib:

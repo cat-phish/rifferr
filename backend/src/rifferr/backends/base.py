@@ -59,6 +59,24 @@ class ChangeSetRejected(ValueError):
         super().__init__("; ".join(f"{p.target.label()} {p.field}: {p.message}" for p in problems))
 
 
+#: Most album folders one adopt command gets (S-BEETS-ADOPT BEETS-ADOPT-5).
+ADOPT_BATCH = 100
+
+
+@dataclass(frozen=True)
+class AdoptPlan:
+    """How to add a folder's albums to the library as they are (S-BEETS-ADOPT)."""
+
+    commands: list[list[str]]
+    """One argv per batch of at most ``ADOPT_BATCH`` album folders."""
+    found: int
+    """Albums with music in the folder."""
+    in_library: int
+    """Of those, albums with a music file already in the library (left out)."""
+    left_out: list[str]
+    """Plugins the commands don't load (BEETS-ADOPT-4)."""
+
+
 @dataclass(frozen=True)
 class SharedFields:
     """Album fields a backend copies to the album's items when the album is stored
@@ -103,6 +121,8 @@ class BackendCapabilities(BaseModel):
     """Albums carry ``art_sha256`` (``core.covers.ART_FIELD``), and ``apply`` sets or removes
     an album's cover when a ChangeSet changes it (S-COVERS-SEARCH COVERS-SEARCH-16). The
     image must be in the profile's art store; the old art is copied there first."""
+    adopt: bool = False
+    """``adopt_plan`` adds a folder's albums to the library as they are (S-BEETS-ADOPT)."""
     move: bool = False
     """``plan_moves``, ``copy_file``, ``remove_source``, ``set_paths``, ``file_sha256``,
     ``file_stat`` and ``reconcile_file`` move or copy an album's files (S-LIBRARY-MOVE)."""
@@ -335,6 +355,12 @@ class LibraryBackend(Protocol):
         ``selection`` (BACKEND-14): the tool, ``subcommand``, ``args``, then the selection
         as query arguments, last. Raises ``ValueError`` for a selection that would match
         the whole library."""
+        ...
+
+    def adopt_plan(self, path: Path, run_id: str, scratch: Path) -> AdoptPlan:
+        """The commands that add the albums in ``path`` that aren't in the library yet,
+        as they are, marked with ``run_id`` (``adopt``, BEETS-ADOPT-2 .. -4). Files the
+        commands need go in ``scratch``, an empty folder the caller removes."""
         ...
 
     # -- capability "move" (S-LIBRARY-MOVE) ------------------------------------------
