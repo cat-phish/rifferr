@@ -1,0 +1,25 @@
+<?xml version="1.0"?>
+<!-- Unraid Docker template for Rifferr (F-PACKAGING PACKAGING-18). Copy to
+     /boot/config/plugins/dockerMan/templates-user/my-rifferr.xml, then Docker > Add Container >
+     Template: rifferr. Setup and the hardening flags: docs/docker.md, "Unraid". -->
+<Container version="2">
+  <Name>rifferr</Name>
+  <Repository>rifferr:dev</Repository>
+  <Registry/>
+  <Network>rifferr</Network>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Overview>Build and run music-import workflows with beets: watched inboxes, tag scripts, covers, AI tagging, and a review queue for everything that needs a person. Set a password after the first start: docker exec -it rifferr rifferr passwd</Overview>
+  <Category>MediaApp:Music Tools:</Category>
+  <WebUI>http://[IP]:[PORT:8765]/</WebUI>
+  <ExtraParams>--stop-timeout 30 --read-only --tmpfs /tmp --security-opt no-new-privileges --cap-drop ALL --cap-add CHOWN --cap-add DAC_READ_SEARCH --cap-add KILL --cap-add SETUID --cap-add SETGID</ExtraParams>
+  <Config Name="Web UI port" Target="8765" Default="8765" Mode="tcp" Description="Port for the web app" Type="Port" Display="always" Required="true" Mask="false">8765</Config>
+  <Config Name="Config" Target="/config" Default="/mnt/user/appdata/rifferr" Mode="rw" Description="Profiles, beets configs, app database, password" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/rifferr</Config>
+  <Config Name="Library" Target="/music" Default="/mnt/user/music" Mode="rw" Description="Your music library (profile paths use /music)" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/music</Config>
+  <Config Name="Inbox" Target="/inbox" Default="/mnt/user/downloads/music" Mode="rw" Description="Folder a watch trigger watches for new albums" Type="Path" Display="always" Required="false" Mask="false">/mnt/user/downloads/music</Config>
+  <Config Name="Staging" Target="/staging" Default="/mnt/user/music-staging" Mode="rw" Description="Optional: where albums wait for review before the library" Type="Path" Display="always" Required="false" Mask="false">/mnt/user/music-staging</Config>
+  <Config Name="Allowed hosts" Target="RIFFERR_ALLOWED_HOSTS" Default="tower:8765" Mode="" Description="Every address you open Rifferr on, with the port (comma separated), e.g. tower:8765,192.168.1.20:8765" Type="Variable" Display="always" Required="true" Mask="false">tower:8765</Config>
+  <Config Name="PUID" Target="PUID" Default="99" Mode="" Description="User Rifferr runs as; Unraid shares belong to nobody (99)" Type="Variable" Display="advanced" Required="true" Mask="false">99</Config>
+  <Config Name="PGID" Target="PGID" Default="100" Mode="" Description="Group Rifferr runs as; Unraid shares belong to users (100)" Type="Variable" Display="advanced" Required="true" Mask="false">100</Config>
+  <Config Name="UMASK" Target="UMASK" Default="002" Mode="" Description="002: new files writable by the users group (100), so SMB users and other apps can edit them" Type="Variable" Display="advanced" Required="false" Mask="false">002</Config>
+</Container>

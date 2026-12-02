@@ -85,6 +85,10 @@ wheel has no UI, and `docker/` doesn't exist. Default paths already follow XDG n
   that can reach the port, including other containers on the same Docker network. They
   MUST show publishing on `127.0.0.1` for a reverse proxy on the same host, and a network
   of Rifferr's own otherwise.
+- PACKAGING-18: The repository MUST ship an Unraid template (`docker/unraid/rifferr.xml`)
+  with `PUID` 99, `PGID` 100 (Unraid's `nobody:users`, which own its shares), the
+  PACKAGING-16 hardening flags and a 30 s stop timeout, and `docs/docker.md` MUST say how to
+  install it. The image's own default stays 1000 (PACKAGING-14), which most other hosts use.
 
 ### Release
 - PACKAGING-13: A CI job on `v*` tags on `main` MUST build the wheel and sdist and the image
@@ -158,5 +162,6 @@ today.
 - [x] Dockerfile, entrypoint (PUID/PGID/UMASK), compose example, docs
 - [x] Rootless Docker and Podman: default IDs and docs (PACKAGING-14, -15)
 - [x] Read-only, capability-free container; port exposure docs (PACKAGING-16, -17)
+- [x] Unraid template and docs (PACKAGING-18)
 - [ ] Graceful stop and health check in the image (health check and clean SIGTERM stop done; pause and resume of running steps not checked)
 - [x] Release CI with smoke tests (not yet run on GitHub)

@@ -96,6 +96,27 @@ RUN apt-get update && apt-get install -y --no-install-recommends flac \
 `docker stop` sends `SIGTERM`; Rifferr stops the server cleanly. Keep `stop_grace_period`
 at 30 s or more.
 
+## Unraid
+
+Unraid shares belong to `nobody:users` (99:100), so run Rifferr as 99:100. The template
+[`docker/unraid/rifferr.xml`](../docker/unraid/rifferr.xml) sets `PUID=99`, `PGID=100`,
+`UMASK=002`, the hardening flags and a 30 s stop timeout.
+
+1. Get the image onto the server. Without a published image, build it on another machine
+   from the branch you want and copy it over:
+   `docker build -f docker/Dockerfile -t rifferr:dev . && docker save rifferr:dev | gzip | ssh root@tower 'gunzip | docker load'`
+2. Once, in the Unraid terminal: `docker network create rifferr` (a network of its own,
+   see "Who can reach it"; the template uses it).
+3. Copy the template to `/boot/config/plugins/dockerMan/templates-user/my-rifferr.xml`, then
+   Docker > Add Container > Template `rifferr`. Set the paths and *Allowed hosts* (every
+   address you open it on, with the port; add your Tailscale name if you use one).
+4. `docker exec -it rifferr rifferr passwd`.
+
+Profiles refer to container paths: `/music`, `/inbox`, `/staging`. A beets config's
+`directory` and `library` are container paths too (`library: /config/...`).
+Updating: load the new image, then *Force update* on the container. Unraid recreates it
+with the same settings; `/config` keeps everything.
+
 ## Building it yourself
 
 `docker build -f docker/Dockerfile -t rifferr .` from the repository root, then
