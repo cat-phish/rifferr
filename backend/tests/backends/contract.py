@@ -218,6 +218,17 @@ class BackendContract:
         assert album_names(albums) == {"First EP"}
         assert [i.fields["title"] for i in albums[0].items] == ["One"]
 
+    def test_BACKEND_5_limit_keeps_the_first_albums_and_count_ignores_it(
+        self, backend: LibraryBackend
+    ) -> None:
+        self.need(backend, "query")
+        every = backend.query(Selection())
+        assert len(every) >= 2
+        assert backend.query(Selection(limit=1)) == every[:1]
+        assert backend.count(Selection(limit=1)) == len(every)
+        assert backend.count(Selection(query="title:one", scope="item")) == 1
+        assert backend.count(Selection(run_id="nope")) == 0
+
     def test_BACKEND_5_run_id_restricts_to_albums_touched_by_run(
         self, backend: LibraryBackend
     ) -> None:

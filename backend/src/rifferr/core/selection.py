@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 Scope = Literal["album", "item"]
 
@@ -23,6 +23,8 @@ class Selection(BaseModel):
     - ``album_ids``: only albums with these backend ids, in either scope (with
       ``scope="item"``, only their items). A pass of a step uses it to act on its
       lanes' albums only (C-LANES LANES-3).
+    - ``limit``: at most this many albums, the first ones in the backend's order; snapshots
+      are built only for those (TAG-GRID-2: a large library's grid page).
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -32,6 +34,7 @@ class Selection(BaseModel):
     run_id: str | None = None
     ids: tuple[str, ...] | None = None
     album_ids: tuple[str, ...] | None = None
+    limit: int | None = Field(default=None, ge=1)
 
     @classmethod
     def for_run(cls, run_id: str) -> Selection:

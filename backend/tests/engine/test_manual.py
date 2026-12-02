@@ -66,6 +66,7 @@ def test_TAG_GRID_2_album_scope_page_with_field_names_and_limit() -> None:
     page = library_page(fb, LibraryQuery(query="album:s", limit=1))
     assert [a.fields["album"] for a in page.albums] == ["First"]
     assert page.truncated
+    assert page.matched == 2  # counted without building every snapshot
 
 
 def test_TAG_GRID_16_page_names_duration_fields() -> None:

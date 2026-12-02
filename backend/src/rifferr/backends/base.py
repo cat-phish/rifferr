@@ -185,6 +185,11 @@ class LibraryBackend(Protocol):
 
     def query(self, selection: Selection) -> list[AlbumSnapshot]: ...
 
+    def count(self, selection: Selection) -> int:
+        """How many albums ``query`` would return without ``selection.limit``, without
+        building their snapshots."""
+        ...
+
     def evaluate(self, template: str, target: ItemSnapshot | AlbumSnapshot) -> str: ...
 
     def escape_template(self, text: str) -> str:

@@ -374,7 +374,10 @@ class FakeBackend:
                 ]
                 if items:
                     out.append(_album_snapshot(album, items))
-        return out
+        return out[: selection.limit]
+
+    def count(self, selection: Selection) -> int:
+        return len(self.query(selection.model_copy(update={"limit": None})))
 
     def matches(self, condition: str, target: ItemSnapshot | AlbumSnapshot) -> bool:
         self._need("query")

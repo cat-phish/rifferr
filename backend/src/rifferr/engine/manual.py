@@ -79,9 +79,12 @@ class LibraryPage(BaseModel):
 def library_page(backend: LibraryBackend, request: LibraryQuery) -> LibraryPage:
     """TAG-GRID-2: read only; ``QueryError`` propagates for a bad query."""
     ids = (request.album,) if request.album is not None else None
-    albums = backend.query(Selection(query=request.query, scope=request.scope, album_ids=ids))
+    selection = Selection(query=request.query, scope=request.scope, album_ids=ids)
+    matched = backend.count(selection)
+    # Snapshots only for what the page shows (one more album tells "truncated"); each
+    # album has at least one item, so this is enough for scope "item" too.
+    albums = backend.query(selection.model_copy(update={"limit": request.limit + 1}))
     truncated = False
-    matched = len(albums)
     if request.scope == "album":
         truncated = len(albums) > request.limit
         albums = albums[: request.limit]

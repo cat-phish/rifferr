@@ -13,7 +13,8 @@ import re
 import shlex
 import sqlite3
 import sys
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from itertools import islice
 from pathlib import Path
 from typing import Any, cast
 
@@ -211,35 +212,51 @@ class BeetsBackend:
     # -- reads -----------------------------------------------------------------
 
     def query(self, selection: Selection) -> list[AlbumSnapshot]:
-        parts = _split(selection.query)
         with self.library() as lib:
-            allowed: set[int] | None = None
-            if selection.run_id is not None:
-                marker = _run_term(selection.run_id)
-                allowed = {a.id for a in _fetch(lambda: lib.albums([marker])) if a.id is not None}
-            if selection.album_ids is not None:
-                wanted = _album_numbers(selection.album_ids)
-                allowed = wanted if allowed is None else allowed & wanted
-            if selection.scope == "album":
-                if selection.ids is not None:
-                    albums = _by_ids(lib, Album, selection.ids, parts)
-                else:
-                    albums = _fetch(lambda: lib.albums(parts))
-                return [album_snapshot(a) for a in albums if allowed is None or a.id in allowed]
-            by_album: dict[int, list[Item]] = {}
-            items = (
-                _by_ids(lib, Item, selection.ids, parts)
-                if selection.ids is not None
-                else _fetch(lambda: lib.items(parts))
-            )
-            for item in items:
-                if item.album_id is not None and (allowed is None or item.album_id in allowed):
-                    by_album.setdefault(item.album_id, []).append(item)
-            out: list[AlbumSnapshot] = []
-            for album in _fetch(lambda: lib.albums()):
-                if album.id in by_album:
-                    out.append(album_snapshot(album, by_album[album.id]))
-            return out
+            found = islice(self._matches(lib, selection), selection.limit)
+            return [album_snapshot(album, items) for album, items in found]
+
+    def count(self, selection: Selection) -> int:
+        with self.library() as lib:
+            return sum(1 for _ in self._matches(lib, selection))
+
+    def _matches(
+        self, lib: Library, selection: Selection
+    ) -> Iterator[tuple[Album, list[Item] | None]]:
+        """The selected albums in beets' order, lazily, each with its matching items (scope
+        ``item``) or ``None`` for all of them. Building snapshots is the slow part, so
+        ``query`` builds them only for the albums it keeps."""
+        parts = _split(selection.query)
+        allowed: set[int] | None = None
+        if selection.run_id is not None:
+            marker = _run_term(selection.run_id)
+            allowed = {a.id for a in _fetch(lambda: lib.albums([marker])) if a.id is not None}
+        if selection.album_ids is not None:
+            wanted = _album_numbers(selection.album_ids)
+            allowed = wanted if allowed is None else allowed & wanted
+        if selection.scope == "album":
+            if selection.ids is not None:
+                albums: Iterable[Album] = _by_ids(lib, Album, selection.ids, parts)
+            else:
+                albums = _fetch(lambda: lib.albums(parts))
+            for album in albums:
+                if allowed is None or album.id in allowed:
+                    yield album, None
+            return
+        by_album: dict[int, list[Item]] = {}
+        items = (
+            _by_ids(lib, Item, selection.ids, parts)
+            if selection.ids is not None
+            else _fetch(lambda: lib.items(parts))
+        )
+        for item in items:
+            if item.album_id is not None and (allowed is None or item.album_id in allowed):
+                by_album.setdefault(item.album_id, []).append(item)
+        if not by_album:
+            return
+        for album in _fetch(lambda: lib.albums()):
+            if album.id in by_album:
+                yield album, by_album[album.id]
 
     def matches(self, condition: str, target: ItemSnapshot | AlbumSnapshot) -> bool:
         """On the target's values, over the stored object (BACKEND-10)."""
