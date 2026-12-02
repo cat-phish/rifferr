@@ -24,7 +24,14 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from rifferr.core.ai import AISettings
 from rifferr.core.choices import LinkList, LinkListName, builtin_link_lists
 from rifferr.core.covers import SearchLink
-from rifferr.core.profile import Profile, ProfileLoadError, ScriptSettings, parse_profile
+from rifferr.core.profile import (
+    LibraryCommand,
+    Profile,
+    ProfileLoadError,
+    SavedQuery,
+    ScriptSettings,
+    parse_profile,
+)
 from rifferr.profile_store import (
     PROFILE_FILE,
     ProfileChanged,
@@ -195,6 +202,49 @@ class ScriptsSection:
 
     def write(self, data: Any, value: BaseModel) -> None:
         write_key(data, self.key, value)
+
+
+class SavedQueriesSettings(BaseModel):
+    """Wrapper model for round-tripping ``ui.saved_queries`` (LIBRARY-HUB-11)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    saved_queries: list[SavedQuery] = Field(default_factory=list[SavedQuery])
+
+
+@dataclass(frozen=True)
+class SavedQueriesSection:
+    """``ui.saved_queries`` in ``profile.yaml``, edited from the Library page without
+    disturbing ``ui.grid_columns`` or ``ui.library_commands`` (LIBRARY-HUB-11)."""
+
+    id: str = "saved_queries"
+    title: str = "Saved queries"
+    model: type[BaseModel] = SavedQueriesSettings
+
+    def read(self, profile: Profile) -> BaseModel:
+        return SavedQueriesSettings(saved_queries=list(profile.ui.saved_queries))
+
+    def write(self, data: Any, value: BaseModel) -> None:
+        from ruamel.yaml.comments import CommentedMap
+
+        assert isinstance(value, SavedQueriesSettings)
+        ui = data.get("ui")
+        items = _plain([q.model_dump(exclude_defaults=True) for q in value.saved_queries])
+        if not items:
+            if isinstance(ui, CommentedMap) and "saved_queries" in ui:
+                del ui["saved_queries"]
+                if not ui:
+                    del data["ui"]
+            return
+        if not isinstance(ui, CommentedMap):
+            ui = data["ui"] = CommentedMap()
+        ui["saved_queries"] = merge(ui.get("saved_queries"), items)
+
+
+def library_commands_hash(commands: list[LibraryCommand]) -> str:
+    """Content SHA-256 of ``ui.library_commands`` for trust checks (LIBRARY-HUB-11)."""
+    payload = "\n".join(c.model_dump_json() for c in commands)
+    return hashlib.sha256(f"rifferr library-commands v1\n{payload}".encode()).hexdigest()
 
 
 SECTIONS: dict[str, SettingsSection] = {s.id: s for s in [AISection(), SearchLinksSection()]}

@@ -14,6 +14,7 @@ import contextlib
 import logging
 import os
 import shlex
+import shutil
 import sys
 import threading
 from collections.abc import Callable, Iterable, Iterator
@@ -363,6 +364,12 @@ class Worker:
             return
         if job.kind == "prune_apply":
             self._apply_prune(job)
+            return
+        if job.kind == "library_remove":
+            self._remove_albums(job)
+            return
+        if job.kind == "library_promote":
+            self._promote_albums(job)
             return
         payload = job.payload
         source = str(payload.get("source", ""))
@@ -1367,6 +1374,104 @@ class Worker:
             self._replan_waiting(touched)
         error = "; ".join(errors) or None
         self._finish_job(job, "failed" if errors else "succeeded", error, {"outcomes": outcomes})
+
+    # -- library hub remove & promote (LIBRARY-HUB-8, -9) ----------------------------
+
+    def _remove_albums(self, job: Job) -> None:
+        """Remove selected albums from the library (and optionally delete files), journaling
+        each removal in ``album_removals`` (LIBRARY-HUB-8)."""
+        raw = job.payload.get("album_ids")
+        ids = [str(i) for i in raw] if isinstance(raw, list) else []  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]
+        delete_files = job.payload.get("delete_files") is True
+        removals = AppRemovalJournal(self.db, self.profile.name)
+        found = {a.id: a for a in self.backend.query(Selection(ids=tuple(ids)))} if ids else {}
+        removed: list[JsonValue] = []
+        skipped: list[JsonValue] = []
+        errors: list[str] = []
+        for aid in ids:
+            album = found.get(aid)
+            if album is None:
+                skipped.append(aid)
+                continue
+            name = label(album)
+            record = removals.begin(f"manual:{job.id}", album, name, delete_files=delete_files)
+            try:
+                self.backend.remove_album(aid, delete_files=delete_files)
+            except Exception as exc:
+                msg = f"{type(exc).__name__}: {exc}"
+                removals.finish(record, "failed", error=msg)
+                errors.append(f"{name}: {msg}")
+                continue
+            removals.finish(record, "removed")
+            removed.append(aid)
+        error = "; ".join(errors) or None
+        self._finish_job(
+            job,
+            "failed" if errors else "succeeded",
+            error,
+            {"removed": removed, "skipped": skipped, "delete_files": delete_files},
+        )
+
+    def _promote_albums(self, job: Job) -> None:
+        """Copy album folders safely into another profile's watched inbox without
+        overwriting, then optionally remove the source albums (LIBRARY-HUB-9)."""
+        raw = job.payload.get("album_ids")
+        ids = [str(i) for i in raw] if isinstance(raw, list) else []  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]
+        target_folder = Path(str(job.payload.get("target_folder") or ""))
+        remove_source = job.payload.get("remove_source") is True
+        if not target_folder.is_dir():
+            self._finish_job(job, "failed", f"target folder {target_folder} does not exist")
+            return
+        removals = AppRemovalJournal(self.db, self.profile.name)
+        found = {a.id: a for a in self.backend.query(Selection(ids=tuple(ids)))} if ids else {}
+        copied: list[JsonValue] = []
+        removed: list[JsonValue] = []
+        errors: list[str] = []
+        for aid in ids:
+            album = found.get(aid)
+            if album is None:
+                errors.append(f"{aid}: not found in library")
+                continue
+            name = label(album)
+            src_str = album.path or (str(Path(album.items[0].path).parent) if album.items else None)
+            if not src_str:
+                errors.append(f"{name}: album has no folder path")
+                continue
+            src = Path(src_str)
+            if not src.is_dir():
+                errors.append(f"{name}: folder {src} does not exist")
+                continue
+            dst = target_folder / src.name
+            if dst.exists():
+                errors.append(f"{name}: destination {dst} already exists")
+                continue
+            tmp = target_folder / f".rifferr-promote-{new_ulid()}"
+            try:
+                shutil.copytree(src, tmp, symlinks=False)
+                tmp.rename(dst)
+            except Exception as exc:
+                shutil.rmtree(tmp, ignore_errors=True)
+                errors.append(f"{name}: copy failed: {exc}")
+                continue
+            copied.append({"album_id": aid, "label": name, "destination": str(dst)})
+            if remove_source:
+                record = removals.begin(f"promote:{job.id}", album, name, delete_files=True)
+                try:
+                    self.backend.remove_album(aid, delete_files=True)
+                except Exception as exc:
+                    msg = f"{type(exc).__name__}: {exc}"
+                    removals.finish(record, "failed", error=msg)
+                    errors.append(f"{name}: copied to {dst}, but remove failed: {msg}")
+                    continue
+                removals.finish(record, "removed")
+                removed.append(aid)
+        error = "; ".join(errors) or None
+        self._finish_job(
+            job,
+            "failed" if errors else "succeeded",
+            error,
+            {"copied": copied, "removed": removed},
+        )
 
     # -- held edits of an `edit: true` gate (S-REVIEW REVIEW-15) ------------------------
 

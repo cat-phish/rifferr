@@ -7,7 +7,9 @@ through the journal (TAG-GRID-8); their events go on the profile stream (TAG-GRI
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Annotated, cast
 
 from fastapi import APIRouter, Header, Query
@@ -16,13 +18,37 @@ from pydantic import JsonValue
 
 from rifferr.api import sse
 from rifferr.api.errors import ERROR_RESPONSES, ApiError, not_found
-from rifferr.api.models import NO_UNDO_BODY, ChangesCreated, JobQueued, ManualEdit, UndoBody
+from rifferr.api.models import (
+    NO_UNDO_BODY,
+    ChangesCreated,
+    JobQueued,
+    LibraryActionRunBody,
+    LibraryCommandsTrustBody,
+    LibraryConfigOut,
+    LibraryPromoteBody,
+    LibraryRemoveBody,
+    ManualEdit,
+    PromoteTarget,
+    PruneScanBody,
+    RunCreated,
+    SavedQueriesBody,
+    UndoBody,
+)
 from rifferr.api.readonly import READ_ONLY_RESPONSES, ask
 from rifferr.api.routes.runs import SSE_RESPONSE
 from rifferr.api.routes.workflows import get_profile
 from rifferr.api.state import ServerState, State
 from rifferr.appdb import AppChangeSets, AppJournal
+from rifferr.beets_config import enabled_plugins
 from rifferr.core.ids import new_ulid
+from rifferr.core.library import (
+    DuplicateGroup,
+    DuplicateScope,
+    LibraryStats,
+    PathDriftResult,
+    PruneScanResult,
+)
+from rifferr.core.profile import Profile, ProfileError, ProfileLoadError, SavedQuery
 from rifferr.core.selection import Scope
 from rifferr.engine.events import profile_stream
 from rifferr.engine.manual import (
@@ -35,6 +61,20 @@ from rifferr.engine.manual import (
     ManualChanges,
     manual_changesets,
 )
+from rifferr.profile_store import (
+    ProfileChanged,
+    list_profiles,
+    load_profile,
+    profile_dir,
+    profile_file_hash,
+)
+from rifferr.settings import (
+    SavedQueriesSection,
+    SavedQueriesSettings,
+    library_commands_hash,
+    save_section,
+)
+from rifferr.worker.cleanup import watched_folders
 
 router = APIRouter(prefix="/api/profiles/{profile}", tags=["library"])
 
@@ -49,9 +89,16 @@ async def library(
     query: Annotated[str, Query(description="beets query")] = "",
     scope: Annotated[Scope, Query()] = "album",
     limit: Annotated[int, Query(ge=1, le=MAX_LIBRARY_LIMIT)] = LIBRARY_LIMIT,
+    offset: Annotated[int, Query(ge=0, description="Albums to skip (LIBRARY-HUB-2)")] = 0,
     album: Annotated[
         str | None, Query(max_length=200, description="Only this album, by its id")
     ] = None,
+    include_items: Annotated[
+        bool, Query(description="False skips loading album tracks until expanded (LIBRARY-HUB-2)")
+    ] = True,
+    include_art_hash: Annotated[
+        bool, Query(description="False skips hashing cover files on disk (LIBRARY-HUB-2)")
+    ] = True,
     client: Annotated[
         str | None, Query(max_length=100, description="A newer query from it cancels this one")
     ] = None,
@@ -60,9 +107,17 @@ async def library(
         Query(ge=0, description="Increases with each query from this client; says which is newer"),
     ] = None,
 ) -> LibraryPage:
-    """Albums or items matching a beets query; writes nothing (TAG-GRID-2)."""
+    """Albums or items matching a beets query; writes nothing (TAG-GRID-2, LIBRARY-HUB-2)."""
     get_profile(state, profile)
-    request = LibraryQuery(query=query, scope=scope, limit=limit, album=album)
+    request = LibraryQuery(
+        query=query,
+        scope=scope,
+        limit=limit,
+        offset=offset,
+        album=album,
+        include_items=include_items,
+        include_art_hash=include_art_hash,
+    )
     result = await ask(
         state,
         profile,
@@ -191,3 +246,390 @@ async def profile_events(
         media_type="text/event-stream",
         headers=sse.STREAM_HEADERS,
     )
+
+
+# -- Library Hub (F-LIBRARY-HUB) ------------------------------------------------------
+
+#: Built-in read-only plugin health checks: key -> (beets plugin name, beet subcommand).
+PLUGIN_CHECKS: dict[str, tuple[str, str]] = {
+    "missing": ("missing", "missing"),
+    "bad": ("badfiles", "bad"),
+    "check": ("check", "check"),
+}
+
+
+def _library_config(state: ServerState, p: Profile) -> LibraryConfigOut:
+    cmds = list(p.ui.library_commands)
+    sha = library_commands_hash(cmds) if cmds else ""
+    trusted = (not cmds) or state.db.is_trusted(sha, p.name)
+    return LibraryConfigOut(
+        saved_queries=list(p.ui.saved_queries),
+        library_commands=cmds,
+        commands_sha256=sha,
+        commands_trusted=trusted,
+        protect_fields=list(p.changes.protect),
+    )
+
+
+@router.get("/library/stats", response_model=LibraryStats, responses=READ_ONLY_RESPONSES)
+async def library_stats(
+    profile: str,
+    state: State,
+    recent_limit: Annotated[int, Query(ge=0, le=50)] = 15,
+) -> LibraryStats:
+    """Fast overview stats via SQL aggregates, zero disk I/O (LIBRARY-HUB-4)."""
+    get_profile(state, profile)
+    result = await ask(
+        state,
+        profile,
+        "library.stats",
+        {"recent_limit": recent_limit},
+        timeout=QUERY_TIMEOUT,
+        timeout_code="query_timeout",
+    )
+    return LibraryStats.model_validate(result)
+
+
+@router.get("/library/config", response_model=LibraryConfigOut, responses=ERROR_RESPONSES)
+async def get_library_config(profile: str, state: State) -> LibraryConfigOut:
+    """Saved queries, custom commands with trust status, and protected fields (LIBRARY-HUB-11)."""
+    return _library_config(state, get_profile(state, profile))
+
+
+@router.put("/library/saved-queries", response_model=list[SavedQuery], responses=ERROR_RESPONSES)
+async def put_saved_queries(profile: str, body: SavedQueriesBody, state: State) -> list[SavedQuery]:
+    """Save ``ui.saved_queries`` in ``profile.yaml`` via ruamel.yaml round-trip
+    (LIBRARY-HUB-11)."""
+    get_profile(state, profile)
+    names = [q.name for q in body.saved_queries]
+    if len(set(names)) != len(names):
+        raise ApiError(400, "bad_request", "saved query names must be unique")
+    try:
+        save_section(
+            state.config_root,
+            profile,
+            SavedQueriesSection(),
+            SavedQueriesSettings(saved_queries=body.saved_queries),
+            profile_file_hash(state.config_root, profile),
+        )
+    except ProfileChanged:
+        raise ApiError(409, "conflict", "profile.yaml changed while saving; try again") from None
+    return list(get_profile(state, profile).ui.saved_queries)
+
+
+@router.post("/library/commands/trust", response_model=LibraryConfigOut, responses=ERROR_RESPONSES)
+async def trust_library_commands(
+    profile: str, body: LibraryCommandsTrustBody, state: State
+) -> LibraryConfigOut:
+    """Trust ``ui.library_commands`` in this profile by content SHA-256 (LIBRARY-HUB-11)."""
+    p = get_profile(state, profile)
+    cfg = _library_config(state, p)
+    if not cfg.library_commands:
+        return cfg
+    if cfg.commands_sha256 != body.sha256:
+        raise ApiError(
+            409,
+            "hash_mismatch",
+            "library_commands changed since it was reviewed; reload and review again",
+        )
+    state.db.trust(
+        cfg.commands_sha256,
+        str(profile_dir(state.config_root, profile) / "profile.yaml"),
+        "api",
+        profile,
+    )
+    return _library_config(state, p)
+
+
+@router.get(
+    "/library/duplicates", response_model=list[DuplicateGroup], responses=READ_ONLY_RESPONSES
+)
+async def library_duplicates(
+    profile: str,
+    state: State,
+    by: Annotated[DuplicateScope, Query()] = "album",
+    query: Annotated[str, Query(max_length=1000)] = "",
+    limit: Annotated[int, Query(ge=1, le=500)] = 200,
+) -> list[DuplicateGroup]:
+    """Read-only duplicate scan (LIBRARY-HUB-5)."""
+    get_profile(state, profile)
+    result = await ask(
+        state,
+        profile,
+        "library.duplicates",
+        {"by": by, "query": query, "limit": limit},
+        timeout=QUERY_TIMEOUT,
+        timeout_code="query_timeout",
+    )
+    raw = result.get("groups")
+    groups = raw if isinstance(raw, list) else []
+    return [DuplicateGroup.model_validate(g) for g in groups]
+
+
+@router.get("/library/path-drift", response_model=PathDriftResult, responses=READ_ONLY_RESPONSES)
+async def library_path_drift(
+    profile: str,
+    state: State,
+    query: Annotated[str, Query(max_length=1000)] = "",
+    limit: Annotated[int, Query(ge=1, le=500)] = 200,
+) -> PathDriftResult:
+    """Preview albums whose paths differ from configured path formats (LIBRARY-HUB-6)."""
+    get_profile(state, profile)
+    result = await ask(
+        state,
+        profile,
+        "library.path_drift",
+        {"query": query, "limit": limit},
+        timeout=QUERY_TIMEOUT,
+        timeout_code="query_timeout",
+    )
+    return PathDriftResult.model_validate(result)
+
+
+@router.post("/library/prune-scan", response_model=PruneScanResult, responses=READ_ONLY_RESPONSES)
+async def library_prune_scan(profile: str, body: PruneScanBody, state: State) -> PruneScanResult:
+    """Scan for albums whose files are missing from disk, read-only (LIBRARY-HUB-7)."""
+    get_profile(state, profile)
+    result = await ask(
+        state,
+        profile,
+        "library.prune_scan",
+        {"query": body.query},
+        timeout=QUERY_TIMEOUT,
+        timeout_code="query_timeout",
+    )
+    return PruneScanResult.model_validate(result)
+
+
+@router.post(
+    "/library/remove", status_code=202, response_model=JobQueued, responses=ERROR_RESPONSES
+)
+async def library_remove(profile: str, body: LibraryRemoveBody, state: State) -> JobQueued:
+    """Queue removal of albums from the library (LIBRARY-HUB-8)."""
+    get_profile(state, profile)
+    job_id = await state.supervisor.remove_albums(
+        profile, body.album_ids, delete_files=body.delete_files, by="local user"
+    )
+    return JobQueued(job_id=job_id)
+
+
+def _promote_targets(state: ServerState, source_profile: str) -> list[PromoteTarget]:
+    """Other profiles' configured watched inbox folders (LIBRARY-HUB-9)."""
+    out: list[PromoteTarget] = []
+    seen: set[tuple[str, str]] = set()
+    for name in list_profiles(state.config_root):
+        if name == source_profile:
+            continue
+        try:
+            other = load_profile(state.config_root, name)
+        except (ProfileError, ProfileLoadError):
+            continue
+        for folder in watched_folders(other):
+            resolved = str(folder)
+            if (name, resolved) not in seen:
+                seen.add((name, resolved))
+                out.append(PromoteTarget(profile=name, folder=resolved))
+    return out
+
+
+@router.get(
+    "/library/promote-targets", response_model=list[PromoteTarget], responses=ERROR_RESPONSES
+)
+async def promote_targets(profile: str, state: State) -> list[PromoteTarget]:
+    """Other profiles and their watched inbox folders (LIBRARY-HUB-9)."""
+    get_profile(state, profile)
+    return _promote_targets(state, profile)
+
+
+@router.post(
+    "/library/promote", status_code=202, response_model=JobQueued, responses=ERROR_RESPONSES
+)
+async def library_promote(profile: str, body: LibraryPromoteBody, state: State) -> JobQueued:
+    """Copy album folders into another profile's watched inbox (LIBRARY-HUB-9)."""
+    get_profile(state, profile)
+    if body.target_profile == profile:
+        raise ApiError(400, "bad_request", "target_profile must be a different profile")
+    allowed = {(t.profile, str(Path(t.folder).resolve())) for t in _promote_targets(state, profile)}
+    wanted = (body.target_profile, str(Path(body.target_folder).resolve()))
+    if wanted not in allowed:
+        raise ApiError(
+            400,
+            "bad_request",
+            f"target folder must be a watched inbox folder of profile '{body.target_profile}'",
+        )
+    job_id = await state.supervisor.promote_albums(
+        profile,
+        body.album_ids,
+        target_profile=body.target_profile,
+        target_folder=body.target_folder,
+        remove_source=body.remove_source,
+        by="local user",
+    )
+    return JobQueued(job_id=job_id)
+
+
+def _select_step(query: str, limit: int) -> str:
+    return (
+        "  - id: select\n"
+        "    uses: library.select\n"
+        f"    with: {{query: {json.dumps(query)}, limit: {limit}}}\n"
+    )
+
+
+def _action_workflow(
+    p: Profile, body: LibraryActionRunBody, state: ServerState
+) -> tuple[str, str, bool]:
+    """Build ``(yaml_source, workflow_label, trusted_override)`` for a library action
+    (LIBRARY-HUB-10, -11)."""
+    if "{{" in body.query or (body.path is not None and "{{" in body.path):
+        raise ApiError(400, "bad_request", "library action parameters cannot contain {{ }}")
+    kind = body.kind
+    if kind == "adopt":
+        step_with = f"{{path: {json.dumps(body.path)}}}" if body.path else "{}"
+        src = (
+            "name: library-adopt\n"
+            "steps:\n"
+            "  - id: adopt\n"
+            "    uses: beets.adopt\n"
+            f"    with: {step_with}\n"
+        )
+        return src, "library:adopt", False
+    if kind == "move":
+        src = (
+            "name: library-move\n"
+            "steps:\n" + _select_step(body.query, body.limit) + "  - id: move\n"
+            "    uses: library.move\n"
+            "    apply: review\n"
+        )
+        return src, "library:move", False
+    if kind == "prune":
+        policy = "auto" if body.apply_auto else "review"
+        src = (
+            "name: library-prune\n"
+            "steps:\n"
+            "  - id: prune\n"
+            "    uses: library.prune\n"
+            f"    apply: {policy}\n"
+            f"    with: {{query: {json.dumps(body.query)}}}\n"
+        )
+        return src, "library:prune", False
+    if kind == "covers":
+        q = body.query if body.query.strip() else "^artpath::."
+        src = (
+            "name: library-covers\n"
+            "steps:\n" + _select_step(q, body.limit) + "  - id: covers\n"
+            "    uses: covers.search\n"
+            "    with: {choose: review}\n"
+        )
+        return src, "library:covers", False
+    if kind == "replaygain":
+        if not body.confirm:
+            raise ApiError(400, "confirm_required", "replaygain requires confirm: true")
+        q = body.query if body.query.strip() else "^rg_album_gain::."
+        src = (
+            "name: library-replaygain\n"
+            "steps:\n" + _select_step(q, body.limit) + "  - id: replaygain\n"
+            "    uses: beets.command\n"
+            "    with: {command: replaygain, args: ['-a']}\n"
+        )
+        return src, "library:replaygain", True
+    if kind == "beet_write":
+        if not body.dry_run and not body.confirm:
+            raise ApiError(400, "confirm_required", "beet write requires confirm: true")
+        args = ["-p"] if body.dry_run else []
+        src = (
+            "name: library-write\n"
+            "steps:\n" + _select_step(body.query, body.limit) + "  - id: write\n"
+            "    uses: beets.command\n"
+            f"    with: {{command: write, args: {json.dumps(args)}}}\n"
+        )
+        return src, "library:write" + ("-preview" if body.dry_run else ""), True
+    if kind == "beet_update":
+        if not body.dry_run and not body.confirm:
+            raise ApiError(400, "confirm_required", "beet update requires confirm: true")
+        args: list[str] = []
+        if body.dry_run:
+            args.append("-p")
+        if body.no_move:
+            args.append("-M")
+        src = (
+            "name: library-update\n"
+            "steps:\n" + _select_step(body.query, body.limit) + "  - id: update\n"
+            "    uses: beets.command\n"
+            f"    with: {{command: update, args: {json.dumps(args)}}}\n"
+        )
+        return src, "library:update" + ("-preview" if body.dry_run else ""), True
+    if kind == "beet_mbsync":
+        if not body.confirm:
+            raise ApiError(400, "confirm_required", "beet mbsync requires confirm: true")
+        src = (
+            "name: library-mbsync\n"
+            "steps:\n" + _select_step(body.query, body.limit) + "  - id: mbsync\n"
+            "    uses: beets.command\n"
+            "    with: {command: mbsync}\n"
+        )
+        return src, "library:mbsync", True
+    if kind == "plugin_check":
+        if body.plugin is None or body.plugin not in PLUGIN_CHECKS:
+            raise ApiError(400, "bad_request", "choose one of: missing, bad, check")
+        plugin_name, subcommand = PLUGIN_CHECKS[body.plugin]
+        configured = enabled_plugins(p.beets.beetsdir)
+        if plugin_name not in configured:
+            raise ApiError(
+                409,
+                "plugin_not_enabled",
+                f"beets plugin '{plugin_name}' is not enabled in this profile's beets config",
+            )
+        src = (
+            f"name: library-check-{subcommand}\n"
+            "steps:\n" + _select_step(body.query, body.limit) + f"  - id: {subcommand}\n"
+            "    uses: beets.command\n"
+            f"    with: {{command: {json.dumps(subcommand)}}}\n"
+        )
+        return src, f"library:{subcommand}", True
+    if kind == "custom_command":
+        if not body.command_name:
+            raise ApiError(400, "bad_request", "command_name is required")
+        cfg = _library_config(state, p)
+        cmd = next((c for c in cfg.library_commands if c.name == body.command_name), None)
+        if cmd is None:
+            raise not_found(f"library command '{body.command_name}' in profile '{p.name}'")
+        if not cfg.commands_trusted:
+            raise ApiError(
+                409,
+                "untrusted_commands",
+                "profile library_commands must be trusted before running",
+            )
+        if not cmd.read_only and not body.confirm:
+            raise ApiError(400, "confirm_required", f"command '{cmd.name}' requires confirm: true")
+        q = body.query if body.query.strip() else cmd.query
+        limit = body.limit or cmd.limit
+        src = (
+            "name: library-custom-command\n"
+            "steps:\n" + _select_step(q, limit) + "  - id: command\n"
+            "    uses: beets.command\n"
+            f"    with: {{command: {json.dumps(cmd.command)}, args: {json.dumps(cmd.args)}}}\n"
+        )
+        return src, f"library:{cmd.name}", True
+    raise ApiError(400, "bad_request", f"unknown library action {kind!r}")
+
+
+@router.post(
+    "/library/actions/run",
+    status_code=202,
+    response_model=RunCreated,
+    responses=ERROR_RESPONSES,
+)
+async def run_library_action(profile: str, body: LibraryActionRunBody, state: State) -> RunCreated:
+    """Start a tracked run for a library action (LIBRARY-HUB-10, -11)."""
+    p = get_profile(state, profile)
+    source, label, trusted = _action_workflow(p, body, state)
+    run_id = await state.supervisor.submit_run(
+        profile,
+        source,
+        source_name=label,
+        workflow=label,
+        trigger="manual",
+        trusted_override=trusted,
+    )
+    return RunCreated(id=run_id)

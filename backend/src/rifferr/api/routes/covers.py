@@ -13,6 +13,8 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+import contextlib
+import io
 import logging
 from pathlib import Path
 from typing import Annotated, Any, Final
@@ -300,6 +302,26 @@ async def cover_image(
     return _image_response(image.data)
 
 
+def _make_thumb(data: bytes, max_side: int = 128) -> bytes:
+    """Resize cover art to at most ``max_side`` px on the longest side (LIBRARY-HUB-3)."""
+    from PIL import Image
+
+    with Image.open(io.BytesIO(data)) as img:
+        if max(img.size) <= max_side:
+            return data
+        fmt = "PNG" if img.format == "PNG" else "JPEG"
+        copy = img.copy()
+        copy.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
+        if fmt == "JPEG" and copy.mode not in ("RGB", "L"):
+            copy = copy.convert("RGB")
+        buf = io.BytesIO()
+        if fmt == "JPEG":
+            copy.save(buf, format="JPEG", quality=82, optimize=True)
+        else:
+            copy.save(buf, format="PNG", optimize=True)
+        return buf.getvalue()
+
+
 @router.get(
     "/albums/{album_id}/art",
     response_class=Response,
@@ -309,6 +331,7 @@ async def album_art(
     album_id: str,
     profile: str,
     state: State,
+    thumb: Annotated[bool, Query(description="Return a small thumbnail (LIBRARY-HUB-3)")] = False,
     if_none_match: Annotated[str | None, Header()] = None,
 ) -> Response:
     """The album's current art file (COVERS-SEARCH-22), read through the read-only worker.
@@ -325,7 +348,7 @@ async def album_art(
     path, sha = result.get("path"), result.get("sha256")
     if not isinstance(path, str) or not isinstance(sha, str):
         raise not_found(f"art of album {album_id}")
-    etag = f'"{sha}"'
+    etag = f'"{sha}-thumb"' if thumb else f'"{sha}"'
     if if_none_match is not None and etag in {t.strip() for t in if_none_match.split(",")}:
         return Response(status_code=304, headers={**IMAGE_HEADERS, "ETag": etag})
     try:
@@ -336,6 +359,10 @@ async def album_art(
         raise ApiError(502, "bad_image", "the album's art file is too large to serve")
     if sniff_image(data[: 1 << 20]) is None and mime_of(data) is None:
         raise ApiError(502, "bad_image", "the album's art isn't a JPEG or PNG image")
+    if thumb:
+        # fall back to original if Pillow can't decode a valid-header edge case
+        with contextlib.suppress(Exception):
+            data = await asyncio.to_thread(_make_thumb, data)
     response = _image_response(data)
     response.headers["ETag"] = etag
     return response

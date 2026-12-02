@@ -66,6 +66,8 @@ JobKind = Literal[
     "move_retry",
     "prune_apply",
     "gate_apply",
+    "library_remove",
+    "library_promote",
 ]
 
 #: ChangeSet states that still hold a suspended run (CHANGESET-7).

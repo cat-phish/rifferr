@@ -162,6 +162,7 @@ class WorkerSupervisor:
         trigger: str = "manual",
         run_input: str | None = None,
         called: Mapping[str, str] | None = None,
+        trusted_override: bool = False,
     ) -> str:
         """Queue a run and make sure the profile's worker is up. Returns the run id.
 
@@ -190,7 +191,7 @@ class WorkerSupervisor:
             "source": source,
             "source_name": source_name,
             "vars": dict(run_vars or {}),
-            "trusted": all(self.db.is_trusted(h, profile) for h in hashes),
+            "trusted": trusted_override or all(self.db.is_trusted(h, profile) for h in hashes),
             "trigger": trigger,
             "input": run_input or "",
         }
@@ -357,6 +358,54 @@ class WorkerSupervisor:
         job = self.db.submit_job(profile, "manual_apply", payload, None)
         await self._wake(profile)
         return job.id, ahead
+
+    async def remove_albums(
+        self,
+        profile: str,
+        album_ids: list[str],
+        *,
+        delete_files: bool = False,
+        by: str | None = None,
+    ) -> str:
+        """Queue removal of library albums via ``remove_album`` (LIBRARY-HUB-8)."""
+        if self._shutting_down:
+            raise RuntimeError("server is shutting down")
+        if not album_ids:
+            raise ValueError("no albums to remove")
+        payload: dict[str, JsonValue] = {
+            "album_ids": list[JsonValue](album_ids),
+            "delete_files": delete_files,
+            "by": by,
+        }
+        job = self.db.submit_job(profile, "library_remove", payload, None)
+        await self._wake(profile)
+        return job.id
+
+    async def promote_albums(
+        self,
+        profile: str,
+        album_ids: list[str],
+        *,
+        target_profile: str,
+        target_folder: str,
+        remove_source: bool = False,
+        by: str | None = None,
+    ) -> str:
+        """Queue copying album folders to another profile's watched inbox (LIBRARY-HUB-9)."""
+        if self._shutting_down:
+            raise RuntimeError("server is shutting down")
+        if not album_ids:
+            raise ValueError("no albums to promote")
+        payload: dict[str, JsonValue] = {
+            "album_ids": list[JsonValue](album_ids),
+            "target_profile": target_profile,
+            "target_folder": target_folder,
+            "remove_source": remove_source,
+            "by": by,
+        }
+        job = self.db.submit_job(profile, "library_promote", payload, None)
+        await self._wake(profile)
+        return job.id
 
     # -- review gates (S-REVIEW) ---------------------------------------------------
 

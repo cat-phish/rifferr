@@ -21,7 +21,9 @@ from pydantic import ValidationError as PydanticValidationError
 from rifferr.backends.base import LibraryBackend, QueryError
 from rifferr.core.changeset import ChangeSet
 from rifferr.core.covers import ART_FIELD
+from rifferr.core.library import DuplicateScope, PruneScanAlbum, PruneScanResult
 from rifferr.core.profile import Profile
+from rifferr.core.prune import find_missing
 from rifferr.core.selection import Selection
 from rifferr.core.snapshot import AlbumSnapshot, label
 from rifferr.core.workflow.errors import ValidationError
@@ -34,6 +36,7 @@ from rifferr.engine.changesets import current_values
 from rifferr.engine.manual import LibraryQuery, ManualChanges, check_manual, library_page
 from rifferr.script_store import ScriptPathError, resolve_script
 from rifferr.steps.covers_search import QueryTemplateError, album_label, album_query
+from rifferr.steps.library_prune import file_exists
 from rifferr.tagscript.loader import parse_script
 from rifferr.tagscript.models import with_overrides
 from rifferr.tagscript.preview import PreviewError, PreviewRequest, PreviewResponse, preview
@@ -236,10 +239,18 @@ class ReadOnlyWorker:
             return {"targets": [t.model_dump(mode="json") for t in targets]}
         if kind == "imports.recent":  # F-DASHBOARD DASHBOARD-6
             return recent_albums(self.backend, request)
-        if kind == "albums.art":  # S-COVERS-SEARCH COVERS-SEARCH-22
+        if kind == "albums.art":  # S-COVERS-SEARCH COVERS-SEARCH-22, LIBRARY-HUB-3
             return album_art(self.backend, request)
         if kind == "albums.cover_query":  # F-COVER-PICKER COVER-PICKER-2, -14
             return album_cover_query(self.backend, request)
+        if kind == "library.stats":  # LIBRARY-HUB-4
+            return library_stats(self.backend, request)
+        if kind == "library.duplicates":  # LIBRARY-HUB-5
+            return library_duplicates(self.backend, request)
+        if kind == "library.path_drift":  # LIBRARY-HUB-6
+            return library_path_drift(self.backend, request)
+        if kind == "library.prune_scan":  # LIBRARY-HUB-7
+            return library_prune_scan(self.backend, request)
         raise RequestFailed("bad_request", f"unknown request kind {kind!r}")
 
     def _reply(
@@ -305,13 +316,110 @@ def _one_album(backend: LibraryBackend, request: dict[str, JsonValue]) -> AlbumS
 
 
 def album_art(backend: LibraryBackend, request: dict[str, JsonValue]) -> dict[str, JsonValue]:
-    """An album's art file and sha256, ``None`` when it has none (COVERS-SEARCH-22)."""
-    fields = _one_album(backend, request).fields
-    sha, path = fields.get(ART_FIELD), fields.get("artpath")
+    """An album's art file and sha256 without loading items (COVERS-SEARCH-22, LIBRARY-HUB-3)."""
+    payload = request.get("payload")
+    album_id = payload.get("album_id") if isinstance(payload, dict) else None
+    if not isinstance(album_id, str) or not album_id:
+        raise RequestFailed("bad_request", "album_id is required")
+    try:
+        path, sha = backend.album_art_info(album_id)
+    except KeyError:
+        raise RequestFailed("not_found", f"album {album_id} not found") from None
+    except QueryError as exc:
+        raise RequestFailed("bad_query", str(exc)) from None
     return {
         "sha256": sha if isinstance(sha, str) else None,
         "path": path if isinstance(path, str) and isinstance(sha, str) else None,
     }
+
+
+def library_stats(backend: LibraryBackend, request: dict[str, JsonValue]) -> dict[str, JsonValue]:
+    """Fast library overview stats (LIBRARY-HUB-4)."""
+    payload = request.get("payload")
+    raw_limit = payload.get("recent_limit") if isinstance(payload, dict) else None
+    limit = raw_limit if isinstance(raw_limit, int) and 0 <= raw_limit <= 50 else 15
+    try:
+        stats = backend.library_stats(recent_limit=limit)
+    except QueryError as exc:
+        raise RequestFailed("bad_query", str(exc)) from None
+    return stats.model_dump(mode="json")
+
+
+def library_duplicates(
+    backend: LibraryBackend, request: dict[str, JsonValue]
+) -> dict[str, JsonValue]:
+    """Duplicate groups in the library, read-only (LIBRARY-HUB-5)."""
+    payload = request.get("payload") if isinstance(request.get("payload"), dict) else {}
+    assert isinstance(payload, dict)
+    raw_by = payload.get("by", "album")
+    by: DuplicateScope = (
+        raw_by if raw_by in ("album", "mb_albumid", "item") else "album"  # type: ignore[assignment]
+    )
+    query = str(payload.get("query") or "")
+    raw_limit = payload.get("limit")
+    limit = raw_limit if isinstance(raw_limit, int) and 1 <= raw_limit <= 500 else 200
+    try:
+        groups = backend.find_duplicates(by=by, query=query, limit=limit)
+    except QueryError as exc:
+        raise RequestFailed("bad_query", str(exc)) from None
+    return {"groups": [g.model_dump(mode="json") for g in groups]}
+
+
+def library_path_drift(
+    backend: LibraryBackend, request: dict[str, JsonValue]
+) -> dict[str, JsonValue]:
+    """Albums whose files differ from configured path formats (LIBRARY-HUB-6)."""
+    payload = request.get("payload") if isinstance(request.get("payload"), dict) else {}
+    assert isinstance(payload, dict)
+    query = str(payload.get("query") or "")
+    raw_limit = payload.get("limit")
+    limit = raw_limit if isinstance(raw_limit, int) and 1 <= raw_limit <= 500 else 200
+    try:
+        result = backend.preview_path_drift(query=query, limit=limit)
+    except QueryError as exc:
+        raise RequestFailed("bad_query", str(exc)) from None
+    return result.model_dump(mode="json")
+
+
+def library_prune_scan(
+    backend: LibraryBackend, request: dict[str, JsonValue]
+) -> dict[str, JsonValue]:
+    """Scan for albums whose files are missing from disk, read-only (LIBRARY-HUB-7)."""
+    payload = request.get("payload") if isinstance(request.get("payload"), dict) else {}
+    assert isinstance(payload, dict)
+    query = str(payload.get("query") or "")
+    try:
+        albums = backend.query(Selection(query=query))
+    except QueryError as exc:
+        raise RequestFailed("bad_query", str(exc)) from None
+    dirs = backend.library_dirs() if backend.capabilities.files else []
+    exists = file_exists(dirs)
+    gone, partial = find_missing(albums, exists)
+
+    result = PruneScanResult(
+        checked=len(albums),
+        missing=[
+            PruneScanAlbum(
+                id=a.album_id,
+                label=a.label,
+                path=a.path,
+                item_count=a.items,
+                missing_count=a.missing,
+            )
+            for a in gone
+        ],
+        partial=[
+            PruneScanAlbum(
+                id=a.album_id,
+                label=a.label,
+                path=a.path,
+                item_count=a.items,
+                missing_count=a.missing,
+            )
+            for a in partial
+        ],
+    )
+    return result.model_dump(mode="json")
 
 
 def album_cover_query(

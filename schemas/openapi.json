@@ -3353,6 +3353,143 @@
         "title": "Decision",
         "type": "object"
       },
+      "DriftedAlbum": {
+        "additionalProperties": false,
+        "description": "An album whose files do not match the configured path formats (LIBRARY-HUB-6).",
+        "properties": {
+          "current_dir": {
+            "title": "Current Dir",
+            "type": "string"
+          },
+          "drifted_files": {
+            "title": "Drifted Files",
+            "type": "integer"
+          },
+          "expected_dir": {
+            "title": "Expected Dir",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "item_count": {
+            "title": "Item Count",
+            "type": "integer"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "current_dir",
+          "expected_dir",
+          "item_count",
+          "drifted_files"
+        ],
+        "title": "DriftedAlbum",
+        "type": "object"
+      },
+      "DuplicateEntry": {
+        "additionalProperties": false,
+        "description": "One album or item in a duplicate group (LIBRARY-HUB-5).",
+        "properties": {
+          "album_id": {
+            "title": "Album Id",
+            "type": "string"
+          },
+          "bitrate": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bitrate"
+          },
+          "format": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Format"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "item_count": {
+            "default": 0,
+            "title": "Item Count",
+            "type": "integer"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "id",
+          "album_id",
+          "label"
+        ],
+        "title": "DuplicateEntry",
+        "type": "object"
+      },
+      "DuplicateGroup": {
+        "additionalProperties": false,
+        "description": "Two or more albums or items sharing a key (LIBRARY-HUB-5).",
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/DuplicateEntry"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "entries"
+        ],
+        "title": "DuplicateGroup",
+        "type": "object"
+      },
       "ErrorBody": {
         "additionalProperties": false,
         "properties": {
@@ -3695,6 +3832,31 @@
           "path"
         ],
         "title": "FolderItem",
+        "type": "object"
+      },
+      "FormatCount": {
+        "additionalProperties": false,
+        "description": "Album and track counts for one audio format (LIBRARY-HUB-4).",
+        "properties": {
+          "albums": {
+            "title": "Albums",
+            "type": "integer"
+          },
+          "format": {
+            "title": "Format",
+            "type": "string"
+          },
+          "items": {
+            "title": "Items",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "format",
+          "albums",
+          "items"
+        ],
+        "title": "FormatCount",
         "type": "object"
       },
       "GateAlbum": {
@@ -5110,6 +5272,245 @@
         "title": "LearnSettings",
         "type": "object"
       },
+      "LibraryActionRunBody": {
+        "additionalProperties": false,
+        "description": "Start a tracked library action run (LIBRARY-HUB-10).",
+        "properties": {
+          "apply_auto": {
+            "default": false,
+            "title": "Apply Auto",
+            "type": "boolean"
+          },
+          "command_name": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Name"
+          },
+          "confirm": {
+            "default": false,
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "adopt",
+              "move",
+              "prune",
+              "covers",
+              "replaygain",
+              "beet_write",
+              "beet_update",
+              "beet_mbsync",
+              "plugin_check",
+              "custom_command"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "limit": {
+            "default": 200,
+            "maximum": 10000.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "no_move": {
+            "default": true,
+            "title": "No Move",
+            "type": "boolean"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "plugin": {
+            "anyOf": [
+              {
+                "enum": [
+                  "missing",
+                  "bad",
+                  "check"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plugin"
+          },
+          "query": {
+            "default": "",
+            "maxLength": 1000,
+            "title": "Query",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "LibraryActionRunBody",
+        "type": "object"
+      },
+      "LibraryAttention": {
+        "additionalProperties": false,
+        "description": "Counts of albums needing attention, for quick filter chips (LIBRARY-HUB-4).",
+        "properties": {
+          "missing_art": {
+            "default": 0,
+            "title": "Missing Art",
+            "type": "integer"
+          },
+          "missing_genre": {
+            "default": 0,
+            "title": "Missing Genre",
+            "type": "integer"
+          },
+          "missing_year": {
+            "default": 0,
+            "title": "Missing Year",
+            "type": "integer"
+          }
+        },
+        "title": "LibraryAttention",
+        "type": "object"
+      },
+      "LibraryCommand": {
+        "additionalProperties": false,
+        "description": "A profile-configured custom ``beet`` command surfaced on the Library Actions tab\n(LIBRARY-HUB-11). Requires content-hash trust before running.",
+        "properties": {
+          "args": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Args",
+            "type": "array"
+          },
+          "command": {
+            "pattern": "^[a-z][a-z0-9_-]*$",
+            "title": "Command",
+            "type": "string"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "limit": {
+            "default": 200,
+            "maximum": 10000.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "query": {
+            "default": "",
+            "maxLength": 1000,
+            "title": "Query",
+            "type": "string"
+          },
+          "read_only": {
+            "default": false,
+            "title": "Read Only",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "command"
+        ],
+        "title": "LibraryCommand",
+        "type": "object"
+      },
+      "LibraryCommandsTrustBody": {
+        "additionalProperties": false,
+        "description": "Trust the profile's ``ui.library_commands`` by content hash (LIBRARY-HUB-11).",
+        "properties": {
+          "sha256": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sha256"
+        ],
+        "title": "LibraryCommandsTrustBody",
+        "type": "object"
+      },
+      "LibraryConfigOut": {
+        "additionalProperties": false,
+        "description": "Saved queries, custom beet commands (with trust status), and protected fields\nfor a profile (LIBRARY-HUB-11).",
+        "properties": {
+          "commands_sha256": {
+            "default": "",
+            "title": "Commands Sha256",
+            "type": "string"
+          },
+          "commands_trusted": {
+            "default": true,
+            "title": "Commands Trusted",
+            "type": "boolean"
+          },
+          "library_commands": {
+            "items": {
+              "$ref": "#/components/schemas/LibraryCommand"
+            },
+            "title": "Library Commands",
+            "type": "array"
+          },
+          "protect_fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Protect Fields",
+            "type": "array"
+          },
+          "saved_queries": {
+            "items": {
+              "$ref": "#/components/schemas/SavedQuery"
+            },
+            "title": "Saved Queries",
+            "type": "array"
+          }
+        },
+        "title": "LibraryConfigOut",
+        "type": "object"
+      },
       "LibraryPage": {
         "additionalProperties": false,
         "description": "Matching albums (TAG-GRID-2). In item scope each album has only its matching items.",
@@ -5146,6 +5547,14 @@
             "title": "File Tags",
             "type": "array"
           },
+          "item_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Track count per album id, populated even when include_items is false",
+            "title": "Item Counts",
+            "type": "object"
+          },
           "item_fields": {
             "description": "Item field names seen, sorted",
             "items": {
@@ -5160,8 +5569,14 @@
             "title": "Matched",
             "type": "integer"
           },
+          "offset": {
+            "default": 0,
+            "description": "Album offset of this page (LIBRARY-HUB-2)",
+            "title": "Offset",
+            "type": "integer"
+          },
           "truncated": {
-            "description": "More matched than 'limit'",
+            "description": "More matched than 'offset + limit'",
             "title": "Truncated",
             "type": "boolean"
           }
@@ -5173,6 +5588,130 @@
           "truncated"
         ],
         "title": "LibraryPage",
+        "type": "object"
+      },
+      "LibraryPromoteBody": {
+        "additionalProperties": false,
+        "description": "Copy album folders into another profile's watched inbox (LIBRARY-HUB-9).",
+        "properties": {
+          "album_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Album Ids",
+            "type": "array"
+          },
+          "remove_source": {
+            "default": false,
+            "title": "Remove Source",
+            "type": "boolean"
+          },
+          "target_folder": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Target Folder",
+            "type": "string"
+          },
+          "target_profile": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Target Profile",
+            "type": "string"
+          }
+        },
+        "required": [
+          "album_ids",
+          "target_profile",
+          "target_folder"
+        ],
+        "title": "LibraryPromoteBody",
+        "type": "object"
+      },
+      "LibraryRemoveBody": {
+        "additionalProperties": false,
+        "description": "Remove albums from the library DB, optionally deleting files (LIBRARY-HUB-8).",
+        "properties": {
+          "album_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Album Ids",
+            "type": "array"
+          },
+          "delete_files": {
+            "default": false,
+            "title": "Delete Files",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "album_ids"
+        ],
+        "title": "LibraryRemoveBody",
+        "type": "object"
+      },
+      "LibraryStats": {
+        "additionalProperties": false,
+        "description": "Summary of a profile's music library, read without disk I/O (LIBRARY-HUB-4).",
+        "properties": {
+          "albums": {
+            "default": 0,
+            "title": "Albums",
+            "type": "integer"
+          },
+          "artists": {
+            "default": 0,
+            "title": "Artists",
+            "type": "integer"
+          },
+          "attention": {
+            "$ref": "#/components/schemas/LibraryAttention"
+          },
+          "db_initialized": {
+            "default": true,
+            "description": "False when the library database has not been created yet (LIBRARY-HUB-1)",
+            "title": "Db Initialized",
+            "type": "boolean"
+          },
+          "formats": {
+            "items": {
+              "$ref": "#/components/schemas/FormatCount"
+            },
+            "title": "Formats",
+            "type": "array"
+          },
+          "items": {
+            "default": 0,
+            "title": "Items",
+            "type": "integer"
+          },
+          "plugins": {
+            "description": "Backend plugins loaded for this profile",
+            "items": {
+              "type": "string"
+            },
+            "title": "Plugins",
+            "type": "array"
+          },
+          "recent": {
+            "items": {
+              "$ref": "#/components/schemas/RecentAlbum"
+            },
+            "title": "Recent",
+            "type": "array"
+          },
+          "total_length": {
+            "default": 0.0,
+            "description": "Total track duration in seconds",
+            "title": "Total Length",
+            "type": "number"
+          }
+        },
+        "title": "LibraryStats",
         "type": "object"
       },
       "ManualChange": {
@@ -5619,6 +6158,36 @@
           "sent"
         ],
         "title": "NotifyTestResult",
+        "type": "object"
+      },
+      "PathDriftResult": {
+        "additionalProperties": false,
+        "description": "Preview of albums whose paths differ from the backend's path formats (LIBRARY-HUB-6).",
+        "properties": {
+          "albums": {
+            "items": {
+              "$ref": "#/components/schemas/DriftedAlbum"
+            },
+            "title": "Albums",
+            "type": "array"
+          },
+          "checked": {
+            "default": 0,
+            "title": "Checked",
+            "type": "integer"
+          },
+          "drifted": {
+            "default": 0,
+            "title": "Drifted",
+            "type": "integer"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "title": "PathDriftResult",
         "type": "object"
       },
       "PathFormat": {
@@ -6432,6 +7001,26 @@
         "title": "ProfileSummary",
         "type": "object"
       },
+      "PromoteTarget": {
+        "additionalProperties": false,
+        "description": "Another profile's watched inbox folder that can receive promoted albums\n(LIBRARY-HUB-9).",
+        "properties": {
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          },
+          "profile": {
+            "title": "Profile",
+            "type": "string"
+          }
+        },
+        "required": [
+          "profile",
+          "folder"
+        ],
+        "title": "PromoteTarget",
+        "type": "object"
+      },
       "ProviderStatus": {
         "additionalProperties": false,
         "description": "What the AI section shows about a provider besides its settings (SETTINGS-5, -6).",
@@ -6684,6 +7273,87 @@
           "decision"
         ],
         "title": "PruneDecisionBody",
+        "type": "object"
+      },
+      "PruneScanAlbum": {
+        "additionalProperties": false,
+        "description": "One album with all or some files missing from disk (LIBRARY-HUB-7).",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "item_count": {
+            "title": "Item Count",
+            "type": "integer"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "missing_count": {
+            "title": "Missing Count",
+            "type": "integer"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "item_count",
+          "missing_count"
+        ],
+        "title": "PruneScanAlbum",
+        "type": "object"
+      },
+      "PruneScanBody": {
+        "additionalProperties": false,
+        "properties": {
+          "query": {
+            "default": "",
+            "maxLength": 1000,
+            "title": "Query",
+            "type": "string"
+          }
+        },
+        "title": "PruneScanBody",
+        "type": "object"
+      },
+      "PruneScanResult": {
+        "additionalProperties": false,
+        "description": "Preview of library entries whose files are missing from disk (LIBRARY-HUB-7).",
+        "properties": {
+          "checked": {
+            "default": 0,
+            "title": "Checked",
+            "type": "integer"
+          },
+          "missing": {
+            "items": {
+              "$ref": "#/components/schemas/PruneScanAlbum"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "partial": {
+            "items": {
+              "$ref": "#/components/schemas/PruneScanAlbum"
+            },
+            "title": "Partial",
+            "type": "array"
+          }
+        },
+        "title": "PruneScanResult",
         "type": "object"
       },
       "QueueItem": {
@@ -7017,6 +7687,74 @@
           "score"
         ],
         "title": "RankedCandidate",
+        "type": "object"
+      },
+      "RecentAlbum": {
+        "additionalProperties": false,
+        "description": "Lightweight summary of a recently added album (LIBRARY-HUB-4).",
+        "properties": {
+          "added": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Added"
+          },
+          "album": {
+            "default": "",
+            "title": "Album",
+            "type": "string"
+          },
+          "albumartist": {
+            "default": "",
+            "title": "Albumartist",
+            "type": "string"
+          },
+          "format": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Format"
+          },
+          "has_art": {
+            "default": false,
+            "title": "Has Art",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "item_count": {
+            "default": 0,
+            "title": "Item Count",
+            "type": "integer"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "RecentAlbum",
         "type": "object"
       },
       "RecentImport": {
@@ -7834,6 +8572,66 @@
           "detail"
         ],
         "title": "SafetyFinding",
+        "type": "object"
+      },
+      "SavedQueriesBody": {
+        "additionalProperties": false,
+        "description": "Replace ``ui.saved_queries`` in ``profile.yaml`` (LIBRARY-HUB-11).",
+        "properties": {
+          "saved_queries": {
+            "items": {
+              "$ref": "#/components/schemas/SavedQuery"
+            },
+            "maxItems": 100,
+            "title": "Saved Queries",
+            "type": "array"
+          }
+        },
+        "title": "SavedQueriesBody",
+        "type": "object"
+      },
+      "SavedQuery": {
+        "additionalProperties": false,
+        "description": "A reusable library filter shown on the Library page (LIBRARY-HUB-11).",
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "query": {
+            "default": "",
+            "maxLength": 1000,
+            "title": "Query",
+            "type": "string"
+          },
+          "scope": {
+            "default": "album",
+            "enum": [
+              "album",
+              "item"
+            ],
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "SavedQuery",
         "type": "object"
       },
       "ScriptDetail": {
@@ -9533,6 +10331,18 @@
             "schema": {
               "title": "Profile",
               "type": "string"
+            }
+          },
+          {
+            "description": "Return a small thumbnail (LIBRARY-HUB-3)",
+            "in": "query",
+            "name": "thumb",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Return a small thumbnail (LIBRARY-HUB-3)",
+              "title": "Thumb",
+              "type": "boolean"
             }
           },
           {
@@ -13087,7 +13897,7 @@
     },
     "/api/profiles/{profile}/library": {
       "get": {
-        "description": "Albums or items matching a beets query; writes nothing (TAG-GRID-2).",
+        "description": "Albums or items matching a beets query; writes nothing (TAG-GRID-2, LIBRARY-HUB-2).",
         "operationId": "library_api_profiles__profile__library_get",
         "parameters": [
           {
@@ -13138,6 +13948,19 @@
             }
           },
           {
+            "description": "Albums to skip (LIBRARY-HUB-2)",
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "Albums to skip (LIBRARY-HUB-2)",
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
             "description": "Only this album, by its id",
             "in": "query",
             "name": "album",
@@ -13154,6 +13977,30 @@
               ],
               "description": "Only this album, by its id",
               "title": "Album"
+            }
+          },
+          {
+            "description": "False skips loading album tracks until expanded (LIBRARY-HUB-2)",
+            "in": "query",
+            "name": "include_items",
+            "required": false,
+            "schema": {
+              "default": true,
+              "description": "False skips loading album tracks until expanded (LIBRARY-HUB-2)",
+              "title": "Include Items",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "False skips hashing cover files on disk (LIBRARY-HUB-2)",
+            "in": "query",
+            "name": "include_art_hash",
+            "required": false,
+            "schema": {
+              "default": true,
+              "description": "False skips hashing cover files on disk (LIBRARY-HUB-2)",
+              "title": "Include Art Hash",
+              "type": "boolean"
             }
           },
           {
@@ -13268,6 +14115,1034 @@
           }
         },
         "summary": "Library",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/api/profiles/{profile}/library/actions/run": {
+      "post": {
+        "description": "Start a tracked run for a library action (LIBRARY-HUB-10, -11).",
+        "operationId": "run_library_action_api_profiles__profile__library_actions_run_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profile",
+            "required": true,
+            "schema": {
+              "title": "Profile",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LibraryActionRunBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunCreated"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Run Library Action",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/api/profiles/{profile}/library/commands/trust": {
+      "post": {
+        "description": "Trust ``ui.library_commands`` in this profile by content SHA-256 (LIBRARY-HUB-11).",
+        "operationId": "trust_library_commands_api_profiles__profile__library_commands_trust_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profile",
+            "required": true,
+            "schema": {
+              "title": "Profile",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LibraryCommandsTrustBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryConfigOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Trust Library Commands",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/api/profiles/{profile}/library/config": {
+      "get": {
+        "description": "Saved queries, custom commands with trust status, and protected fields (LIBRARY-HUB-11).",
+        "operationId": "get_library_config_api_profiles__profile__library_config_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profile",
+            "required": true,
+            "schema": {
+              "title": "Profile",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryConfigOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Get Library Config",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/api/profiles/{profile}/library/duplicates": {
+      "get": {
+        "description": "Read-only duplicate scan (LIBRARY-HUB-5).",
+        "operationId": "library_duplicates_api_profiles__profile__library_duplicates_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profile",
+            "required": true,
+            "schema": {
+              "title": "Profile",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "by",
+            "required": false,
+            "schema": {
+              "default": "album",
+              "enum": [
+                "album",
+                "mb_albumid",
+                "item"
+              ],
+              "title": "By",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "query",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 1000,
+              "title": "Query",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DuplicateGroup"
+                  },
+                  "title": "Response Library Duplicates Api Profiles  Profile  Library Duplicates Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Gateway Timeout"
+          }
+        },
+        "summary": "Library Duplicates",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/api/profiles/{profile}/library/path-drift": {
+      "get": {
+        "description": "Preview albums whose paths differ from configured path formats (LIBRARY-HUB-6).",
+        "operationId": "library_path_drift_api_profiles__profile__library_path_drift_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profile",
+            "required": true,
+            "schema": {
+              "title": "Profile",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "query",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 1000,
+              "title": "Query",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PathDriftResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Gateway Timeout"
+          }
+        },
+        "summary": "Library Path Drift",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/api/profiles/{profile}/library/promote": {
+      "post": {
+        "description": "Copy album folders into another profile's watched inbox (LIBRARY-HUB-9).",
+        "operationId": "library_promote_api_profiles__profile__library_promote_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profile",
+            "required": true,
+            "schema": {
+              "title": "Profile",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LibraryPromoteBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobQueued"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Library Promote",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/api/profiles/{profile}/library/promote-targets": {
+      "get": {
+        "description": "Other profiles and their watched inbox folders (LIBRARY-HUB-9).",
+        "operationId": "promote_targets_api_profiles__profile__library_promote_targets_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profile",
+            "required": true,
+            "schema": {
+              "title": "Profile",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PromoteTarget"
+                  },
+                  "title": "Response Promote Targets Api Profiles  Profile  Library Promote Targets Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Promote Targets",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/api/profiles/{profile}/library/prune-scan": {
+      "post": {
+        "description": "Scan for albums whose files are missing from disk, read-only (LIBRARY-HUB-7).",
+        "operationId": "library_prune_scan_api_profiles__profile__library_prune_scan_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profile",
+            "required": true,
+            "schema": {
+              "title": "Profile",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PruneScanBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PruneScanResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Gateway Timeout"
+          }
+        },
+        "summary": "Library Prune Scan",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/api/profiles/{profile}/library/remove": {
+      "post": {
+        "description": "Queue removal of albums from the library (LIBRARY-HUB-8).",
+        "operationId": "library_remove_api_profiles__profile__library_remove_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profile",
+            "required": true,
+            "schema": {
+              "title": "Profile",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LibraryRemoveBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobQueued"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Library Remove",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/api/profiles/{profile}/library/saved-queries": {
+      "put": {
+        "description": "Save ``ui.saved_queries`` in ``profile.yaml`` via ruamel.yaml round-trip\n(LIBRARY-HUB-11).",
+        "operationId": "put_saved_queries_api_profiles__profile__library_saved_queries_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profile",
+            "required": true,
+            "schema": {
+              "title": "Profile",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SavedQueriesBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SavedQuery"
+                  },
+                  "title": "Response Put Saved Queries Api Profiles  Profile  Library Saved Queries Put",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Put Saved Queries",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/api/profiles/{profile}/library/stats": {
+      "get": {
+        "description": "Fast overview stats via SQL aggregates, zero disk I/O (LIBRARY-HUB-4).",
+        "operationId": "library_stats_api_profiles__profile__library_stats_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profile",
+            "required": true,
+            "schema": {
+              "title": "Profile",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "recent_limit",
+            "required": false,
+            "schema": {
+              "default": 15,
+              "maximum": 50,
+              "minimum": 0,
+              "title": "Recent Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryStats"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Gateway Timeout"
+          }
+        },
+        "summary": "Library Stats",
         "tags": [
           "library"
         ]

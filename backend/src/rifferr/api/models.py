@@ -21,7 +21,7 @@ from rifferr.core.imports import (
     ImportDecision,
 )
 from rifferr.core.moves import MoveChoice, MoveConflict
-from rifferr.core.profile import GridColumns
+from rifferr.core.profile import GridColumns, LibraryCommand, SavedQuery
 from rifferr.core.prune import PruneChoice, PruneDecision
 from rifferr.core.review import HeldEdit, ReviewGate
 from rifferr.core.snapshot import FieldValue
@@ -927,3 +927,86 @@ class CoverDecided(_Model):
 
     job_id: str | None = None
     sha256: str | None = None
+
+
+# -- Library Hub (F-LIBRARY-HUB) ------------------------------------------------------
+
+
+class LibraryConfigOut(_Model):
+    """Saved queries, custom beet commands (with trust status), and protected fields
+    for a profile (LIBRARY-HUB-11)."""
+
+    saved_queries: list[SavedQuery] = Field(default_factory=list[SavedQuery])
+    library_commands: list[LibraryCommand] = Field(default_factory=list[LibraryCommand])
+    commands_sha256: str = ""
+    commands_trusted: bool = True
+    protect_fields: list[str] = Field(default_factory=list[str])
+
+
+class SavedQueriesBody(_Model):
+    """Replace ``ui.saved_queries`` in ``profile.yaml`` (LIBRARY-HUB-11)."""
+
+    saved_queries: list[SavedQuery] = Field(default_factory=list[SavedQuery], max_length=100)
+
+
+class LibraryCommandsTrustBody(_Model):
+    """Trust the profile's ``ui.library_commands`` by content hash (LIBRARY-HUB-11)."""
+
+    sha256: str = Field(min_length=1, max_length=128)
+
+
+class PruneScanBody(_Model):
+    query: str = Field(default="", max_length=1000)
+
+
+class LibraryRemoveBody(_Model):
+    """Remove albums from the library DB, optionally deleting files (LIBRARY-HUB-8)."""
+
+    album_ids: list[str] = Field(min_length=1, max_length=500)
+    delete_files: bool = False
+
+
+class PromoteTarget(_Model):
+    """Another profile's watched inbox folder that can receive promoted albums
+    (LIBRARY-HUB-9)."""
+
+    profile: str
+    folder: str
+
+
+class LibraryPromoteBody(_Model):
+    """Copy album folders into another profile's watched inbox (LIBRARY-HUB-9)."""
+
+    album_ids: list[str] = Field(min_length=1, max_length=500)
+    target_profile: str = Field(min_length=1, max_length=64)
+    target_folder: str = Field(min_length=1, max_length=2000)
+    remove_source: bool = False
+
+
+LibraryActionKind = Literal[
+    "adopt",
+    "move",
+    "prune",
+    "covers",
+    "replaygain",
+    "beet_write",
+    "beet_update",
+    "beet_mbsync",
+    "plugin_check",
+    "custom_command",
+]
+
+
+class LibraryActionRunBody(_Model):
+    """Start a tracked library action run (LIBRARY-HUB-10)."""
+
+    kind: LibraryActionKind
+    query: str = Field(default="", max_length=1000)
+    limit: int = Field(default=200, ge=1, le=10000)
+    path: str | None = Field(default=None, max_length=2000)
+    dry_run: bool = False
+    no_move: bool = True
+    apply_auto: bool = False
+    plugin: Literal["missing", "bad", "check"] | None = None
+    command_name: str | None = Field(default=None, max_length=100)
+    confirm: bool = False
