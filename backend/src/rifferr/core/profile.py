@@ -12,7 +12,7 @@ from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Annotated, Any, Final, Literal
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, PositiveInt
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, PositiveInt, field_validator
 from pydantic_core import PydanticCustomError
 
 from rifferr.core.ai import AISettings
@@ -221,10 +221,59 @@ class FilesSettings(BaseModel):
     )
 
 
+_REFUSED_LIBRARY_COMMANDS: Final = {
+    "import": "use the beets.import or beets.adopt action instead",
+    "config": "config opens an editor; edit the beets config directly",
+    "edit": "edit opens an interactive editor; use the tag grid or a tag script instead",
+}
+
+
+class SavedQuery(BaseModel):
+    """A reusable library filter shown on the Library page (LIBRARY-HUB-11)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=100)
+    query: str = Field(default="", max_length=1000)
+    scope: Literal["album", "item"] = "album"
+    description: str | None = Field(default=None, max_length=500)
+
+
+class LibraryCommand(BaseModel):
+    """A profile-configured custom ``beet`` command surfaced on the Library Actions tab
+    (LIBRARY-HUB-11). Requires content-hash trust before running."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=100)
+    command: str = Field(pattern=r"^[a-z][a-z0-9_-]*$")
+    args: list[str] = Field(default_factory=list[str])
+    description: str | None = Field(default=None, max_length=500)
+    query: str = Field(default="", max_length=1000)
+    limit: int = Field(default=200, ge=1, le=10000)
+    read_only: bool = False
+
+    @field_validator("command")
+    @classmethod
+    def _not_refused(cls, value: str) -> str:
+        reason = _REFUSED_LIBRARY_COMMANDS.get(value)
+        if reason is not None:
+            raise ValueError(f"subcommand '{value}' is not allowed: {reason}")
+        return value
+
+
 class UiSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     grid_columns: GridColumns = Field(default_factory=GridColumns)
+    saved_queries: list[SavedQuery] = Field(
+        default_factory=list[SavedQuery],
+        description="Named beets queries offered on the Library page (LIBRARY-HUB-11)",
+    )
+    library_commands: list[LibraryCommand] = Field(
+        default_factory=list[LibraryCommand],
+        description="Custom beet commands surfaced on the Library Actions tab; require trust",
+    )
 
 
 VarName = Annotated[str, Field(pattern=VAR_NAME_PATTERN)]

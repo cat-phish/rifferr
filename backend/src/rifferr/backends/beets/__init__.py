@@ -44,7 +44,7 @@ from rifferr.backends.base import (
     TemplateError,
 )
 from rifferr.backends.beets import apply as changes_apply
-from rifferr.backends.beets import config, file_tags, templates
+from rifferr.backends.beets import config, file_tags, library_ops, templates
 from rifferr.backends.beets import facts as album_fact_config
 from rifferr.backends.beets import moves as library_moves
 from rifferr.backends.beets.importer import (
@@ -53,7 +53,14 @@ from rifferr.backends.beets.importer import (
     LookupSession,
     QuietImportSession,
 )
-from rifferr.backends.beets.snapshots import album_snapshot, field_value, parse_id, stored_field
+from rifferr.backends.beets.snapshots import (
+    album_snapshot,
+    art_file,
+    art_sha256,
+    field_value,
+    parse_id,
+    stored_field,
+)
 from rifferr.backends.coerce import coerce_value
 from rifferr.beets_config import ConfigTrusted
 from rifferr.core.changeset import (
@@ -67,6 +74,7 @@ from rifferr.core.changeset import (
 from rifferr.core.facts import ArtistNames, album_facts
 from rifferr.core.ids import new_ulid
 from rifferr.core.imports import ImportAction, ImportApplyError, ImportQuestion, MatchThresholds
+from rifferr.core.library import DuplicateGroup, DuplicateScope, LibraryStats, PathDriftResult
 from rifferr.core.moves import ALL_ARTIFACTS, ArtifactRule, MovePlan, PathFormat
 from rifferr.core.profile import Profile
 from rifferr.core.selection import Selection, ordered
@@ -191,6 +199,16 @@ class BeetsBackend:
         caps = READ_ONLY_CAPABILITIES if read_only else CAPABILITIES
         self.capabilities = caps if self.art else caps.model_copy(update={"art": False})
 
+    def _empty_readonly(self) -> bool:
+        """True when opened read-only and the beets DB file does not exist or has no
+        tables yet (LIBRARY-HUB-1). Raises ``QueryError`` if the parent folder is gone."""
+        if not self.read_only:
+            return False
+        db, _ = config.library_paths()
+        if not db.parent.is_dir():
+            raise QueryError(f"beets library directory {db.parent} does not exist")
+        return library_ops.is_uninitialized_db(db)
+
     @contextlib.contextmanager
     def library(self) -> Iterator[Library]:
         """Open the library for one call; never held between calls (BEETS-IMPORT-14)."""
@@ -199,8 +217,20 @@ class BeetsBackend:
             raise QueryError(f"beets library directory {db.parent} does not exist")
         try:
             lib = (_QueryOnlyLibrary if self.read_only else _Library)(str(db), str(directory))
-        except sqlite3.OperationalError as exc:  # read-only and not set up yet
-            raise QueryError(f"can't open the beets library {db} read-only: {exc}") from exc
+        except sqlite3.OperationalError as exc:
+            if self.read_only:
+                if db.exists() and (
+                    not os.access(db, os.W_OK) or not os.access(db.parent, os.W_OK)
+                ):
+                    raise QueryError(
+                        f"beets library {db} or its folder is not writable by this user "
+                        f"(check container PUID/PGID or mount permissions): {exc}"
+                    ) from exc
+                raise QueryError(
+                    f"beets library {db} needs to be initialized or migrated by a writable "
+                    f"open first (import an album or run a writable beets command): {exc}"
+                ) from exc
+            raise QueryError(f"can't open the beets library {db}: {exc}") from exc
         try:
             yield lib
         except sqlite3.OperationalError as exc:
@@ -212,13 +242,131 @@ class BeetsBackend:
     # -- reads -----------------------------------------------------------------
 
     def query(self, selection: Selection) -> list[AlbumSnapshot]:
+        if self._empty_readonly():
+            _split(selection.query)  # still validate syntax on bad queries
+            return []
         with self.library() as lib:
             found = islice(self._matches(lib, selection), selection.limit)
             return [album_snapshot(album, items) for album, items in found]
 
     def count(self, selection: Selection) -> int:
+        if self._empty_readonly():
+            _split(selection.query)
+            return 0
         with self.library() as lib:
+            if self._is_plain_all_albums(selection):
+                with lib.transaction() as tx:
+                    return int(tx.query("SELECT COUNT(*) FROM albums")[0][0])
             return sum(1 for _ in self._matches(lib, selection))
+
+    def browse(
+        self,
+        selection: Selection,
+        *,
+        offset: int = 0,
+        include_items: bool = True,
+        include_art_hash: bool = True,
+    ) -> tuple[list[AlbumSnapshot], int, dict[str, int]]:
+        """Single-open paginated read with batched item counts (LIBRARY-HUB-2)."""
+        parts = _split(selection.query)
+        if self._empty_readonly():
+            if parts:
+                _parse(parts, Album if selection.scope == "album" else Item)
+            return [], 0, {}
+        with self.library() as lib:
+            end = None if selection.limit is None else offset + selection.limit
+            if self._is_plain_all_albums(selection):
+                with lib.transaction() as tx:
+                    total = int(tx.query("SELECT COUNT(*) FROM albums")[0][0])
+                pairs = [
+                    (album, None) for album in islice(_fetch(lambda: lib.albums()), offset, end)
+                ]
+            else:
+                total = 0
+                pairs: list[tuple[Album, list[Item] | None]] = []
+                for idx, pair in enumerate(self._matches(lib, selection)):
+                    total += 1
+                    if idx >= offset and (end is None or idx < end):
+                        pairs.append(pair)
+            want_items = include_items or selection.scope == "item"
+            album_nums = [int(a.id) for a, _ in pairs if a.id is not None]
+            raw_counts = {} if want_items else library_ops.batch_item_counts(lib, album_nums)
+            snaps: list[AlbumSnapshot] = []
+            counts: dict[str, int] = {}
+            for album, items in pairs:
+                snap = album_snapshot(
+                    album,
+                    items,
+                    include_items=want_items,
+                    include_art_hash=include_art_hash,
+                )
+                snaps.append(snap)
+                if want_items:
+                    counts[snap.id] = len(snap.items)
+                elif album.id is not None:
+                    counts[snap.id] = raw_counts.get(int(album.id), 0)
+                else:
+                    counts[snap.id] = 0
+            return snaps, total, counts
+
+    def album_art_info(self, album_id: str) -> tuple[str | None, str | None]:
+        """Look up an album's art path and SHA-256 without loading its items (LIBRARY-HUB-3)."""
+        kind, number = parse_id(album_id)
+        if kind != "album":
+            raise KeyError(album_id)
+        if self._empty_readonly():
+            raise KeyError(album_id)
+        with self.library() as lib:
+            album = lib.get_album(number)
+            if album is None:
+                raise KeyError(album_id)
+            path = art_file(album)
+            if path is None:
+                return None, None
+            return path, art_sha256(album)
+
+    def configured_plugins(self) -> list[str]:
+        return config.plugin_names()
+
+    def library_stats(self, *, recent_limit: int = 15) -> LibraryStats:
+        if self._empty_readonly():
+            return LibraryStats(db_initialized=False, plugins=self.configured_plugins())
+        with self.library() as lib:
+            return library_ops.library_stats(
+                lib, recent_limit=recent_limit, plugins=self.configured_plugins()
+            )
+
+    def find_duplicates(
+        self, *, by: DuplicateScope = "album", query: str = "", limit: int = 200
+    ) -> list[DuplicateGroup]:
+        parts = _split(query)
+        if self._empty_readonly():
+            if parts:
+                _parse(parts, Item if by == "item" else Album)
+            return []
+        with self.library() as lib:
+            return library_ops.find_duplicates(lib, by=by, parts=parts, limit=limit)
+
+    def preview_path_drift(self, *, query: str = "", limit: int = 200) -> PathDriftResult:
+        parts = _split(query)
+        if self._empty_readonly():
+            if parts:
+                _parse(parts, Album)
+            return PathDriftResult()
+        with self.library() as lib:
+            return library_ops.preview_path_drift(lib, parts=parts, limit=limit)
+
+    @staticmethod
+    def _is_plain_all_albums(selection: Selection) -> bool:
+        return (
+            selection.scope == "album"
+            and not selection.query.strip()
+            and selection.run_id is None
+            and selection.ids is None
+            and selection.album_ids is None
+            and not selection.exclude_album_ids
+            and selection.order is None
+        )
 
     def _matches(
         self, lib: Library, selection: Selection
@@ -278,9 +426,11 @@ class BeetsBackend:
                 by_album.setdefault(item.album_id, []).append(item)
         if not by_album:
             return
-        for album in _fetch(lambda: lib.albums()):
-            if album.id in by_album:
-                yield album, by_album[album.id]
+        # Load only the matching albums instead of scanning the entire library (LIBRARY-HUB-2).
+        for aid, matched_items in by_album.items():
+            album = lib.get_album(aid)
+            if album is not None:
+                yield album, matched_items
 
     def matches(self, condition: str, target: ItemSnapshot | AlbumSnapshot) -> bool:
         """On the target's values, over the stored object (BACKEND-10)."""
@@ -394,6 +544,8 @@ class BeetsBackend:
     def library_files(self, paths: Sequence[Path]) -> set[Path]:
         """Items are matched by their stored path (beets keeps it as normalized bytes,
         relative to the library directory for files inside it)."""
+        if not paths or self._empty_readonly():
+            return set()
         wanted = {os.fsencode(os.path.normpath(os.path.abspath(p))): Path(p) for p in paths}
         found: set[Path] = set()
         with self.library() as lib:
@@ -531,6 +683,11 @@ class BeetsBackend:
         return AdoptPlan(commands, found=found, in_library=known, left_out=left_out)
 
     def check(self, changes: ChangeSet) -> list[ChangeProblem]:
+        if self._empty_readonly():
+            return [
+                ChangeProblem(target=t.target, field="", message="not found")
+                for t in changes.targets
+            ]
         with self.library() as lib:
             return changes_apply.check(lib, changes, self.art)
 

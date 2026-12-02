@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from rifferr.core.changeset import ApplyResult, ChangeProblem, ChangeSet, FileEffect, FileMode
 from rifferr.core.facts import ArtistNames
 from rifferr.core.imports import ImportAction, ImportQuestion, MatchThresholds
+from rifferr.core.library import DuplicateGroup, DuplicateScope, LibraryStats, PathDriftResult
 from rifferr.core.moves import ArtifactRule, MovePlan, PathFormat
 from rifferr.core.selection import Selection
 from rifferr.core.snapshot import AlbumSnapshot, FieldValue, ItemSnapshot
@@ -188,6 +189,41 @@ class LibraryBackend(Protocol):
     def count(self, selection: Selection) -> int:
         """How many albums ``query`` would return without ``selection.limit``, without
         building their snapshots."""
+        ...
+
+    def browse(
+        self,
+        selection: Selection,
+        *,
+        offset: int = 0,
+        include_items: bool = True,
+        include_art_hash: bool = True,
+    ) -> tuple[list[AlbumSnapshot], int, dict[str, int]]:
+        """Page of albums matching ``selection``, total matched album count, and track
+        counts per returned album id — in a single library open (LIBRARY-HUB-2)."""
+        ...
+
+    def album_art_info(self, album_id: str) -> tuple[str | None, str | None]:
+        """An album's art file path and SHA-256 without loading its items (LIBRARY-HUB-3).
+        Raises ``KeyError`` if the album does not exist."""
+        ...
+
+    def library_stats(self, *, recent_limit: int = 15) -> LibraryStats:
+        """Fast library overview stats without disk I/O (LIBRARY-HUB-4)."""
+        ...
+
+    def find_duplicates(
+        self, *, by: DuplicateScope = "album", query: str = "", limit: int = 200
+    ) -> list[DuplicateGroup]:
+        """Duplicate groups in the library, read-only (LIBRARY-HUB-5)."""
+        ...
+
+    def preview_path_drift(self, *, query: str = "", limit: int = 200) -> PathDriftResult:
+        """Albums whose current item paths differ from configured destinations (LIBRARY-HUB-6)."""
+        ...
+
+    def configured_plugins(self) -> list[str]:
+        """Backend plugins loaded for this profile (LIBRARY-HUB-4, -10)."""
         ...
 
     def evaluate(self, template: str, target: ItemSnapshot | AlbumSnapshot) -> str: ...

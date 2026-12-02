@@ -79,13 +79,14 @@ def art_sha256(album: Album) -> str | None:
     return found
 
 
-def stored_fields(obj: Item | Album) -> dict[str, FieldValue]:
+def stored_fields(obj: Item | Album, *, include_art_hash: bool = True) -> dict[str, FieldValue]:
     fields = {k: field_value(obj.get(k)) for k in obj.keys(computed=False) if k not in _SKIP}
     if isinstance(obj, Album):
         fields.pop(ART_FIELD, None)
-        sha = art_sha256(obj)
-        if sha is not None:
-            fields[ART_FIELD] = sha
+        if include_art_hash:
+            sha = art_sha256(obj)
+            if sha is not None:
+                fields[ART_FIELD] = sha
     return fields
 
 
@@ -104,7 +105,20 @@ def _track_key(item: Item) -> tuple[int, int]:
     return (item.get("disc") or 0, item.get("track") or 0)
 
 
-def album_snapshot(album: Album, items: list[Item] | None = None) -> AlbumSnapshot:
+def album_snapshot(
+    album: Album,
+    items: list[Item] | None = None,
+    *,
+    include_items: bool = True,
+    include_art_hash: bool = True,
+) -> AlbumSnapshot:
+    if not include_items:
+        return AlbumSnapshot(
+            id=album_id(album),
+            path=None,
+            fields=stored_fields(album, include_art_hash=include_art_hash),
+            items=[],
+        )
     chosen = sorted(list(album.items()) if items is None else items, key=_track_key)
     try:
         path: str | None = os.fsdecode(album.item_dir())
@@ -113,6 +127,6 @@ def album_snapshot(album: Album, items: list[Item] | None = None) -> AlbumSnapsh
     return AlbumSnapshot(
         id=album_id(album),
         path=path,
-        fields=stored_fields(album),
+        fields=stored_fields(album, include_art_hash=include_art_hash),
         items=[item_snapshot(i) for i in chosen],
     )

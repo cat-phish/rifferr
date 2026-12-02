@@ -89,6 +89,17 @@ from rifferr.core.imports import (
     ImportQuestion,
     MatchThresholds,
 )
+from rifferr.core.library import (
+    DriftedAlbum,
+    DuplicateEntry,
+    DuplicateGroup,
+    DuplicateScope,
+    FormatCount,
+    LibraryAttention,
+    LibraryStats,
+    PathDriftResult,
+    RecentAlbum,
+)
 from rifferr.core.moves import (
     ALL_ARTIFACTS,
     ArtifactRule,
@@ -239,6 +250,10 @@ class FakeBackend:
         self.lookup_problem_text: str | None = None
         self.thresholds: MatchThresholds | None = MatchThresholds(strong=0.04, medium=0.25)
         self.plugin_problems_list: list[str] = []
+        self.plugins_list: list[str] = []
+        """Plugins reported by ``configured_plugins`` (LIBRARY-HUB-4, -10)."""
+        self.db_initialized: bool = True
+        """What ``library_stats`` reports for ``db_initialized`` (LIBRARY-HUB-1)."""
         """What ``lookup_problem`` answers (BEETS-IMPORT-19)."""
         self.music_dirs: list[Path] = []
         """What ``library_dirs`` returns."""
@@ -339,6 +354,11 @@ class FakeBackend:
             duration_fields=self.duration_fields,
         )
         view._albums = self._albums
+        view.plugins_list = list(self.plugins_list)
+        view.db_initialized = self.db_initialized
+        view.directory = self.directory
+        view.path_formats = list(self.path_formats)
+        view.music_dirs = list(self.music_dirs)
         return view
 
     def _new_id(self, kind: str) -> str:
@@ -383,6 +403,231 @@ class FakeBackend:
 
     def count(self, selection: Selection) -> int:
         return len(self.query(selection.model_copy(update={"limit": None})))
+
+    def browse(
+        self,
+        selection: Selection,
+        *,
+        offset: int = 0,
+        include_items: bool = True,
+        include_art_hash: bool = True,
+    ) -> tuple[list[AlbumSnapshot], int, dict[str, int]]:
+        all_albums = self.query(selection.model_copy(update={"limit": None}))
+        total = len(all_albums)
+        end = None if selection.limit is None else offset + selection.limit
+        sliced = all_albums[offset:end]
+        counts = {a.id: len(a.items) for a in sliced}
+        out: list[AlbumSnapshot] = []
+        for album in sliced:
+            fields = (
+                dict(album.fields)
+                if include_art_hash
+                else {k: v for k, v in album.fields.items() if k != ART_FIELD}
+            )
+            items = album.items if (include_items or selection.scope == "item") else []
+            out.append(album.model_copy(update={"fields": fields, "items": items}))
+        return out, total, counts
+
+    def album_art_info(self, album_id: str) -> tuple[str | None, str | None]:
+        self._need("query")
+        album = next((a for a in self._albums if a.id == album_id), None)
+        if album is None:
+            raise KeyError(album_id)
+        sha = album.fields.get(ART_FIELD)
+        path = album.fields.get("artpath")
+        if isinstance(sha, str) and isinstance(path, str) and path:
+            return path, sha
+        return None, None
+
+    def configured_plugins(self) -> list[str]:
+        return list(self.plugins_list)
+
+    def library_stats(self, *, recent_limit: int = 15) -> LibraryStats:
+        self._need("query")
+        if not self.db_initialized:
+            return LibraryStats(db_initialized=False, plugins=self.configured_plugins())
+        artists = {
+            str(a.fields.get("albumartist") or "").strip()
+            for a in self._albums
+            if str(a.fields.get("albumartist") or "").strip()
+        }
+        items = [i for a in self._albums for i in a.items]
+        total_length = 0.0
+        for i in items:
+            raw_len = i.fields.get("length")
+            if isinstance(raw_len, int | float) and not isinstance(raw_len, bool):
+                total_length += float(raw_len)
+        fmt_albums: dict[str, set[str]] = {}
+        fmt_items: dict[str, int] = {}
+        for a in self._albums:
+            for i in a.items:
+                fmt = str(i.fields.get("format") or "Unknown")
+                fmt_albums.setdefault(fmt, set()).add(a.id)
+                fmt_items[fmt] = fmt_items.get(fmt, 0) + 1
+        formats = [
+            FormatCount(format=fmt, albums=len(fmt_albums[fmt]), items=count)
+            for fmt, count in sorted(fmt_items.items(), key=lambda kv: (-kv[1], kv[0]))
+        ]
+        missing_art = sum(
+            1 for a in self._albums if not (a.artpath or isinstance(a.fields.get(ART_FIELD), str))
+        )
+        missing_year = sum(
+            1 for a in self._albums if not a.fields.get("year") or a.fields.get("year") == 0
+        )
+        missing_genre = sum(
+            1 for a in self._albums if not (a.fields.get("genres") or a.fields.get("genre"))
+        )
+
+        def _added_of(a: _Album) -> float | None:
+            raw = a.fields.get("added")
+            if isinstance(raw, int | float) and not isinstance(raw, bool):
+                return float(raw)
+            return None
+
+        def _year_of(a: _Album) -> int | None:
+            raw = a.fields.get("year")
+            if isinstance(raw, int) and not isinstance(raw, bool) and raw > 0:
+                return raw
+            return None
+
+        ordered_recent = sorted(
+            self._albums,
+            key=lambda a: (_added_of(a) or 0.0, a.id),
+            reverse=True,
+        )[:recent_limit]
+        recent = [
+            RecentAlbum(
+                id=a.id,
+                albumartist=str(a.fields.get("albumartist") or ""),
+                album=str(a.fields.get("album") or ""),
+                year=_year_of(a),
+                format=str(a.items[0].fields.get("format"))
+                if a.items and a.items[0].fields.get("format")
+                else None,
+                added=_added_of(a),
+                has_art=bool(a.artpath or isinstance(a.fields.get(ART_FIELD), str)),
+                item_count=len(a.items),
+            )
+            for a in ordered_recent
+        ]
+        return LibraryStats(
+            albums=len(self._albums),
+            items=len(items),
+            artists=len(artists),
+            total_length=total_length,
+            formats=formats,
+            recent=recent,
+            attention=LibraryAttention(
+                missing_art=missing_art, missing_year=missing_year, missing_genre=missing_genre
+            ),
+            plugins=self.configured_plugins(),
+            db_initialized=True,
+        )
+
+    def find_duplicates(
+        self, *, by: DuplicateScope = "album", query: str = "", limit: int = 200
+    ) -> list[DuplicateGroup]:
+        self._need("query")
+        scope = "item" if by == "item" else "album"
+        albums = self.query(Selection(query=query, scope=scope))
+        groups: dict[str, list[DuplicateEntry]] = {}
+        if by == "item":
+            for a in albums:
+                for i in a.items:
+                    artist = str(i.fields.get("artist") or "").strip().lower()
+                    title = str(i.fields.get("title") or "").strip().lower()
+                    if not artist or not title:
+                        continue
+                    key = f"{artist} - {title}"
+                    br = i.fields.get("bitrate")
+                    yr = i.fields.get("year")
+                    groups.setdefault(key, []).append(
+                        DuplicateEntry(
+                            id=i.id,
+                            album_id=a.id,
+                            label=f"{i.fields.get('artist', '')} - {i.fields.get('title', '')}",
+                            year=yr if isinstance(yr, int) and not isinstance(yr, bool) else None,
+                            format=str(i.fields.get("format")) if i.fields.get("format") else None,
+                            bitrate=br
+                            if isinstance(br, int) and not isinstance(br, bool)
+                            else None,
+                            path=i.path,
+                            item_count=1,
+                        )
+                    )
+        else:
+            for a in albums:
+                if by == "mb_albumid":
+                    key = str(a.fields.get("mb_albumid") or "").strip()
+                    if not key:
+                        continue
+                else:
+                    aa = str(a.fields.get("albumartist") or "").strip().lower()
+                    al = str(a.fields.get("album") or "").strip().lower()
+                    if not aa or not al:
+                        continue
+                    key = f"{aa} - {al}"
+                yr = a.fields.get("year")
+                first = a.items[0] if a.items else None
+                br = first.fields.get("bitrate") if first else None
+                groups.setdefault(key, []).append(
+                    DuplicateEntry(
+                        id=a.id,
+                        album_id=a.id,
+                        label=label(a),
+                        year=yr if isinstance(yr, int) and not isinstance(yr, bool) else None,
+                        format=str(first.fields.get("format"))
+                        if first and first.fields.get("format")
+                        else None,
+                        bitrate=br if isinstance(br, int) and not isinstance(br, bool) else None,
+                        path=a.path,
+                        item_count=len(a.items),
+                    )
+                )
+        out = [
+            DuplicateGroup(key=k, entries=entries)
+            for k, entries in sorted(groups.items())
+            if len(entries) > 1
+        ]
+        return out[:limit]
+
+    def preview_path_drift(self, *, query: str = "", limit: int = 200) -> PathDriftResult:
+        self._need("query")
+        albums = self.query(Selection(query=query, scope="album"))
+        drifted: list[DriftedAlbum] = []
+        truncated = False
+        for album in albums:
+            if not album.items:
+                continue
+            diff = 0
+            expected_dirs: list[str] = []
+            for item in album.items:
+                env = {**album.fields, **item.fields}
+                fmt = _pick_format(self.path_formats, env)
+                rel = render_template(fmt, env)
+                ext = posixpath.splitext(item.path)[1]
+                dest = posixpath.normpath(posixpath.join(self.directory, rel + ext))
+                if dest != item.path:
+                    diff += 1
+                expected_dirs.append(posixpath.dirname(dest))
+            if diff > 0:
+                if len(drifted) >= limit:
+                    truncated = True
+                    break
+                cur = album.path or posixpath.dirname(album.items[0].path)
+                drifted.append(
+                    DriftedAlbum(
+                        id=album.id,
+                        label=label(album),
+                        current_dir=cur,
+                        expected_dir=expected_dirs[0],
+                        item_count=len(album.items),
+                        drifted_files=diff,
+                    )
+                )
+        return PathDriftResult(
+            checked=len(albums), drifted=len(drifted), truncated=truncated, albums=drifted
+        )
 
     def matches(self, condition: str, target: ItemSnapshot | AlbumSnapshot) -> bool:
         self._need("query")

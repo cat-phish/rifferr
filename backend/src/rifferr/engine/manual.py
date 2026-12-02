@@ -47,8 +47,22 @@ class LibraryQuery(BaseModel):
         le=MAX_LIBRARY_LIMIT,
         description="Most albums (album scope) or items (item scope) to return",
     )
+    offset: int = Field(
+        default=0,
+        ge=0,
+        description="Number of matching albums to skip before returning results (LIBRARY-HUB-2)",
+    )
     album: str | None = Field(
         default=None, description="Only this album, by its backend id (LIBRARY-MOVE-18)"
+    )
+    include_items: bool = Field(
+        default=True,
+        description="False skips loading album tracks in album scope; items load on expand "
+        "(LIBRARY-HUB-2)",
+    )
+    include_art_hash: bool = Field(
+        default=True,
+        description="False skips hashing cover art files on disk (LIBRARY-HUB-2)",
     )
 
 
@@ -60,9 +74,14 @@ class LibraryPage(BaseModel):
     albums: list[AlbumSnapshot]
     album_fields: list[str] = Field(description="Album field names seen, sorted")
     item_fields: list[str] = Field(description="Item field names seen, sorted")
-    truncated: bool = Field(description="More matched than 'limit'")
+    truncated: bool = Field(description="More matched than 'offset + limit'")
     matched: int = Field(
         default=0, description="Albums the query matched before 'limit' (IN-PLACE-9)"
+    )
+    offset: int = Field(default=0, description="Album offset of this page (LIBRARY-HUB-2)")
+    item_counts: dict[str, int] = Field(
+        default_factory=dict[str, int],
+        description="Track count per album id, populated even when include_items is false",
     )
     field_kinds: dict[str, FieldKind] = Field(
         default_factory=dict,
@@ -77,13 +96,21 @@ class LibraryPage(BaseModel):
 
 
 def library_page(backend: LibraryBackend, request: LibraryQuery) -> LibraryPage:
-    """TAG-GRID-2: read only; ``QueryError`` propagates for a bad query."""
+    """TAG-GRID-2, LIBRARY-HUB-2: read only; ``QueryError`` propagates for a bad query."""
     ids = (request.album,) if request.album is not None else None
-    selection = Selection(query=request.query, scope=request.scope, album_ids=ids)
-    matched = backend.count(selection)
-    # Snapshots only for what the page shows (one more album tells "truncated"); each
-    # album has at least one item, so this is enough for scope "item" too.
-    albums = backend.query(selection.model_copy(update={"limit": request.limit + 1}))
+    selection = Selection(
+        query=request.query,
+        scope=request.scope,
+        album_ids=ids,
+        limit=request.limit + 1,
+    )
+    include_items = True if request.scope == "item" else request.include_items
+    albums, matched, item_counts = backend.browse(
+        selection,
+        offset=request.offset,
+        include_items=include_items,
+        include_art_hash=request.include_art_hash,
+    )
     truncated = False
     if request.scope == "album":
         truncated = len(albums) > request.limit
@@ -101,6 +128,13 @@ def library_page(backend: LibraryBackend, request: LibraryQuery) -> LibraryPage:
             kept.append(album)
             left -= len(album.items)
         albums = kept
+    kept_ids = {a.id for a in albums}
+    counts = {
+        aid: item_counts.get(aid, len(a.items))
+        for a in albums
+        for aid in (a.id,)
+        if aid in kept_ids
+    }
     album_fields = sorted({k for a in albums for k in a.fields})
     item_fields = sorted({k for a in albums for i in a.items for k in i.fields})
     kinds = backend.field_kinds(sorted({*album_fields, *item_fields}))
@@ -110,6 +144,8 @@ def library_page(backend: LibraryBackend, request: LibraryQuery) -> LibraryPage:
         item_fields=item_fields,
         truncated=truncated,
         matched=matched,
+        offset=request.offset,
+        item_counts=counts,
         field_kinds=kinds,
         file_tags=backend.file_tag_fields(),
     )
