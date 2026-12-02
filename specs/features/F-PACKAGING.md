@@ -88,7 +88,9 @@ wheel has no UI, and `docker/` doesn't exist. Default paths already follow XDG n
 - PACKAGING-18: The repository MUST ship an Unraid template (`docker/unraid/rifferr.xml`)
   with `PUID` 99, `PGID` 100 (Unraid's `nobody:users`, which own its shares), the
   PACKAGING-16 hardening flags and a 30 s stop timeout, and `docs/docker.md` MUST say how to
-  install it. The image's own default stays 1000 (PACKAGING-14), which most other hosts use.
+  install it, and a compose file for Unraid's Compose Manager (`docker/compose.unraid.yaml`)
+  with the same settings that builds the image from the repository. The image's own default
+  stays 1000 (PACKAGING-14), which most other hosts use.
 
 ### Release
 - PACKAGING-13: A CI job on `v*` tags on `main` MUST build the wheel and sdist and the image

@@ -1,0 +1,40 @@
+# Rifferr on Unraid with the Docker Compose Manager plugin (F-PACKAGING PACKAGING-18).
+# Paste into a new stack, adjust the paths and RIFFERR_ALLOWED_HOSTS, then "Compose Up".
+# The image is built on the server from the repository's `testing` branch; to update,
+# rebuild: `docker compose build --pull` (or Compose Manager's update), then "Compose Up".
+#
+# First start: set a password, then open http://tower:8765/
+#   docker exec -it rifferr rifferr passwd
+# Profile and workflow paths inside Rifferr are container paths (/music, /inbox,
+# /staging), not the /mnt/user paths on the left. In the profile's beets config,
+# `directory` is the library (/music) and `library` a file under /config.
+services:
+  rifferr:
+    build:
+      context: https://github.com/cat-phish/rifferr.git#testing
+      dockerfile: docker/Dockerfile
+    image: rifferr:testing
+    container_name: rifferr
+    environment:
+      PUID: "99"              # Unraid shares belong to nobody:users
+      PGID: "100"
+      UMASK: "002"            # new files writable by the users group (SMB, other apps)
+      TZ: "Europe/Berlin"     # schedule triggers fire in this time zone
+      # Every address you open Rifferr on, with the port; comma or space separated.
+      # Add your Tailscale name too if you use one (e.g. tower.your-tailnet.ts.net:8765).
+      RIFFERR_ALLOWED_HOSTS: "tower:8765"
+    volumes:
+      - /mnt/user/appdata/rifferr:/config         # profiles, beets configs, app DB
+      - /mnt/user/music:/music                    # the library (beets `directory`)
+      - /mnt/user/downloads/music:/inbox          # the inbox a watch trigger watches
+      - /mnt/user/music-staging:/staging          # albums wait here for review
+    ports:
+      - "8765:8765"
+    restart: unless-stopped
+    stop_grace_period: 30s    # a busy run finishes its step, then resumes on start
+    # Hardening (PACKAGING-16): Rifferr can't change its own files, no extra privileges.
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_READ_SEARCH, KILL, SETUID, SETGID]

@@ -101,7 +101,14 @@ failed after the restart: retry its albums from the run page. Keep `stop_grace_p
 
 ## Unraid
 
-Unraid shares belong to `nobody:users` (99:100), so run Rifferr as 99:100. The template
+Unraid shares belong to `nobody:users` (99:100), so run Rifferr as 99:100.
+
+**With the Docker Compose Manager plugin:** paste
+[`docker/compose.unraid.yaml`](../docker/compose.unraid.yaml) into a new stack, adjust its
+paths and `RIFFERR_ALLOWED_HOSTS`, and Compose Up. It builds the image on the server from
+the repository's `testing` branch, so no registry or copying is needed. Then step 4 below.
+
+**With Unraid's own Docker page:** the template
 [`docker/unraid/rifferr.xml`](../docker/unraid/rifferr.xml) sets `PUID=99`, `PGID=100`,
 `UMASK=002`, the hardening flags and a 30 s stop timeout.
 
