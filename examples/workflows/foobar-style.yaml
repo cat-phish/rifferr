@@ -4,7 +4,8 @@
 #
 # Copy it and release-suffixes.yaml (which it calls) into a profile's workflows/
 # folder and the scripts they use from examples/scripts/ into the profile's scripts/
-# folder, set `inbox`, `staging` and `library` in the profile's vars, and trust it (`rifferr trust`, which
+# folder, set `inbox`, `staging` and `library` in the profile's vars (beets' `directory` is
+# `library`, with staging outside it, so empty-staging may clean staging), and trust it (`rifferr trust`, which
 # trusts the called file too, each by its own hash). From then on every album folder that lands in
 # the inbox is imported once it has stopped changing. To import the whole inbox by hand:
 #   rifferr run foobar-style --profile main

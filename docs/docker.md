@@ -113,7 +113,7 @@ Unraid shares belong to `nobody:users` (99:100), so run Rifferr as 99:100. The t
 4. `docker exec -it rifferr rifferr passwd`.
 
 Profiles refer to container paths: `/music`, `/inbox`, `/staging`. A beets config's
-`directory` and `library` are container paths too (`library: /config/...`).
+`directory` (the library, `/music`) and `library` (`/config/...`) are container paths too.
 Updating: load the new image, then *Force update* on the container. Unraid recreates it
 with the same settings; `/config` keeps everything.
 

@@ -59,7 +59,9 @@ Then edit `~/rifferr-test/beets/config.yaml`:
 ```yaml
 # A new, empty library for the test, never a copy of your real one: a copied DB
 # still lists your real files at their real paths.
-directory: ~/rifferr-test/staging
+# `directory` is the final library, not staging: Rifferr's cleanup never touches a folder
+# that holds it, and the example workflow cleans empty folders out of staging.
+directory: ~/rifferr-test/library
 library: ~/rifferr-test/beets/library.db
 
 import:
@@ -146,8 +148,8 @@ beets:
 vars:
   # Absolute paths: `~` is not expanded in vars.
   inbox: /home/you/rifferr-test/inbox        # new albums land here; only untouched files stay
-  staging: /home/you/rifferr-test/staging    # imported albums wait here, tagged; same as beets `directory`
-  library: /home/you/rifferr-test/library    # albums move here after review
+  staging: /home/you/rifferr-test/staging    # imported albums wait here, tagged; outside beets' `directory`
+  library: /home/you/rifferr-test/library    # albums move here after review; beets' `directory`
 secrets: {}
 ```
 
