@@ -23,6 +23,9 @@ services:
       # Every address you open Rifferr on, with the port; comma or space separated.
       # Add your Tailscale name too if you use one (e.g. tower.your-tailnet.ts.net:8765).
       RIFFERR_ALLOWED_HOSTS: "tower:8765"
+      # Secrets from the stack's .env file (Compose Manager: "Edit ENV"), never in this
+      # file; a profile names them as `env:OPENAI_API_KEY`.
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
     volumes:
       - /mnt/user/appdata/rifferr:/config         # profiles, beets configs, app DB
       - /mnt/user/music:/music                    # the library (beets `directory`)
