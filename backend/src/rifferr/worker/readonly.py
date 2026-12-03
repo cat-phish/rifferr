@@ -40,7 +40,7 @@ from rifferr.steps.library_prune import file_exists
 from rifferr.tagscript.loader import parse_script
 from rifferr.tagscript.models import with_overrides
 from rifferr.tagscript.preview import PreviewError, PreviewRequest, PreviewResponse, preview
-from rifferr.worker.protocol import WorkerCommand, WorkerMessage
+from rifferr.worker.protocol import MAX_MESSAGE, WorkerCommand, WorkerMessage, encode
 
 log = logging.getLogger("rifferr.worker")
 
@@ -266,6 +266,18 @@ class ReadOnlyWorker:
             )
         else:
             message = WorkerMessage(kind="response", request_id=request_id, result=result)
+            # A line over the server's reader limit would break the whole pipe, not just
+            # this request, so answer with an error instead.
+            if len(encode(message)) > MAX_MESSAGE:
+                message = WorkerMessage(
+                    kind="response",
+                    request_id=request_id,
+                    error_code="response_too_large",
+                    message=(
+                        f"the answer is over {MAX_MESSAGE // (1024 * 1024)} MB; "
+                        "narrow the query or ask for fewer albums"
+                    ),
+                )
         self.send(message)
 
     def _error(self, message: str) -> None:

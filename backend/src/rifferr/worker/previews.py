@@ -271,14 +271,23 @@ class PreviewSupervisor:
                     )
                     if not handle.ready.is_set():
                         handle.start_error = message.message
+        except ValueError:  # a line over MAX_MESSAGE: the stream can't be read as lines any more
+            log.warning("read-only worker %s sent an oversized message; killing it", handle.profile)
+            handle.kill_reason = "the read-only worker's answer was too large"
+            _kill_group(handle.proc.pid)
+            await _drain(handle.proc.stdout)
         finally:
             await handle.proc.wait()
             self._on_exit(handle)
 
     async def _log_stderr(self, handle: _Handle) -> None:
         assert handle.proc.stderr is not None
-        async for line in handle.proc.stderr:
-            log.info("%s", printable(line.decode(errors="replace").rstrip()) or "")
+        try:
+            async for line in handle.proc.stderr:
+                log.info("%s", printable(line.decode(errors="replace").rstrip()) or "")
+        except ValueError:  # an oversized line; keep reading so the pipe can reach EOF
+            log.warning("read-only worker %s wrote an oversized stderr line", handle.profile)
+            await _drain(handle.proc.stderr)
 
     async def _watchdog(self, handle: _Handle) -> None:
         loop = asyncio.get_running_loop()
@@ -301,3 +310,12 @@ class PreviewSupervisor:
         for task in handle.tasks:
             if task is not current:
                 task.cancel()
+
+
+async def _drain(stream: asyncio.StreamReader | None) -> None:
+    """Read and drop everything up to EOF. ``proc.wait()`` only returns once the pipes
+    close, and a reader left paused on a full buffer never sees EOF."""
+    if stream is None:
+        return
+    while await stream.read(MAX_MESSAGE):
+        pass

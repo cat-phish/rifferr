@@ -408,3 +408,50 @@ async def test_READ_ORDER_6_mixed_seq_and_no_seq(previews: PreviewSupervisor, sl
     assert PreviewResponse.model_validate(last).albums == 10
     with pytest.raises(PreviewSuperseded):
         await numbered
+
+
+# -- WORKER-11: an answer too large for one protocol line ---------------------------------------
+
+
+async def test_WORKER_11_oversized_answer_becomes_an_error(
+    profile: Profile, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import rifferr.worker.readonly as readonly
+
+    monkeypatch.setattr(readonly, "MAX_MESSAGE", 200)
+    sent: list[WorkerMessage] = []
+    worker = ReadOnlyWorker(profile, library().read_only_view(), sent.append)
+    worker._reply("r1", result={"x": "y" * 500})  # pyright: ignore[reportPrivateUsage]
+    assert sent[-1].error_code == "response_too_large"
+    assert sent[-1].result is None
+
+
+# A worker that answers every request with one line far over the reader's limit, then
+# stays alive: the server must not keep a handle to it afterwards.
+_FLOODER = """\
+import sys, time
+sys.stdout.write('{"kind":"ready"}\\n'); sys.stdout.flush()
+sys.stdin.readline()
+sys.stdout.write("x" * 200_000); sys.stdout.flush()
+time.sleep(60)
+"""
+
+
+async def test_WORKER_11_oversized_line_drops_the_worker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import rifferr.worker.previews as previews_mod
+
+    monkeypatch.setattr(previews_mod, "MAX_MESSAGE", 1024)
+    sup = PreviewSupervisor(
+        command=lambda p: [sys.executable, "-c", _FLOODER],
+        hung_after=30.0,
+        stop_grace=1.0,
+        watchdog_interval=0.1,
+    )
+    try:
+        with pytest.raises(PreviewUnavailable, match="too large"):
+            await sup.request("main", request(), timeout=10)
+        assert sup.worker_pid("main") is None
+    finally:
+        await sup.shutdown()
