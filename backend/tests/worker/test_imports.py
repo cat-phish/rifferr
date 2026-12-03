@@ -404,6 +404,27 @@ async def test_IMPORT_UI_3_duplicate_choice_keeps_both(h: ImportHarness) -> None
     assert h.album_names() == ["D", "D"]
 
 
+async def test_IMPORT_UI_21_applied_match_that_duplicates_becomes_a_duplicate_decision(
+    h: ImportHarness,
+) -> None:
+    h.backend.add_album({"album": "b-folder", "albumartist": "X", "items": [{"title": "b"}]})
+    await h.waiting_import(IMPORT_AFTER, {**WEAK, "_duplicate": True})
+    decision = h.decision()
+    assert decision.kind == "match"  # no duplicate_action: ask, so not asked up front
+    job = await h.supervisor.decide_import(
+        decision.id, "candidate", candidate_id="MusicBrainz:b1", by="ui"
+    )
+    assert await h.job_done(job) == "succeeded"
+    again = h.decision()
+    assert (again.state, again.kind, again.error) == ("pending", "duplicate", None)
+    assert [c.id for c in again.candidates] == ["MusicBrainz:b1"]
+    assert [d.fields["album"] for d in again.duplicates] == ["b-folder"]
+    job = await h.supervisor.decide_import(again.id, "keep", by="ui")
+    assert await h.job_done(job) == "succeeded"
+    await h.until(lambda: h.state() == "succeeded")
+    assert sorted(h.album_names()) == ["B", "b-folder"]
+
+
 async def test_IMPORT_UI_8_job_results_go_on_the_runs_stream(h: ImportHarness) -> None:
     """``job.finished`` of decision and lookup jobs is on the run's stream, so it reaches
     ``/api/events`` and the queue refreshes (REVIEW-QUEUE-10)."""

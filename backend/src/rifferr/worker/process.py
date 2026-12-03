@@ -606,6 +606,21 @@ class Worker:
             )
             self._finish_job(job, "failed", message)
             return
+        if result.questions and not result.imported:  # IMPORT-UI-21: now a duplicate question
+            question = result.questions[0]
+            decision.kind = question.kind
+            decision.fingerprint = question.fingerprint
+            decision.items = list(question.items)
+            decision.candidates = list(question.candidates)
+            decision.duplicates = list(question.duplicates)
+            decision.error = None
+            self.imports.release(decision)
+            emit(
+                "run.step.log",
+                {"stream": "stdout", "line": f"{decision.path} duplicates an album in the library"},
+            )
+            self._finish_job(job, "succeeded", result={"kind": question.kind})
+            return
         album = result.imported[0] if result.imported else None
         self._resolve_import(
             decision,

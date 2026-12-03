@@ -868,14 +868,11 @@ class BeetsBackend:
         settings["autotag"] = candidate_id is not None
         if candidate_id is not None:
             settings["search_ids"] = [candidate_id.split(":", 1)[-1]]
+        # A person is deciding, so an unanswered duplicate becomes a question (IMPORT-UI-21).
         settings["duplicate_action"] = (
             action
             if action in ("keep", "remove", "merge")
-            else (
-                "skip"
-                if dict(options or {}).get("duplicate_action") in (None, "ask")
-                else dict(options or {}).get("duplicate_action")
-            )
+            else dict(options or {}).get("duplicate_action") or "ask"
         )
         with self.library() as lib, config.overlay({"import": settings}):
             before = {a.id for a in lib.albums([_run_term(marker)])}
@@ -883,6 +880,7 @@ class BeetsBackend:
                 lib,
                 os.fsencode(path),
                 candidate_id=candidate_id,
+                fingerprint=fingerprint,
                 should_stop=lambda: False,
                 report=lambda d: None,
             )
@@ -892,6 +890,8 @@ class BeetsBackend:
             ]
         if session.missing is not None:
             raise ImportApplyError(session.missing)
+        if session.question is not None and not imported:
+            return ImportResult(questions=[session.question])
         if not imported:
             reasons = "; ".join(d.reason or "" for d in session.skipped) or "nothing was imported"
             raise ImportApplyError(reasons)

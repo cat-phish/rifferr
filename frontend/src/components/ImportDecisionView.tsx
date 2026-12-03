@@ -4,6 +4,7 @@ import {
   Button,
   Grid,
   Group,
+  Modal,
   Radio,
   Stack,
   Table,
@@ -31,7 +32,11 @@ type Action = "candidate" | "asis" | "skip" | "keep" | "remove" | "merge";
 const DUPLICATE_CHOICES: { action: Action; label: string; says: string }[] = [
   { action: "skip", label: "Skip", says: "Don't import the new album." },
   { action: "keep", label: "Keep both", says: "Import it next to the old one." },
-  { action: "remove", label: "Remove old", says: "Replace the old album with the new one." },
+  {
+    action: "remove",
+    label: "Remove old",
+    says: "Replace the old album with the new one. Its files in the library are deleted.",
+  },
   { action: "merge", label: "Merge", says: "Import the new tracks into the old album." },
 ];
 
@@ -64,6 +69,7 @@ export function ImportDecisionView({ decision }: { decision: ImportDecision }) {
   const candidates = [...(decision.candidates ?? [])].sort((a, b) => a.distance - b.distance);
   const [selected, setSelected] = useState<string | null>(candidates[0]?.id ?? null);
   const [note, setNote] = useState("");
+  const [confirmRemove, setConfirmRemove] = useState(false);
   const chosen = candidates.find((c) => c.id === selected) ?? null;
   const thresholds = decision.match_thresholds ?? null;
   const refresh = () => void queryClient.invalidateQueries({ queryKey: ["review"] });
@@ -228,7 +234,8 @@ export function ImportDecisionView({ decision }: { decision: ImportDecision }) {
               disabled={busy}
               loading={decide.isPending && decide.variables === c.action}
               onClick={() => {
-                decide.mutate(c.action);
+                if (c.action === "remove") setConfirmRemove(true);
+                else decide.mutate(c.action);
               }}
             >
               {c.label}
@@ -236,6 +243,40 @@ export function ImportDecisionView({ decision }: { decision: ImportDecision }) {
           ))
         )}
       </HeaderActions>
+      <Modal
+        opened={confirmRemove}
+        onClose={() => {
+          setConfirmRemove(false);
+        }}
+        title="Remove the old album?"
+      >
+        <Stack gap="sm" data-testid="confirm-remove">
+          <Text size="sm">
+            beets removes the old album from the library and <b>permanently deletes its files</b>{" "}
+            inside the library folder. Undo can't bring them back.
+          </Text>
+          <Duplicates decision={decision} />
+          <Group justify="flex-end">
+            <Button
+              variant="default"
+              onClick={() => {
+                setConfirmRemove(false);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              color="red"
+              onClick={() => {
+                setConfirmRemove(false);
+                decide.mutate("remove");
+              }}
+            >
+              Delete old files and import
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
     </Stack>
   );
 }

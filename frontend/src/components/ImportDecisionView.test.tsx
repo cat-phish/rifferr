@@ -315,3 +315,33 @@ test("UI_REFRESH_19_track_penalties_show_index_length_and_the_rest", async () =>
   expect(within(row).getByTestId("track-length")).toHaveTextContent("⚠ 1:01 → 5:00");
   expect(within(row).getByTestId("track-penalties")).toHaveTextContent("track id");
 });
+
+test("IMPORT_UI_22 remove old asks first and names the albums it deletes", async () => {
+  const dup = decision({
+    kind: "duplicate",
+    candidates: [candidate("c1", 0.05)],
+    duplicates: [
+      { id: "a9", path: "/music/Band/Live", fields: { albumartist: "Band", album: "Live" } },
+    ],
+  });
+  const { calls } = setup(dup);
+  renderApp("/review?profile=main");
+  const card = await screen.findByTestId("queue-item");
+  fireEvent.click(within(card).getByRole("button", { name: "Remove old" }));
+  const dialog = await screen.findByTestId("confirm-remove");
+  expect(dialog).toHaveTextContent("permanently deletes its files");
+  expect(dialog).toHaveTextContent("/music/Band/Live");
+  expect(bodies(calls, "/api/imports/d1/decision")).toEqual([]);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => {
+    expect(screen.queryByTestId("confirm-remove")).not.toBeInTheDocument();
+  });
+  expect(bodies(calls, "/api/imports/d1/decision")).toEqual([]);
+  fireEvent.click(within(card).getByRole("button", { name: "Remove old" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Delete old files and import" }));
+  await waitFor(() => {
+    expect(bodies(calls, "/api/imports/d1/decision")).toEqual([
+      { action: "remove", candidate_id: null, note: null },
+    ]);
+  });
+});

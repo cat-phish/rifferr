@@ -231,6 +231,50 @@ NEAR = {**EXACT, "album_id": "near", "album": "Fixture Album Live"}
 WEAK_ONLY = "match:\n  strong_rec_thresh: 0.0\n"
 
 
+def test_IMPORT_UI_21_applied_match_that_duplicates_becomes_a_question(
+    beets_env: BeetsEnv,
+) -> None:
+    import shutil
+
+    from tests.backends.beets.conftest import FIXTURES
+
+    b = backend(beets_env, [EXACT], WEAK_ONLY)
+    beets_env.inbox_album(name="first")
+    (q,) = b.import_folder(beets_env.inbox, "auto", None, run_id=RUN).questions
+    b.import_decided(
+        Path(q.path),
+        "candidate",
+        fingerprint=q.fingerprint,
+        candidate_id="RifferrFixture:exact",
+        run_id=RUN,
+    )
+    second = beets_env.root / "second"
+    second.mkdir()
+    shutil.copytree(FIXTURES / "album-flac", second / "album-flac")
+    other_run = "01RUNIMPORTUI000000000002"
+    (q,) = b.import_folder(second, "auto", None, run_id=other_run).questions
+    assert q.kind == "match"
+    result = b.import_decided(
+        Path(q.path),
+        "candidate",
+        fingerprint=q.fingerprint,
+        candidate_id="RifferrFixture:exact",
+        run_id=other_run,
+    )
+    (dup,) = result.questions
+    assert (dup.kind, result.imported) == ("duplicate", [])
+    assert [c.id for c in dup.candidates] == ["RifferrFixture:exact"]
+    assert [d.fields["album"] for d in dup.duplicates] == ["Fixture Album"]
+    b.import_decided(
+        Path(dup.path),
+        "keep",
+        fingerprint=dup.fingerprint,
+        candidate_id="RifferrFixture:exact",
+        run_id=other_run,
+    )
+    assert len(b.query(Selection())) == 2
+
+
 def test_IMPORT_UI_2_candidates_keep_beets_order(beets_env: BeetsEnv) -> None:
     b = backend(beets_env, [OTHER, NEAR], WEAK_ONLY)
     beets_env.inbox_album()

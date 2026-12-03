@@ -31,7 +31,8 @@ Imports come from fixtures (``add_import_fixture``). In modes ``auto`` and
 ``interactive`` an album spec may carry ``_rec`` (``strong``, default, or ``weak``),
 ``_candidates`` (``[{"id", "distance", "fields"}]``), ``_folder`` (its album folder,
 default ``<path>/<album>``) and ``_duplicate`` (asked about under ``duplicate_action:
-ask``). Albums asked about wait in ``questions`` until ``import_decided``. Folders are
+ask``, and again when a match decision for it is applied without a duplicate answer).
+Albums asked about wait in ``questions`` until ``import_decided``. Folders are
 "changed" with ``change_folder``; ``add_lookup_candidate`` feeds ``lookup``.
 """
 
@@ -870,12 +871,19 @@ class FakeBackend:
             raise ImportApplyError(self.fail_lookup)
         raw, _ = entry
         fields = _fixture_fields(raw)
-        if action == "candidate":
+        if action == "candidate" or (candidate_id is not None and action != "asis"):
             known = [*(raw.get("_candidates") or []), *self._lookup_candidates]
             chosen = next((c for c in known if c.get("id") == candidate_id), None)
             if chosen is None:
                 raise ImportApplyError(f"candidate {candidate_id} was not found again")
             fields.update(chosen.get("fields") or {})
+        unanswered = (options or {}).get("duplicate_action") in (None, "ask")
+        if action in ("candidate", "asis") and raw.get("_duplicate") and unanswered:
+            question = self._question(folder, raw, "duplicate")  # IMPORT-UI-21
+            chosen = [c for c in question.candidates if c.id == candidate_id]
+            question = question.model_copy(update={"candidates": chosen})
+            self._questions[folder] = (raw, question)
+            return ImportResult(questions=[question])
         if action == "remove":
             for album in [a for a in self._albums if a.fields.get("album") == fields.get("album")]:
                 self.remove_album(album.id)

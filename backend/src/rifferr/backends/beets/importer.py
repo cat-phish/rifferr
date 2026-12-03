@@ -185,12 +185,15 @@ class AppliedImportSession(QuietImportSession):
         path: bytes,
         *,
         candidate_id: str | None,
+        fingerprint: str,
         should_stop: Callable[[], bool],
         report: Report,
     ) -> None:
         super().__init__(lib, path, should_stop=should_stop, report=report)
         self._candidate_id = candidate_id
+        self._fingerprint = fingerprint
         self.missing: str | None = None
+        self.question: ImportQuestion | None = None
 
     def choose_match(self, task: ImportTask) -> AlbumMatch | importer.Action:  # type: ignore[override]
         self._check_stop()
@@ -203,8 +206,27 @@ class AppliedImportSession(QuietImportSession):
         return importer.Action.SKIP
 
     def get_duplicate_action(self, task, found_duplicates):  # type: ignore[no-untyped-def]
-        # The decision already answered any duplicate question (IMPORT-UI-3).
-        return importer.ImportSession.get_duplicate_action(self, task, found_duplicates)
+        action = importer.ImportSession.get_duplicate_action(self, task, found_duplicates)
+        if action is importer.DuplicateAction.ASK:  # IMPORT-UI-21: ask, don't fail silently
+            folder = folder_of(task.paths)
+            self.question = ImportQuestion(
+                kind="duplicate",
+                path=folder,
+                fingerprint=self._fingerprint,
+                items=[folder_item(i) for i in task.items],
+                candidates=[candidate(task.match)] if isinstance(task.match, AlbumMatch) else [],
+                duplicates=[album_snapshot(a) for a in found_duplicates],
+            )
+            return importer.DuplicateAction.SKIP
+        if action is importer.DuplicateAction.SKIP:
+            self._decide(
+                ImportOutcome(
+                    path=_paths(task.paths),
+                    outcome="skipped",
+                    reason="duplicate of an album in the library (duplicate_action: skip)",
+                )
+            )
+        return action
 
 
 class LookupSession(QuietImportSession):
