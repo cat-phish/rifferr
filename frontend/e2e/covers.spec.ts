@@ -64,6 +64,8 @@ test("COVER_PICKER_2 COVER_PICKER_9 COVER_PICKER_14 COVER_PICKER_17 library: cha
 }) => {
   await signIn(page);
   await page.getByRole("navigation").getByRole("link", { name: "Library" }).click();
+  // The Library page opens on Overview (LIBRARY-HUB-12).
+  await page.getByTestId("tab-browse").click();
   await page.getByRole("textbox", { name: "Query" }).fill("'album:Cover Sessions'");
   const rows = page.getByTestId("grid-row");
   await expect(rows).toHaveCount(1, { timeout: 30_000 });
