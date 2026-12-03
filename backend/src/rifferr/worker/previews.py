@@ -26,7 +26,12 @@ from rifferr.worker.protocol import (
     encode,
     printable,
 )
-from rifferr.worker.supervisor import STOP_GRACE, WATCHDOG_INTERVAL, _kill_group  # pyright: ignore[reportPrivateUsage]
+from rifferr.worker.supervisor import (  # pyright: ignore[reportPrivateUsage]
+    STOP_GRACE,
+    WATCHDOG_INTERVAL,
+    _drain,  # pyright: ignore[reportPrivateUsage]
+    _kill_group,  # pyright: ignore[reportPrivateUsage]
+)
 
 log = logging.getLogger("rifferr.worker")
 
@@ -310,12 +315,3 @@ class PreviewSupervisor:
         for task in handle.tasks:
             if task is not current:
                 task.cancel()
-
-
-async def _drain(stream: asyncio.StreamReader | None) -> None:
-    """Read and drop everything up to EOF. ``proc.wait()`` only returns once the pipes
-    close, and a reader left paused on a full buffer never sees EOF."""
-    if stream is None:
-        return
-    while await stream.read(MAX_MESSAGE):
-        pass

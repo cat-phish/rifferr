@@ -446,3 +446,20 @@ def test_WORKER_8_stopped_worker_process_exits_cleanly(tmp_path: Path) -> None:
         proc.kill()
     assert code == 0, err.decode()[-500:]
     assert b"Fatal Python error" not in err
+
+
+async def test_WORKER_6_oversized_message_fails_the_run_and_next_request_gets_a_fresh_worker(
+    sup: Sup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A line over the reader's limit breaks the stream; the worker must be killed and its
+    # pipes drained, or proc.wait() never returns and the profile keeps a dead handle.
+    import rifferr.worker.supervisor as supervisor_mod
+
+    monkeypatch.setattr(supervisor_mod, "MAX_MESSAGE", 120)
+    run_id = await sup.submit(block(60))
+    finished = await asyncio.wait_for(sup.finished(run_id), 20)
+    assert finished.data["status"] == "failed"
+    assert finished.data["reason"] == "worker_crashed"
+    assert sup.supervisor.worker_pid("main") is None
+    monkeypatch.setattr(supervisor_mod, "MAX_MESSAGE", 16 * 1024 * 1024)
+    assert await _pid_of(sup) > 0

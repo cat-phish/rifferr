@@ -1205,14 +1205,23 @@ class WorkerSupervisor:
                     log.warning("worker %s: %s", handle.profile, printable(message.message))
                     if not handle.ready:
                         handle.start_error = message.message
+        except ValueError:  # a line over MAX_MESSAGE: the stream can't be read as lines any more
+            log.warning("worker %s sent an oversized message; killing it", handle.profile)
+            handle.kill_reason = "worker_crashed"
+            _kill_group(handle.proc.pid)
+            await _drain(handle.proc.stdout)
         finally:
             await handle.proc.wait()
             await self._on_exit(handle)
 
     async def _log_stderr(self, handle: _Handle) -> None:
         assert handle.proc.stderr is not None
-        async for line in handle.proc.stderr:
-            log.info("%s", printable(line.decode(errors="replace").rstrip()) or "")
+        try:
+            async for line in handle.proc.stderr:
+                log.info("%s", printable(line.decode(errors="replace").rstrip()) or "")
+        except ValueError:  # an oversized line; keep reading so the pipe can reach EOF
+            log.warning("worker %s wrote an oversized stderr line", handle.profile)
+            await _drain(handle.proc.stderr)
 
     async def _watchdog(self, handle: _Handle) -> None:
         """Kill a worker that stops sending heartbeats (WORKER-10)."""
@@ -1304,6 +1313,15 @@ class WorkerSupervisor:
             self._gates_changed.set()  # a new deadline may be the next one
         for listener in self._listeners:
             listener(event)
+
+
+async def _drain(stream: asyncio.StreamReader | None) -> None:
+    """Read and drop everything up to EOF. ``proc.wait()`` only returns once the pipes
+    close, and a reader left paused on a full buffer never sees EOF."""
+    if stream is None:
+        return
+    while await stream.read(MAX_MESSAGE):
+        pass
 
 
 def _kill_group(pgid: int) -> None:
