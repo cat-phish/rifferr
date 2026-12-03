@@ -262,10 +262,23 @@ class LibraryCommand(BaseModel):
         return value
 
 
+class LetterBar(BaseModel):
+    """The Browse tab's artist-initial letter bar (LIBRARY-HUB-13)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    skip_words: list[Annotated[str, Field(min_length=1, max_length=40)]] = Field(
+        default_factory=lambda: ["The"],
+        max_length=50,
+        description="Leading words ignored when filing an album artist under a letter",
+    )
+
+
 class UiSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     grid_columns: GridColumns = Field(default_factory=GridColumns)
+    letter_bar: LetterBar = Field(default_factory=LetterBar)
     saved_queries: list[SavedQuery] = Field(
         default_factory=list[SavedQuery],
         description="Named beets queries offered on the Library page (LIBRARY-HUB-11)",

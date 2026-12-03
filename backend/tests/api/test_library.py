@@ -154,6 +154,17 @@ async def test_TAG_GRID_3_profile_grid_columns(api: Api) -> None:
     assert profile["grid_columns"] == {"album": ["album", "year"], "item": None}
 
 
+async def test_LIBRARY_HUB_13_profile_letter_bar_skip_words(api: Api) -> None:
+    (profile,) = (await api.client.get("/api/profiles")).json()
+    assert profile["letter_bar"] == {"skip_words": ["The"]}
+    yaml = profile_dir(config_root(), "main") / "profile.yaml"
+    yaml.write_text(
+        yaml.read_text() + "ui:\n  letter_bar:\n    skip_words: [The, Die]\n", encoding="utf-8"
+    )
+    (profile,) = (await api.client.get("/api/profiles")).json()
+    assert profile["letter_bar"] == {"skip_words": ["The", "Die"]}
+
+
 # -- TAG-GRID-7 ---------------------------------------------------------------------------
 
 

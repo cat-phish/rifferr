@@ -24,6 +24,14 @@ import type { ProfileSummary } from "../api/types";
 import { BeetsTerm } from "./BeetsTerm";
 import { CoverPicker } from "./CoverPicker";
 import { SaveQueryModal } from "./LibraryOverview";
+import {
+  LETTERS,
+  type LetterSelection,
+  OTHER,
+  covered,
+  letterTerm,
+  withLetters,
+} from "../letterBar";
 import { RecentEdits, type UndoResult } from "./RecentEdits";
 import { type CellConflict, TagGrid } from "./TagGrid";
 import { useEventStream } from "../hooks/useEventStream";
@@ -61,6 +69,10 @@ import { tc } from "../theme";
 /** Queries and checks wait this long after the last keystroke or edit. */
 export const GRID_DELAY_MS = 300;
 const DEFAULT_PAGE_SIZE = 100;
+/** Albums a run from the Browse page takes unless "All N matching" is chosen. */
+const RUN_LIMIT = 200;
+// Same default as the backend LetterBar model, used until the profile summary loads.
+const DEFAULT_SKIP_WORDS: readonly string[] = ["The"];
 const STREAM_EVENTS = [
   "changeset.proposed",
   "changeset.applied",
@@ -117,8 +129,13 @@ export function LibraryBrowse({
   const navigate = useNavigate();
   const [debouncedQuery] = useDebouncedValue(query, GRID_DELAY_MS);
   const [submitted, setSubmitted] = useState<{ typed: string; value: string } | null>(null);
-  const activeQuery =
+  const typedQuery =
     submitted !== null && submitted.typed === query ? submitted.value : debouncedQuery;
+  const [letters, setLetters] = useState<LetterSelection | null>(null);
+  const skipWords = summary?.letter_bar?.skip_words ?? DEFAULT_SKIP_WORDS;
+  const letterQuery = letterTerm(letters, skipWords);
+  // What every request uses: the typed query AND the letter bar (LIBRARY-HUB-13).
+  const activeQuery = withLetters(typedQuery, letterQuery);
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const pageKey = `${activeQuery}\u0000${scope}\u0000${String(pageSize)}`;
   const [pageState, setPageState] = useState<{ key: string; offset: number }>({
@@ -158,6 +175,9 @@ export function LibraryBrowse({
   const [promoteTarget, setPromoteTarget] = useState<string | null>(null);
   const [promoteRemove, setPromoteRemove] = useState(false);
   const [runActionOpen, setRunActionOpen] = useState(false);
+  const [runAll, setRunAll] = useState(false);
+  // "Select all N matching" holds for one query and scope only (LIBRARY-HUB-15).
+  const [allMatchingKey, setAllMatchingKey] = useState<string | null>(null);
 
   const library = useQuery({
     queryKey: ["library", profile, activeQuery, scope, pageSize, offset],
@@ -406,12 +426,46 @@ export function LibraryBrowse({
     },
   });
 
+  // LIBRARY-HUB-14: the first RUN_LIMIT matches, or every match.
+  const runTake = runAll ? { all: true, limit: null } : { all: false, limit: RUN_LIMIT };
+
+  const bulkEdit = useMutation({
+    mutationFn: async (input: { mode: "set" | "delete"; field: string; value: string }) =>
+      ok(
+        await api.POST("/api/profiles/{profile}/library/bulk-edit", {
+          params: { path: { profile } },
+          body: {
+            query: activeQuery,
+            scope,
+            set:
+              input.mode === "set"
+                ? {
+                    [input.field]: lists.has(input.field)
+                      ? input.value === ""
+                        ? []
+                        : [input.value]
+                      : input.value,
+                  }
+                : null,
+            delete: input.mode === "delete" ? [input.field] : null,
+          },
+        }),
+      ),
+    onSuccess: async (created) => {
+      setSelected(new Set());
+      await navigate(withProfile(`/runs/${created.id}`, profile));
+    },
+    onError: (err) => {
+      setNotice({ color: "red", text: err.message });
+    },
+  });
+
   const runScriptMutation = useMutation({
     mutationFn: async (name: string) =>
       ok(
         await api.POST("/api/profiles/{profile}/scripts/{name}/run-on-library", {
           params: { path: { profile, name } },
-          body: { query: activeQuery, limit: 200 },
+          body: { query: activeQuery, ...runTake },
         }),
       ),
     onSuccess: async (created) => {
@@ -431,7 +485,7 @@ export function LibraryBrowse({
           body: {
             kind,
             query: activeQuery,
-            limit: 200,
+            ...runTake,
             dry_run: false,
             no_move: true,
             apply_auto: false,
@@ -590,12 +644,17 @@ export function LibraryBrowse({
     return r === undefined ? [] : [r];
   });
   const selectedAlbumIds = [...new Set(selectedRows.map((r) => r.album))];
+  const matchKey = `${activeQuery}\u0000${scope}`;
+  // The rows the grid's "Select all" ticks: the current scope's only.
+  const pageKeys = [...rows.values()].filter((r) => r.target.scope === scope).map((r) => r.key);
+  const pageAllSelected = pageKeys.length > 0 && pageKeys.every((k) => selected.has(k));
+  const allMatching = pageAllSelected && allMatchingKey === matchKey;
   const conflictCells = new Map(conflicts.map((c) => [cellKey(c.row.key, c.field), c]));
   const pendingCount = request.reduce((n, t) => n + t.changes.length, 0);
   const canApply =
     pendingCount > 0 && checked && check.data.problems.length === 0 && !apply.isPending;
   const behind = inflight.flatMap((f) => f.behind);
-  const scriptLink = `${withProfile("/scripts", profile)}&query=${encodeURIComponent(query)}`;
+  const scriptLink = `${withProfile("/scripts", profile)}&query=${encodeURIComponent(withLetters(query, letterQuery))}`;
   const matched = library.data?.matched ?? albums.length;
   const startIndex = albums.length === 0 ? 0 : offset + 1;
   const endIndex = offset + albums.length;
@@ -663,6 +722,41 @@ export function LibraryBrowse({
                   { value: "item", label: "Items" },
                 ]}
               />
+            </Group>
+            <Group gap={4} role="toolbar" aria-label="Album artist initial">
+              {[OTHER, ...LETTERS].map((l) => {
+                const on = letters !== null && covered(letters).includes(l);
+                return (
+                  <Button
+                    key={l}
+                    size="compact-xs"
+                    variant={on ? "filled" : "subtle"}
+                    aria-pressed={on}
+                    title={
+                      l === OTHER ? "Digits, symbols, other scripts" : "Shift-click for a range"
+                    }
+                    onClick={(e) => {
+                      setLetters((prev) =>
+                        e.shiftKey && prev !== null && l !== OTHER && prev.from !== OTHER
+                          ? { from: prev.from, to: l }
+                          : { from: l, to: l },
+                      );
+                    }}
+                  >
+                    {l}
+                  </Button>
+                );
+              })}
+              <Button
+                size="compact-xs"
+                variant="default"
+                disabled={letters === null}
+                onClick={() => {
+                  setLetters(null);
+                }}
+              >
+                Clear
+              </Button>
             </Group>
             <Group align="end">
               {(["album", "item"] as const)
@@ -767,6 +861,7 @@ export function LibraryBrowse({
                 size="xs"
                 variant="default"
                 onClick={() => {
+                  setRunAll(false);
                   setRunActionOpen(true);
                 }}
               >
@@ -776,7 +871,7 @@ export function LibraryBrowse({
                 <Button
                   size="xs"
                   variant="default"
-                  disabled={selectedAlbumIds.length === 0}
+                  disabled={selectedAlbumIds.length === 0 || allMatching}
                   onClick={() => {
                     if (promoteTarget === null && targets[0]) {
                       setPromoteTarget(`${targets[0].profile}\u0000${targets[0].folder}`);
@@ -791,7 +886,7 @@ export function LibraryBrowse({
                 size="xs"
                 variant="subtle"
                 color="red"
-                disabled={selectedAlbumIds.length === 0}
+                disabled={selectedAlbumIds.length === 0 || allMatching}
                 onClick={() => {
                   setRemoveOpen(true);
                 }}
@@ -799,9 +894,39 @@ export function LibraryBrowse({
                 Remove…
               </Button>
               <Text size="xs" c="dimmed">
-                {selectedRows.length} selected
+                {allMatching
+                  ? `all ${String(matched)} matching selected`
+                  : `${String(selectedRows.length)} selected`}
               </Text>
             </Group>
+            {pageAllSelected && matched > pageKeys.length && (
+              <Alert color={allMatching ? "blue" : "gray"} p="xs" data-testid="select-all-matching">
+                <Group gap="xs">
+                  {allMatching ? (
+                    <Text size="sm">
+                      All {matched} matching are selected. Set field / Delete field will start a run
+                      whose changes wait in review; Promote and Remove act on ticked rows only.
+                    </Text>
+                  ) : (
+                    <Text size="sm">All {pageKeys.length} on this page are selected.</Text>
+                  )}
+                  <Button
+                    size="compact-xs"
+                    variant="subtle"
+                    onClick={() => {
+                      if (allMatching) {
+                        setAllMatchingKey(null);
+                        setSelected(new Set());
+                      } else {
+                        setAllMatchingKey(matchKey);
+                      }
+                    }}
+                  >
+                    {allMatching ? "Clear selection" : `Select all ${String(matched)} matching`}
+                  </Button>
+                </Group>
+              </Alert>
+            )}
             <TagGrid
               albums={albums}
               scope={scope}
@@ -992,10 +1117,16 @@ export function LibraryBrowse({
       <BulkEdit
         mode={bulk}
         fields={choices(scope === "album" ? "album" : "item").filter((f) => f !== ART_COLUMN)}
+        matching={allMatching ? matched : null}
         onClose={() => {
           setBulk(null);
         }}
         onApply={(field, value) => {
+          if (allMatching && bulk !== null) {
+            bulkEdit.mutate({ mode: bulk, field, value });
+            setBulk(null);
+            return;
+          }
           setPending((p) =>
             selectedRows.reduce(
               (acc, row) =>
@@ -1013,9 +1144,9 @@ export function LibraryBrowse({
       />
 
       <SaveQueryModal
-        key={`save:${query}:${scope}`}
+        key={`save:${query}:${letterQuery}:${scope}`}
         opened={saveQueryOpen}
-        initialQuery={query}
+        initialQuery={withLetters(query, letterQuery)}
         initialScope={scope}
         existing={config.data?.saved_queries ?? []}
         saving={saveQueries.isPending}
@@ -1136,9 +1267,19 @@ export function LibraryBrowse({
       >
         <Stack gap="sm">
           <Text size="sm">
-            Query: <code>{activeQuery || "(all albums)"}</code> (first 200 matches, changes wait in
-            review).
+            Query: <code>{activeQuery || "(all albums)"}</code>. Changes wait in review.
           </Text>
+          <SegmentedControl
+            aria-label="Albums to run on"
+            value={runAll ? "all" : "first"}
+            onChange={(v) => {
+              setRunAll(v === "all");
+            }}
+            data={[
+              { value: "first", label: `First ${String(Math.min(RUN_LIMIT, matched))}` },
+              { value: "all", label: `All ${String(matched)} matching` },
+            ]}
+          />
           <Group gap="xs">
             <Button
               size="xs"
@@ -1277,11 +1418,14 @@ function PendingPanel(props: {
 function BulkEdit({
   mode,
   fields,
+  matching,
   onClose,
   onApply,
 }: {
   mode: "set" | "delete" | null;
   fields: string[];
+  /** Every match is selected (LIBRARY-HUB-15): the edit starts a reviewed run on them. */
+  matching: number | null;
   onClose: () => void;
   onApply: (field: string, value: string) => void;
 }) {
@@ -1292,11 +1436,9 @@ function BulkEdit({
     <Modal
       opened={mode !== null}
       onClose={onClose}
-      title={
-        mode === "delete"
-          ? "Delete a field on the selected rows"
-          : "Set a field on the selected rows"
-      }
+      title={`${mode === "delete" ? "Delete" : "Set"} a field on ${
+        matching === null ? "the selected rows" : `all ${String(matching)} matching`
+      }`}
     >
       <Stack>
         <Autocomplete
@@ -1328,7 +1470,7 @@ function BulkEdit({
               setValue("");
             }}
           >
-            Add pending edits
+            {matching === null ? "Add pending edits" : "Start run (changes wait in review)"}
           </Button>
         </Group>
       </Stack>

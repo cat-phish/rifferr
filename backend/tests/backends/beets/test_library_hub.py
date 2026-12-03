@@ -251,3 +251,46 @@ def test_LIBRARY_HUB_6_preview_path_drift(beets_env: BeetsEnv) -> None:
     assert drift.albums[0].label == "Band - Misplaced"
     assert drift.albums[0].current_dir == "/fake/Misplaced"
     assert "Band" in drift.albums[0].expected_dir
+
+
+# -- LIBRARY-HUB-13: the letter bar's query terms, exactly as the frontend builds them ----
+# (frontend/src/letterBar.ts, skip_words ["The"]); pins beets' regex query, shlex split and AND.
+_B = "'albumartist::(?i)^(?:(?:The) |(?!(?:The) ))[b]'"
+_A_TO_F = (
+    "'albumartist::(?i)^(?:(?:The) |(?!(?:The) ))[aæàáâãäåāăąǎǟǡǻȁȃȧbcçćĉċčdđðďeèéêëēĕėęěȅȇȩf]'"
+)
+_O = "'albumartist::(?i)^(?:(?:The) |(?!(?:The) ))[oøœòóôõöōŏőơǒǫǭȍȏȫȭȯȱ]'"
+_OTHER = "'albumartist::(?i)^(?:(?:The) |(?!(?:The) ))[^aæàáâãäåāăąǎǟǡǻȁȃȧbcçćĉċčdđðďeèéêëēĕėęěȅȇȩfgĝğġģǧǵhħĥȟiıìíîïĩīĭįİǐȉȋjĵǰkĸķǩlłĺļľmnŋñńņňǹoøœòóôõöōŏőơǒǫǭȍȏȫȭȯȱpqrŕŗřȑȓsßśŝşšſștþŧţťțuùúûüũūŭůűųưǔǖǘǚǜȕȗvwŵxyýÿŷȳzźżž]'"  # noqa: E501, RUF001
+
+
+def test_LIBRARY_HUB_13_letter_terms_in_beets(beets_env: BeetsEnv) -> None:
+    backend = beets_env.backend()
+    names = [
+        "The Beatles",
+        "Theatre of Tragedy",
+        "bad manners",
+        "Ólafur Arnalds",
+        "Øystein",
+        "Faith No More",
+        "10cc",
+    ]
+    seed(
+        backend,
+        [
+            {"albumartist": n, "album": f"A{i}", "year": 2000 + i, "items": [{"title": "t"}]}
+            for i, n in enumerate(names)
+        ],
+    )
+
+    def artists(query: str, scope: str = "album") -> set[str]:
+        sel = Selection(query=query, scope=scope)  # type: ignore[arg-type]
+        snaps, _, _ = backend.browse(sel, include_items=scope == "item", include_art_hash=False)
+        return {str(s.fields["albumartist"]) for s in snaps}
+
+    assert artists(_B) == {"The Beatles", "bad manners"}
+    assert artists(_O) == {"Ólafur Arnalds", "Øystein"}
+    assert artists(_A_TO_F) == {"The Beatles", "bad manners", "Faith No More"}
+    assert artists(_OTHER) == {"10cc"}
+    assert artists(f"year:2000..2002 {_B}") == {"The Beatles", "bad manners"}
+    assert artists(f"year:2002 {_B}") == {"bad manners"}
+    assert artists(_B, "item") == {"The Beatles", "bad manners"}

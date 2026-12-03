@@ -48,3 +48,33 @@ test("TAG_GRID_15 READ_ORDER_8 library grid: query, expand, edit, check, apply, 
   await expect(year).toHaveText(before, { timeout: 15_000 });
   await expect(edit).toContainText("undone");
 });
+
+test("LIBRARY_HUB_13 letter bar narrows the real beets query by album artist initial", async ({
+  page,
+}) => {
+  const token = process.env.RIFFERR_E2E_TOKEN ?? "";
+  await page.goto(`/auth/exchange?token=${token}`);
+  await page.getByRole("navigation").getByRole("link", { name: "Library" }).click();
+  await expect(page.getByTestId("library-overview")).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId("tab-browse").click();
+
+  await page.getByRole("textbox", { name: "Query" }).fill("'album:Preview Sessions'");
+  const rows = page.getByTestId("grid-row");
+  await expect(rows).toHaveCount(1, { timeout: 30_000 });
+  const artist =
+    (await rows.first().locator('[data-testid=cell][data-field="albumartist"]').textContent()) ??
+    "";
+  const initial = artist.trim().replace(/^The /i, "").charAt(0).toUpperCase();
+  const other = initial === "Q" ? "X" : "Q";
+
+  const bar = page.getByRole("toolbar", { name: "Album artist initial" });
+  await bar.getByRole("button", { name: other, exact: true }).click();
+  await expect(rows).toHaveCount(0, { timeout: 30_000 });
+  await bar.getByRole("button", { name: initial, exact: true }).click();
+  await expect(rows).toHaveCount(1, { timeout: 30_000 });
+  await bar.getByRole("button", { name: "Clear" }).click();
+  await expect(rows).toHaveCount(1, { timeout: 30_000 });
+  await expect(page.getByRole("textbox", { name: "Query" })).toHaveValue(
+    "'album:Preview Sessions'",
+  );
+});

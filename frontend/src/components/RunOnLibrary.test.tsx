@@ -52,7 +52,7 @@ test("IN_PLACE_10 Run on library is switched on per script, then asks for a quer
     expect(currentLocation()).toMatch(/^\/runs\/R7/);
   });
   const started = calls.find((c) => c.method === "POST");
-  expect(started?.body).toEqual({ query: "albumtype:ep", limit: 200 });
+  expect(started?.body).toEqual({ query: "albumtype:ep", limit: 200, all: false });
 });
 
 test("IN_PLACE_9 Start run of an in-place workflow shows the match count", async () => {

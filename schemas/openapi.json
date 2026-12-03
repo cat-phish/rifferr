@@ -697,6 +697,156 @@
         "title": "BeforeRun",
         "type": "object"
       },
+      "BulkField": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "description": "Field changes of this field in the bulk item",
+            "title": "Count",
+            "type": "integer"
+          },
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "pairs": {
+            "description": "Most frequent first, at most 20",
+            "items": {
+              "$ref": "#/components/schemas/BulkPair"
+            },
+            "title": "Pairs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "field",
+          "count",
+          "pairs"
+        ],
+        "title": "BulkField",
+        "type": "object"
+      },
+      "BulkPair": {
+        "additionalProperties": false,
+        "description": "How often one field went from ``old`` to ``new`` in a bulk item (LIBRARY-HUB-16).",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "new": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New"
+          },
+          "old": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Old"
+          },
+          "op": {
+            "title": "Op",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op",
+          "count"
+        ],
+        "title": "BulkPair",
+        "type": "object"
+      },
+      "BulkReview": {
+        "additionalProperties": false,
+        "description": "A Library-page run's many ChangeSets of one step as one queue item (LIBRARY-HUB-16).",
+        "properties": {
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/BulkField"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "samples": {
+            "description": "The first 20, with their full changes",
+            "items": {
+              "$ref": "#/components/schemas/ChangeSet"
+            },
+            "title": "Samples",
+            "type": "array"
+          },
+          "step_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step Id"
+          },
+          "total": {
+            "description": "Proposed ChangeSets in this item",
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "run_id",
+          "total",
+          "fields",
+          "samples"
+        ],
+        "title": "BulkReview",
+        "type": "object"
+      },
       "CalledWorkflow": {
         "additionalProperties": false,
         "description": "A workflow file a workflow calls (S-SUBWORKFLOW), trusted on its own (SUBWORKFLOW-13).",
@@ -5272,10 +5422,35 @@
         "title": "LearnSettings",
         "type": "object"
       },
+      "LetterBar": {
+        "additionalProperties": false,
+        "description": "The Browse tab's artist-initial letter bar (LIBRARY-HUB-13).",
+        "properties": {
+          "skip_words": {
+            "description": "Leading words ignored when filing an album artist under a letter",
+            "items": {
+              "maxLength": 40,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Skip Words",
+            "type": "array"
+          }
+        },
+        "title": "LetterBar",
+        "type": "object"
+      },
       "LibraryActionRunBody": {
         "additionalProperties": false,
         "description": "Start a tracked library action run (LIBRARY-HUB-10).",
         "properties": {
+          "all": {
+            "default": false,
+            "description": "Take every matching album (no limit)",
+            "title": "All",
+            "type": "boolean"
+          },
           "apply_auto": {
             "default": false,
             "title": "Apply Auto",
@@ -5320,11 +5495,18 @@
             "type": "string"
           },
           "limit": {
-            "default": 200,
-            "maximum": 10000.0,
-            "minimum": 1.0,
-            "title": "Limit",
-            "type": "integer"
+            "anyOf": [
+              {
+                "maximum": 10000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Albums to take; default 200",
+            "title": "Limit"
           },
           "no_move": {
             "default": true,
@@ -5393,6 +5575,72 @@
           }
         },
         "title": "LibraryAttention",
+        "type": "object"
+      },
+      "LibraryBulkEditBody": {
+        "additionalProperties": false,
+        "description": "Set or delete fields on every match of a Browse query, as a reviewed run\n(LIBRARY-HUB-15).",
+        "properties": {
+          "delete": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delete"
+          },
+          "query": {
+            "default": "",
+            "description": "The Browse query",
+            "maxLength": 2000,
+            "title": "Query",
+            "type": "string"
+          },
+          "scope": {
+            "default": "album",
+            "enum": [
+              "album",
+              "item"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "set": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  ]
+                },
+                "maxProperties": 50,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Field -> literal value (a list for lists)",
+            "title": "Set"
+          }
+        },
+        "title": "LibraryBulkEditBody",
         "type": "object"
       },
       "LibraryCommand": {
@@ -6974,6 +7222,10 @@
             "$ref": "#/components/schemas/GridColumns",
             "description": "Default tag-grid columns (TAG-GRID-3)"
           },
+          "letter_bar": {
+            "$ref": "#/components/schemas/LetterBar",
+            "description": "Browse letter bar settings (LIBRARY-HUB-13)"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -7384,6 +7636,16 @@
             "description": "For a ChangeSet holding one album: the nearest earlier review gate it can be sent back to (REVIEW-QUEUE-22, LANES-17)",
             "title": "Back To"
           },
+          "bulk": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BulkReview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "busy": {
             "default": false,
             "description": "A decision job holds it; it isn't waiting any more (REVIEW-QUEUE-19)",
@@ -7468,7 +7730,8 @@
               "cover",
               "move",
               "prune",
-              "choice"
+              "choice",
+              "bulk"
             ],
             "title": "Kind",
             "type": "string"
@@ -8143,6 +8406,65 @@
         "title": "ReviewGate",
         "type": "object"
       },
+      "RunChange": {
+        "additionalProperties": false,
+        "properties": {
+          "busy": {
+            "default": false,
+            "title": "Busy",
+            "type": "boolean"
+          },
+          "changeset": {
+            "$ref": "#/components/schemas/ChangeSet"
+          },
+          "state": {
+            "enum": [
+              "proposed",
+              "applied",
+              "partially_applied",
+              "rejected",
+              "conflicted",
+              "undone"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "changeset",
+          "state"
+        ],
+        "title": "RunChange",
+        "type": "object"
+      },
+      "RunChangesPage": {
+        "additionalProperties": false,
+        "description": "A page of one run's ChangeSets, from the journal (LIBRARY-HUB-16).",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RunChange"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "offset",
+          "items"
+        ],
+        "title": "RunChangesPage",
+        "type": "object"
+      },
       "RunCreate": {
         "additionalProperties": false,
         "properties": {
@@ -8728,12 +9050,25 @@
         "additionalProperties": false,
         "description": "Run one script on library albums in place, every change to review (IN-PLACE-10).",
         "properties": {
+          "all": {
+            "default": false,
+            "description": "Take every matching album (no limit)",
+            "title": "All",
+            "type": "boolean"
+          },
           "limit": {
-            "default": 200,
-            "maximum": 10000.0,
-            "minimum": 1.0,
-            "title": "Limit",
-            "type": "integer"
+            "anyOf": [
+              {
+                "maximum": 10000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Albums to take; default 200",
+            "title": "Limit"
           },
           "query": {
             "default": "",
@@ -14203,6 +14538,89 @@
         ]
       }
     },
+    "/api/profiles/{profile}/library/bulk-edit": {
+      "post": {
+        "description": "Set or delete fields on every album or item the Browse query matches, as a run whose\nchanges all go to review (LIBRARY-HUB-15).",
+        "operationId": "library_bulk_edit_api_profiles__profile__library_bulk_edit_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profile",
+            "required": true,
+            "schema": {
+              "title": "Profile",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LibraryBulkEditBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunCreated"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Library Bulk Edit",
+        "tags": [
+          "library"
+        ]
+      }
+    },
     "/api/profiles/{profile}/library/commands/trust": {
       "post": {
         "description": "Trust ``ui.library_commands`` in this profile by content SHA-256 (LIBRARY-HUB-11).",
@@ -17145,6 +17563,142 @@
         "summary": "Cancel Run",
         "tags": [
           "runs"
+        ]
+      }
+    },
+    "/api/runs/{run_id}/changes": {
+      "get": {
+        "description": "A page of the run's ChangeSets, oldest first, read from the app database only\n(LIBRARY-HUB-16).",
+        "operationId": "run_changes_api_runs__run_id__changes_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "step",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Step"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "proposed",
+                    "applied",
+                    "partially_applied",
+                    "rejected",
+                    "conflicted",
+                    "undone"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "State"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunChangesPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Run Changes",
+        "tags": [
+          "review"
         ]
       }
     },

@@ -1642,3 +1642,63 @@ test("SEARCH_LINKS_1 the album check's cover links the cover search pages", asyn
   expect(link).toHaveAttribute("href", "https://g.example/?q=Band%20Live&y=2001");
   expect(link).toHaveAttribute("rel", "noopener noreferrer");
 });
+
+// -- LIBRARY-HUB-16 -----------------------------------------------------------------------
+
+test("LIBRARY_HUB_16 a big Library-page run is one bulk item: counts, each album, accept the rest", async () => {
+  const bulkItem: S["QueueItem"] = {
+    busy: false,
+    kind: "bulk",
+    id: `bulk:${NEW_RUN}:suffix`,
+    profile: "main",
+    run_id: NEW_RUN,
+    workflow: "library:bulk-edit",
+    step_id: "suffix",
+    created_at: T0,
+    bulk: {
+      run_id: NEW_RUN,
+      step_id: "suffix",
+      total: 60,
+      fields: [
+        {
+          field: "album",
+          count: 60,
+          pairs: [{ op: "set", old: "Live", new: "Live (EP)", count: 60 }],
+        },
+      ],
+      samples: [changeset("cs1", NEW_RUN)],
+    },
+  };
+  const { calls } = setup({
+    queue: () => [bulkItem],
+    extra: {
+      [`GET /api/runs/${NEW_RUN}/changes`]: () => ({
+        total: 60,
+        offset: 0,
+        items: [{ changeset: changeset("cs1", NEW_RUN), state: "proposed", busy: false }],
+      }),
+      "POST /api/changesets/cs1/decision": () => ({ status: 202, body: { job_id: "j1" } }),
+      [`POST /api/runs/${NEW_RUN}/decisions`]: () => ({ status: 202, body: { job_ids: ["j2"] } }),
+    },
+  });
+  renderApp("/review?profile=main");
+  const card = await screen.findByTestId("bulk-review");
+  expect(within(card).getByTestId("bulk-summary")).toHaveTextContent("album (60)");
+  expect(within(card).getByTestId("bulk-summary")).toHaveTextContent("Live → Live (EP)");
+  // Each album keeps its own decision (REVIEW-QUEUE-4).
+  const album = await within(card).findAllByTestId("field-change");
+  expect(album.length).toBeGreaterThan(0);
+  const page = calls.find((c) => c.path === `/api/runs/${NEW_RUN}/changes`);
+  expect(page?.search.get("state")).toBe("proposed");
+  expect(page?.search.get("step")).toBe("suffix");
+  expect(within(card).getByRole("navigation", { name: "Bulk review pages" })).toBeInTheDocument();
+
+  fireEvent.click(within(card).getByRole("button", { name: "Accept all 60" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Accept all" }));
+  await waitFor(() => {
+    expect(posts(calls, `/api/runs/${NEW_RUN}/decisions`)).toHaveLength(1);
+  });
+  expect(nth(posts(calls, `/api/runs/${NEW_RUN}/decisions`), 0).body).toEqual({
+    decision: "accept",
+  });
+});

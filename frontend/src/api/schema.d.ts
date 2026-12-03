@@ -995,6 +995,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/profiles/{profile}/library/bulk-edit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Library Bulk Edit
+         * @description Set or delete fields on every album or item the Browse query matches, as a run whose
+         *     changes all go to review (LIBRARY-HUB-15).
+         */
+        post: operations["library_bulk_edit_api_profiles__profile__library_bulk_edit_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/profiles/{profile}/library/commands/trust": {
         parameters: {
             query?: never;
@@ -1602,6 +1623,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/runs/{run_id}/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Run Changes
+         * @description A page of the run's ChangeSets, oldest first, read from the app database only
+         *     (LIBRARY-HUB-16).
+         */
+        get: operations["run_changes_api_runs__run_id__changes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/runs/{run_id}/decisions": {
         parameters: {
             query?: never;
@@ -2197,6 +2239,57 @@ export interface components {
                     [key: string]: boolean | number | string | string[] | null;
                 };
             };
+        };
+        /** BulkField */
+        BulkField: {
+            /**
+             * Count
+             * @description Field changes of this field in the bulk item
+             */
+            count: number;
+            /** Field */
+            field: string;
+            /**
+             * Pairs
+             * @description Most frequent first, at most 20
+             */
+            pairs: components["schemas"]["BulkPair"][];
+        };
+        /**
+         * BulkPair
+         * @description How often one field went from ``old`` to ``new`` in a bulk item (LIBRARY-HUB-16).
+         */
+        BulkPair: {
+            /** Count */
+            count: number;
+            /** New */
+            new?: boolean | number | string | string[] | null;
+            /** Old */
+            old?: boolean | number | string | string[] | null;
+            /** Op */
+            op: string;
+        };
+        /**
+         * BulkReview
+         * @description A Library-page run's many ChangeSets of one step as one queue item (LIBRARY-HUB-16).
+         */
+        BulkReview: {
+            /** Fields */
+            fields: components["schemas"]["BulkField"][];
+            /** Run Id */
+            run_id: string;
+            /**
+             * Samples
+             * @description The first 20, with their full changes
+             */
+            samples: components["schemas"]["ChangeSet"][];
+            /** Step Id */
+            step_id?: string | null;
+            /**
+             * Total
+             * @description Proposed ChangeSets in this item
+             */
+            total: number;
         };
         /**
          * CalledWorkflow
@@ -3981,10 +4074,27 @@ export interface components {
             unmatched?: string[];
         };
         /**
+         * LetterBar
+         * @description The Browse tab's artist-initial letter bar (LIBRARY-HUB-13).
+         */
+        LetterBar: {
+            /**
+             * Skip Words
+             * @description Leading words ignored when filing an album artist under a letter
+             */
+            skip_words?: string[];
+        };
+        /**
          * LibraryActionRunBody
          * @description Start a tracked library action run (LIBRARY-HUB-10).
          */
         LibraryActionRunBody: {
+            /**
+             * All
+             * @description Take every matching album (no limit)
+             * @default false
+             */
+            all: boolean;
             /**
              * Apply Auto
              * @default false
@@ -4009,9 +4119,9 @@ export interface components {
             kind: "adopt" | "move" | "prune" | "covers" | "replaygain" | "beet_write" | "beet_update" | "beet_mbsync" | "plugin_check" | "custom_command";
             /**
              * Limit
-             * @default 200
+             * @description Albums to take; default 200
              */
-            limit: number;
+            limit?: number | null;
             /**
              * No Move
              * @default true
@@ -4047,6 +4157,34 @@ export interface components {
              * @default 0
              */
             missing_year: number;
+        };
+        /**
+         * LibraryBulkEditBody
+         * @description Set or delete fields on every match of a Browse query, as a reviewed run
+         *     (LIBRARY-HUB-15).
+         */
+        LibraryBulkEditBody: {
+            /** Delete */
+            delete?: string[] | null;
+            /**
+             * Query
+             * @description The Browse query
+             * @default
+             */
+            query: string;
+            /**
+             * Scope
+             * @default album
+             * @enum {string}
+             */
+            scope: "album" | "item";
+            /**
+             * Set
+             * @description Field -> literal value (a list for lists)
+             */
+            set?: {
+                [key: string]: string | string[];
+            } | null;
         };
         /**
          * LibraryCommand
@@ -4759,6 +4897,8 @@ export interface components {
             error?: string | null;
             /** @description Default tag-grid columns (TAG-GRID-3) */
             grid_columns?: components["schemas"]["GridColumns"];
+            /** @description Browse letter bar settings (LIBRARY-HUB-13) */
+            letter_bar?: components["schemas"]["LetterBar"];
             /** Name */
             name: string;
             /**
@@ -4949,6 +5089,7 @@ export interface components {
              * @description For a ChangeSet holding one album: the nearest earlier review gate it can be sent back to (REVIEW-QUEUE-22, LANES-17)
              */
             back_to?: string | null;
+            bulk?: components["schemas"]["BulkReview"] | null;
             /**
              * Busy
              * @description A decision job holds it; it isn't waiting any more (REVIEW-QUEUE-19)
@@ -4972,7 +5113,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "changeset" | "gate" | "import" | "cleanup" | "cover" | "move" | "prune" | "choice";
+            kind: "changeset" | "gate" | "import" | "cleanup" | "cover" | "move" | "prune" | "choice" | "bulk";
             move_conflict?: components["schemas"]["MoveConflict"] | null;
             /** Profile */
             profile: string;
@@ -5192,6 +5333,32 @@ export interface components {
             state: "pending" | "continued" | "rejected" | "cancelled";
             /** Step Id */
             step_id: string;
+        };
+        /** RunChange */
+        RunChange: {
+            /**
+             * Busy
+             * @default false
+             */
+            busy: boolean;
+            changeset: components["schemas"]["ChangeSet"];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "proposed" | "applied" | "partially_applied" | "rejected" | "conflicted" | "undone";
+        };
+        /**
+         * RunChangesPage
+         * @description A page of one run's ChangeSets, from the journal (LIBRARY-HUB-16).
+         */
+        RunChangesPage: {
+            /** Items */
+            items: components["schemas"]["RunChange"][];
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
         };
         /** RunCreate */
         RunCreate: {
@@ -5437,10 +5604,16 @@ export interface components {
          */
         ScriptLibraryRun: {
             /**
-             * Limit
-             * @default 200
+             * All
+             * @description Take every matching album (no limit)
+             * @default false
              */
-            limit: number;
+            all: boolean;
+            /**
+             * Limit
+             * @description Albums to take; default 200
+             */
+            limit?: number | null;
             /**
              * Query
              * @description A beets query (album scope)
@@ -9020,6 +9193,68 @@ export interface operations {
             };
         };
     };
+    library_bulk_edit_api_profiles__profile__library_bulk_edit_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                profile: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LibraryBulkEditBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunCreated"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     trust_library_commands_api_profiles__profile__library_commands_trust_post: {
         parameters: {
             query?: never;
@@ -11082,6 +11317,69 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Accepted"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    run_changes_api_runs__run_id__changes_get: {
+        parameters: {
+            query?: {
+                step?: string | null;
+                state?: ("proposed" | "applied" | "partially_applied" | "rejected" | "conflicted" | "undone") | null;
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunChangesPage"];
                 };
             };
             /** @description Bad Request */

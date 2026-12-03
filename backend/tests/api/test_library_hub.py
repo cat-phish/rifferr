@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
 from pathlib import Path
+from typing import Any
 
 import pytest
 from PIL import Image
@@ -244,3 +246,196 @@ async def test_LIBRARY_HUB_11_saved_queries_roundtrip_and_custom_command_trust(
         json={"kind": "custom_command", "command_name": "List lossless"},
     )
     assert ok_run.status_code == 202, ok_run.text
+
+
+# -- LIBRARY-HUB-14: "All N matching" for runs from the Browse page ---------------------------
+
+
+def test_LIBRARY_HUB_14_select_step_takes_all_or_a_limit() -> None:
+    from rifferr.api.models import LibraryActionRunBody, ScriptLibraryRun
+    from rifferr.api.routes.library import _select_step  # pyright: ignore[reportPrivateUsage]
+    from rifferr.api.routes.scripts import library_run_source
+
+    every = LibraryActionRunBody.model_validate({"kind": "move", "query": "x", "all": True})
+    assert "all: true" in _select_step("x", every)
+    assert "limit" not in _select_step("x", every)
+    assert "limit: 200}" in _select_step("x", LibraryActionRunBody(kind="move"))
+    assert "limit: 7}" in _select_step("x", LibraryActionRunBody(kind="move"), fallback=7)
+    assert "limit: 3}" in _select_step("x", LibraryActionRunBody(kind="move", limit=3), 7)
+    assert "all: true" in library_run_source("ep.yaml", "q", None)
+    assert "limit: 5}" in library_run_source("ep.yaml", "q", 5)
+    with pytest.raises(ValueError, match="either limit or all"):
+        ScriptLibraryRun.model_validate({"query": "", "all": True, "limit": 5})
+
+
+async def test_LIBRARY_HUB_14_all_and_limit_are_exclusive_over_http(api: Api) -> None:
+    r = await api.client.post(
+        "/api/profiles/main/library/actions/run",
+        json={"kind": "move", "query": "", "all": True, "limit": 5},
+    )
+    assert r.status_code == 400
+    ok = await api.client.post(
+        "/api/profiles/main/library/actions/run", json={"kind": "move", "query": "", "all": True}
+    )
+    assert ok.status_code == 202, ok.text
+
+
+# -- LIBRARY-HUB-15: Set/Delete field on every match, as a reviewed run ------------------------
+
+
+async def _review_items(api: Api, run_id: str) -> list[dict[str, Any]]:
+    for _ in range(300):
+        run = (await api.client.get(f"/api/runs/{run_id}")).json()
+        assert run["state"] not in ("failed", "cancelled"), run
+        if run["state"] == "waiting_review":
+            break
+        await asyncio.sleep(0.05)
+    queue = (await api.client.get("/api/review", params={"profile": "main"})).json()
+    return [q for q in queue if q["kind"] == "changeset" and q["run_id"] == run_id]
+
+
+async def test_LIBRARY_HUB_15_bulk_set_reviews_literal_values_on_every_match(
+    api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("RIFFERR_TEST_MAIN_LIBRARY", "1")  # three EP albums in the worker
+    r = await api.client.post(
+        "/api/profiles/main/library/bulk-edit",
+        json={"query": "albumtype:ep", "set": {"comments": "$5 50% {x}, y", "genres": ["A", "$b"]}},
+    )
+    assert r.status_code == 202, r.text
+    items = await _review_items(api, r.json()["id"])
+    assert len(items) == 3  # the fake library's three EP albums: all of them, no limit
+    cs = (await api.client.get(f"/api/changesets/{items[0]['id']}")).json()["changeset"]
+    [target] = cs["targets"]
+    new = {c["field"]: c["new"] for c in target["changes"]}
+    assert new == {"comments": "$5 50% {x}, y", "genres": ["A", "$b"]}
+
+
+async def test_LIBRARY_HUB_15_bulk_delete_on_items(
+    api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("RIFFERR_TEST_MAIN_LIBRARY", "1")  # three EP albums in the worker
+    r = await api.client.post(
+        "/api/profiles/main/library/bulk-edit",
+        json={"query": "", "scope": "item", "delete": ["title"]},
+    )
+    assert r.status_code == 202, r.text
+    items = await _review_items(api, r.json()["id"])
+    assert len(items) == 3
+    cs = (await api.client.get(f"/api/changesets/{items[0]['id']}")).json()["changeset"]
+    assert [t["target"]["scope"] for t in cs["targets"]] == ["item"]
+    assert [c["field"] for c in cs["targets"][0]["changes"]] == ["title"]
+
+
+async def test_LIBRARY_HUB_15_bulk_edit_refusals(api: Api) -> None:
+    url = "/api/profiles/main/library/bulk-edit"
+    both = await api.client.post(url, json={"set": {"a": "1"}, "delete": ["b"]})
+    assert both.status_code == 400
+    neither = await api.client.post(url, json={"query": ""})
+    assert neither.status_code == 400
+    curly = await api.client.post(url, json={"query": "{{ vars.x }}", "delete": ["b"]})
+    assert (curly.status_code, curly.json()["error"]["code"]) == (400, "bad_request")
+    yaml_path = profile_dir(config_root(), "main") / "profile.yaml"
+    yaml_path.write_text(yaml_path.read_text() + "changes:\n  protect: [year]\n", encoding="utf-8")
+    prot = await api.client.post(url, json={"set": {"year": "1999"}})
+    assert (prot.status_code, prot.json()["error"]["code"]) == (409, "protected_field")
+
+
+def test_LIBRARY_HUB_15_item_scope_keeps_only_matching_tracks() -> None:
+    from rifferr.api.models import LibraryBulkEditBody
+    from rifferr.api.routes.library import bulk_edit_source
+
+    src, run_vars = bulk_edit_source(
+        LibraryBulkEditBody(query="title:x", scope="item", set={"comments": "hi"})
+    )
+    assert run_vars == {"v0": "hi"}
+    assert '"when": "title:x"' in src
+    assert '"scope": "item"' in src
+    assert "all: true" in src
+    assert "vars: {v0: {}}" in src
+    assert '"{{ vars.v0 }}"' in src
+
+
+# -- LIBRARY-HUB-16: one bulk review item for a big Library-page run -------------------------
+
+_BIG = 55
+
+
+async def _waiting(api: Api, run_id: str) -> None:
+    for _ in range(600):
+        run = (await api.client.get(f"/api/runs/{run_id}")).json()
+        assert run["state"] not in ("failed", "cancelled", "succeeded"), run
+        if run["state"] == "waiting_review":
+            return
+        await asyncio.sleep(0.05)
+    raise AssertionError("run never waited for review")
+
+
+async def test_LIBRARY_HUB_16_library_run_is_one_bulk_item_with_paged_changes(
+    api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("RIFFERR_TEST_MAIN_LIBRARY", "1")
+    monkeypatch.setenv("RIFFERR_TEST_ALBUMS", str(_BIG))
+    r = await api.client.post(
+        "/api/profiles/main/library/bulk-edit", json={"query": "", "set": {"comments": "x"}}
+    )
+    assert r.status_code == 202, r.text
+    run_id = r.json()["id"]
+    await _waiting(api, run_id)
+    queue = (await api.client.get("/api/review", params={"profile": "main"})).json()
+    mine = [q for q in queue if q["run_id"] == run_id]
+    assert [q["kind"] for q in mine] == ["bulk"]
+    bulk = mine[0]["bulk"]
+    assert bulk["total"] == _BIG
+    assert len(bulk["samples"]) == 20
+    [field] = bulk["fields"]
+    assert field["field"] == "comments"
+    assert field["count"] == _BIG
+    assert field["pairs"] == [{"op": "set", "old": None, "new": "x", "count": _BIG}]
+
+    page = (await api.client.get(f"/api/runs/{run_id}/changes", params={"limit": 50})).json()
+    assert page["total"] == _BIG
+    assert len(page["items"]) == 50
+    rest = (
+        await api.client.get(f"/api/runs/{run_id}/changes", params={"offset": 50, "limit": 50})
+    ).json()
+    assert len(rest["items"]) == _BIG - 50
+
+    # One album decided on its own; Accept all then decides only the rest.
+    one = page["items"][0]["changeset"]["id"]
+    d = await api.client.post(f"/api/changesets/{one}/decision", json={"decision": "reject"})
+    assert d.status_code == 202, d.text
+    for _ in range(300):
+        got = (await api.client.get(f"/api/changesets/{one}")).json()
+        if got["state"] == "rejected":
+            break
+        await asyncio.sleep(0.05)
+    all_ = await api.client.post(f"/api/runs/{run_id}/decisions", json={"decision": "accept"})
+    assert all_.status_code == 202
+    assert len(all_.json()["job_ids"]) == _BIG - 1
+    assert (await api.client.get(f"/api/runs/{run_id}/changes?offset=999")).json()["items"] == []
+    missing = await api.client.get("/api/runs/nope/changes")
+    assert missing.status_code == 404
+
+
+async def test_LIBRARY_HUB_16_other_runs_keep_one_card_per_changeset(
+    api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("RIFFERR_TEST_MAIN_LIBRARY", "1")
+    monkeypatch.setenv("RIFFERR_TEST_ALBUMS", str(_BIG))
+    from rifferr.api.models import LibraryBulkEditBody
+    from rifferr.api.routes.library import bulk_edit_source
+
+    source, run_vars = bulk_edit_source(LibraryBulkEditBody(query="", set={"comments": "y"}))
+    wf = profile_dir(config_root(), "main") / "workflows" / "big-tidy.yaml"
+    wf.parent.mkdir(parents=True, exist_ok=True)
+    wf.write_text(source.replace("library-bulk-edit", "big-tidy"), encoding="utf-8")
+    r = await api.client.post(
+        "/api/runs", json={"profile": "main", "workflow": "big-tidy", "vars": run_vars}
+    )
+    assert r.status_code == 201, r.text
+    run_id = r.json()["id"]
+    await _waiting(api, run_id)
+    queue = (await api.client.get("/api/review", params={"profile": "main"})).json()
+    kinds = [q["kind"] for q in queue if q["run_id"] == run_id]
+    assert kinds == ["changeset"] * _BIG

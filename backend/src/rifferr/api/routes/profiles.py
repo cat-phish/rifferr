@@ -37,6 +37,7 @@ async def get_profiles(state: State) -> list[ProfileSummary]:
                 vars=sorted(p.vars),
                 secrets=sorted(p.secrets),
                 grid_columns=p.ui.grid_columns,
+                letter_bar=p.ui.letter_bar,
             )
         )
     return out

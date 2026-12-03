@@ -8,6 +8,7 @@ import {
   Checkbox,
   Group,
   Modal,
+  Pagination,
   Stack,
   Switch,
   Table,
@@ -988,7 +989,9 @@ function AlbumLabel({ item }: { item: QueueItem }) {
 
 /** The card for one queue item, by kind. */
 function QueueItemCard({ item, focus }: { item: QueueItem; focus: string | null }) {
-  return item.kind === "gate" && item.gate ? (
+  return item.kind === "bulk" && item.bulk ? (
+    <BulkReviewCard key={item.id} item={item} bulk={item.bulk} focused={focus === item.id} />
+  ) : item.kind === "gate" && item.gate ? (
     <GateCard key={item.id} item={item} gate={item.gate} focused={focus === item.id} />
   ) : item.kind === "import" && item.import_decision ? (
     <ItemCard
@@ -1822,5 +1825,183 @@ function SentToAI({ changeset }: { changeset: ChangeSet }) {
         title="What the AI request sent"
       />
     </>
+  );
+}
+
+/** Albums per page in a bulk item's full list; the first page doubles as the samples. */
+const BULK_PAGE = 20;
+
+/** A Library-page run's many ChangeSets as one item: counts, then every album, each with its
+ * own decision; Accept / Reject all decide the rest at once (LIBRARY-HUB-16). */
+function BulkReviewCard({
+  item,
+  bulk,
+  focused,
+}: {
+  item: QueueItem;
+  bulk: NonNullable<QueueItem["bulk"]>;
+  focused: boolean;
+}) {
+  const queryClient = useQueryClient();
+  const [page, setPage] = useState(1);
+  const [confirm, setConfirm] = useState<"accept" | "reject" | null>(null);
+  const changes = useQuery({
+    queryKey: ["run-changes", item.run_id, item.step_id, page],
+    queryFn: async () =>
+      ok(
+        await api.GET("/api/runs/{run_id}/changes", {
+          params: {
+            path: { run_id: item.run_id },
+            query: {
+              step: item.step_id ?? undefined,
+              state: "proposed",
+              offset: (page - 1) * BULK_PAGE,
+              limit: BULK_PAGE,
+            },
+          },
+        }),
+      ),
+  });
+  const decideAllUndecided = useMutation({
+    mutationFn: async (decision: "accept" | "reject") =>
+      ok(
+        await api.POST("/api/runs/{run_id}/decisions", {
+          params: { path: { run_id: item.run_id } },
+          body: { decision },
+        }),
+      ),
+    onSettled: () => {
+      setConfirm(null);
+      void queryClient.invalidateQueries({ queryKey: ["review"] });
+      void queryClient.invalidateQueries({ queryKey: ["run-changes", item.run_id] });
+    },
+  });
+  const undecided = changes.data?.total ?? bulk.total;
+  return (
+    <ItemCard
+      item={item}
+      focused={focused}
+      title={
+        <Group gap="xs">
+          <Text fw={500}>Bulk review</Text>
+          <Text size="sm" c="dimmed" data-testid="bulk-total">
+            {count(undecided, "album")} waiting, from step {item.step_id}
+          </Text>
+        </Group>
+      }
+    >
+      <Stack gap="xs" data-testid="bulk-review">
+        <Group gap="xs">
+          <Button
+            size="xs"
+            variant="light"
+            onClick={() => {
+              setConfirm("accept");
+            }}
+          >
+            Accept all {undecided}
+          </Button>
+          <Button
+            size="xs"
+            variant="light"
+            color="red"
+            onClick={() => {
+              setConfirm("reject");
+            }}
+          >
+            Reject all {undecided}
+          </Button>
+        </Group>
+        {decideAllUndecided.error && <Alert color="red">{decideAllUndecided.error.message}</Alert>}
+        <Table data-testid="bulk-summary">
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th>Field</Table.Th>
+              <Table.Th>Change</Table.Th>
+              <Table.Th>Albums</Table.Th>
+            </Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            {bulk.fields.flatMap((f) =>
+              f.pairs.map((p, i) => (
+                <Table.Tr key={`${f.field}:${String(i)}`}>
+                  <Table.Td>{i === 0 ? `${f.field} (${String(f.count)})` : ""}</Table.Td>
+                  <Table.Td>
+                    {p.op === "delete"
+                      ? `${formatValue(p.old)} → (deleted)`
+                      : `${formatValue(p.old)} → ${formatValue(p.new)}`}
+                  </Table.Td>
+                  <Table.Td>{p.count}</Table.Td>
+                </Table.Tr>
+              )),
+            )}
+          </Table.Tbody>
+        </Table>
+        <Text size="xs" c="dimmed">
+          Every album below can be decided on its own; Accept all / Reject all then decides only the
+          ones still waiting.
+        </Text>
+        {changes.error && <Alert color="red">{changes.error.message}</Alert>}
+        {(changes.data?.items ?? []).map((c) => (
+          <ChangeSetCard
+            key={c.changeset.id}
+            item={{
+              ...item,
+              kind: "changeset",
+              id: c.changeset.id,
+              changeset: c.changeset,
+              state: c.state,
+              busy: c.busy,
+              bulk: null,
+            }}
+            focused={false}
+          />
+        ))}
+        {undecided > BULK_PAGE && (
+          <nav aria-label="Bulk review pages">
+            <Pagination
+              size="sm"
+              total={Math.ceil(undecided / BULK_PAGE)}
+              value={page}
+              onChange={setPage}
+            />
+          </nav>
+        )}
+      </Stack>
+      <Modal
+        opened={confirm !== null}
+        onClose={() => {
+          setConfirm(null);
+        }}
+        title={confirm === "accept" ? "Accept all waiting changes?" : "Reject all waiting changes?"}
+      >
+        <Stack gap="sm">
+          <Text size="sm">
+            {confirm === "accept" ? "Accept" : "Reject"} the {count(undecided, "album")} still
+            waiting in this run. Albums you already decided stay as they are.
+            {confirm === "accept" && " Undo this run on its run page reverses them."}
+          </Text>
+          <Group justify="flex-end">
+            <Button
+              variant="default"
+              onClick={() => {
+                setConfirm(null);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              color={confirm === "reject" ? "red" : undefined}
+              loading={decideAllUndecided.isPending}
+              onClick={() => {
+                if (confirm !== null) decideAllUndecided.mutate(confirm);
+              }}
+            >
+              {confirm === "accept" ? "Accept all" : "Reject all"}
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
+    </ItemCard>
   );
 }

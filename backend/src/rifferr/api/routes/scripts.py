@@ -10,6 +10,7 @@ from fastapi import APIRouter
 
 from rifferr.api.errors import ERROR_RESPONSES, ApiError, not_found
 from rifferr.api.models import (
+    DEFAULT_RUN_LIMIT,
     RunCreated,
     ScriptDetail,
     ScriptError,
@@ -149,16 +150,17 @@ async def switch_run_on_library(
     return detail.model_copy(update={"run_on_library": body.enabled})
 
 
-def library_run_source(script: str, query: str, limit: int) -> str:
+def library_run_source(script: str, query: str, limit: int | None) -> str:
     """The workflow a "Run on library" run executes: select, then the script, every change
     to review (IN-PLACE-10). JSON strings are valid YAML, so no value can break out."""
     flow = re.sub(r"[^A-Za-z0-9_-]+", "-", script).strip("-") or "script"
+    take = "all: true" if limit is None else f"limit: {limit}"  # None: every match
     return (
         f"name: script-{flow}\n"
         "steps:\n"
         "  - id: select\n"
         "    uses: library.select\n"
-        f"    with: {{query: {json.dumps(query)}, limit: {limit}}}\n"
+        f"    with: {{query: {json.dumps(query)}, {take}}}\n"
         "  - id: script\n"
         "    uses: tags.script\n"
         "    apply: review\n"
@@ -189,7 +191,9 @@ async def run_on_library(
     relative = found.path.relative_to(folder / SCRIPTS_DIR).as_posix()
     run_id = await state.supervisor.submit_run(
         profile,
-        library_run_source(relative, body.query, body.limit),
+        library_run_source(
+            relative, body.query, None if body.all_ else body.limit or DEFAULT_RUN_LIMIT
+        ),
         source_name=f"script:{name}",
         workflow=f"script:{name}",
         trigger="manual",

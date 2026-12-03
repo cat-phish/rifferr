@@ -107,7 +107,7 @@ export function RunOnLibraryButton({ name }: { name: string }) {
       ok(
         await api.POST("/api/profiles/{profile}/scripts/{name}/run-on-library", {
           params: { path: { profile: profile ?? "", name } },
-          body: { query, limit },
+          body: { query, limit, all: false },
         }),
       ),
     onSuccess: async (created) => {

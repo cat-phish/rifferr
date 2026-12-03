@@ -19,10 +19,12 @@ from pydantic import JsonValue
 from rifferr.api import sse
 from rifferr.api.errors import ERROR_RESPONSES, ApiError, not_found
 from rifferr.api.models import (
+    DEFAULT_RUN_LIMIT,
     NO_UNDO_BODY,
     ChangesCreated,
     JobQueued,
     LibraryActionRunBody,
+    LibraryBulkEditBody,
     LibraryCommandsTrustBody,
     LibraryConfigOut,
     LibraryPromoteBody,
@@ -468,11 +470,12 @@ async def library_promote(profile: str, body: LibraryPromoteBody, state: State) 
     return JobQueued(job_id=job_id)
 
 
-def _select_step(query: str, limit: int) -> str:
+def _select_step(query: str, scope: LibraryActionRunBody, fallback: int = DEFAULT_RUN_LIMIT) -> str:
+    take = "all: true" if scope.all_ else f"limit: {scope.limit or fallback}"
     return (
         "  - id: select\n"
         "    uses: library.select\n"
-        f"    with: {{query: {json.dumps(query)}, limit: {limit}}}\n"
+        f"    with: {{query: {json.dumps(query)}, {take}}}\n"
     )
 
 
@@ -497,7 +500,7 @@ def _action_workflow(
     if kind == "move":
         src = (
             "name: library-move\n"
-            "steps:\n" + _select_step(body.query, body.limit) + "  - id: move\n"
+            "steps:\n" + _select_step(body.query, body) + "  - id: move\n"
             "    uses: library.move\n"
             "    apply: review\n"
         )
@@ -517,7 +520,7 @@ def _action_workflow(
         q = body.query if body.query.strip() else "^artpath::."
         src = (
             "name: library-covers\n"
-            "steps:\n" + _select_step(q, body.limit) + "  - id: covers\n"
+            "steps:\n" + _select_step(q, body) + "  - id: covers\n"
             "    uses: covers.search\n"
             "    with: {choose: review}\n"
         )
@@ -528,7 +531,7 @@ def _action_workflow(
         q = body.query if body.query.strip() else "^rg_album_gain::."
         src = (
             "name: library-replaygain\n"
-            "steps:\n" + _select_step(q, body.limit) + "  - id: replaygain\n"
+            "steps:\n" + _select_step(q, body) + "  - id: replaygain\n"
             "    uses: beets.command\n"
             "    with: {command: replaygain, args: ['-a']}\n"
         )
@@ -539,7 +542,7 @@ def _action_workflow(
         args = ["-p"] if body.dry_run else []
         src = (
             "name: library-write\n"
-            "steps:\n" + _select_step(body.query, body.limit) + "  - id: write\n"
+            "steps:\n" + _select_step(body.query, body) + "  - id: write\n"
             "    uses: beets.command\n"
             f"    with: {{command: write, args: {json.dumps(args)}}}\n"
         )
@@ -554,7 +557,7 @@ def _action_workflow(
             args.append("-M")
         src = (
             "name: library-update\n"
-            "steps:\n" + _select_step(body.query, body.limit) + "  - id: update\n"
+            "steps:\n" + _select_step(body.query, body) + "  - id: update\n"
             "    uses: beets.command\n"
             f"    with: {{command: update, args: {json.dumps(args)}}}\n"
         )
@@ -564,7 +567,7 @@ def _action_workflow(
             raise ApiError(400, "confirm_required", "beet mbsync requires confirm: true")
         src = (
             "name: library-mbsync\n"
-            "steps:\n" + _select_step(body.query, body.limit) + "  - id: mbsync\n"
+            "steps:\n" + _select_step(body.query, body) + "  - id: mbsync\n"
             "    uses: beets.command\n"
             "    with: {command: mbsync}\n"
         )
@@ -582,7 +585,7 @@ def _action_workflow(
             )
         src = (
             f"name: library-check-{subcommand}\n"
-            "steps:\n" + _select_step(body.query, body.limit) + f"  - id: {subcommand}\n"
+            "steps:\n" + _select_step(body.query, body) + f"  - id: {subcommand}\n"
             "    uses: beets.command\n"
             f"    with: {{command: {json.dumps(subcommand)}}}\n"
         )
@@ -603,10 +606,9 @@ def _action_workflow(
         if not cmd.read_only and not body.confirm:
             raise ApiError(400, "confirm_required", f"command '{cmd.name}' requires confirm: true")
         q = body.query if body.query.strip() else cmd.query
-        limit = body.limit or cmd.limit
         src = (
             "name: library-custom-command\n"
-            "steps:\n" + _select_step(q, limit) + "  - id: command\n"
+            "steps:\n" + _select_step(q, body, cmd.limit) + "  - id: command\n"
             "    uses: beets.command\n"
             f"    with: {{command: {json.dumps(cmd.command)}, args: {json.dumps(cmd.args)}}}\n"
         )
@@ -631,5 +633,72 @@ async def run_library_action(profile: str, body: LibraryActionRunBody, state: St
         workflow=label,
         trigger="manual",
         trusted_override=trusted,
+    )
+    return RunCreated(id=run_id)
+
+
+def bulk_edit_source(body: LibraryBulkEditBody) -> tuple[str, dict[str, str]]:
+    """The run for a bulk Set/Delete field (LIBRARY-HUB-15): every match, then one inline
+    ``tags.script`` action, every change to review. Values travel as run-supplied vars, so
+    the executor escapes them as literal text (SEC-22); everything else is JSON-encoded."""
+    run_vars: dict[str, str] = {}
+    action: dict[str, object]
+    if body.set is not None:
+        values: dict[str, object] = {}
+        for field, value in body.set.items():
+            refs: list[str] = []
+            for v in [value] if isinstance(value, str) else value:
+                name = f"v{len(run_vars)}"
+                run_vars[name] = v
+                refs.append(f"{{{{ vars.{name} }}}}")
+            values[field] = refs[0] if isinstance(value, str) else refs
+        action = {"name": "bulk-set", "set": values}
+    else:
+        action = {"name": "bulk-delete", "delete": body.delete}
+    if body.scope == "item":
+        # Only the tracks the query matches, not every track of a matching album.
+        action["scope"] = "item"
+        if body.query.strip():
+            action["when"] = body.query
+    decls = ", ".join(f"{n}: {{}}" for n in run_vars)
+    source = (
+        "name: library-bulk-edit\n"
+        + (f"vars: {{{decls}}}\n" if run_vars else "")
+        + "steps:\n"
+        + "  - id: select\n"
+        + "    uses: library.select\n"
+        + f"    with: {{query: {json.dumps(body.query)}, all: true}}\n"
+        + "  - id: edit\n"
+        + "    uses: tags.script\n"
+        + "    apply: review\n"
+        + f"    with: {{actions: [{json.dumps(action)}]}}\n"
+    )
+    return source, run_vars
+
+
+@router.post(
+    "/library/bulk-edit",
+    status_code=202,
+    response_model=RunCreated,
+    responses=ERROR_RESPONSES,
+)
+async def library_bulk_edit(profile: str, body: LibraryBulkEditBody, state: State) -> RunCreated:
+    """Set or delete fields on every album or item the Browse query matches, as a run whose
+    changes all go to review (LIBRARY-HUB-15)."""
+    p = get_profile(state, profile)
+    if "{{" in body.query:
+        raise ApiError(400, "bad_request", "the query can't contain {{ }}")
+    fields = list(body.set or {}) + list(body.delete or [])
+    protected = sorted(set(fields) & set(p.changes.protect))
+    if protected:
+        raise ApiError(409, "protected_field", f"protected fields: {', '.join(protected)}")
+    source, run_vars = bulk_edit_source(body)
+    run_id = await state.supervisor.submit_run(
+        profile,
+        source,
+        source_name="library:bulk-edit",
+        run_vars=run_vars,
+        workflow="library:bulk-edit",
+        trigger="manual",
     )
     return RunCreated(id=run_id)

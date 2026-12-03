@@ -31,7 +31,9 @@ type DuplicateScope = "album" | "mb_albumid" | "item";
 function toActionBody(input: ActionInput): ActionBody {
   return {
     query: "",
-    limit: 200,
+    // null: the server's default (200), or a custom command's own limit.
+    limit: null,
+    all: false,
     dry_run: false,
     no_move: true,
     apply_auto: false,
@@ -228,7 +230,7 @@ export function LibraryActions({
       ok(
         await api.POST("/api/profiles/{profile}/scripts/{name}/run-on-library", {
           params: { path: { profile, name } },
-          body: { query: syncQuery, limit: syncLimit },
+          body: { query: syncQuery, limit: syncLimit, all: false },
         }),
       ),
     onSuccess: async (created) => {

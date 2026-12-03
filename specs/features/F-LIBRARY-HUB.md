@@ -86,6 +86,56 @@ Architecture: §4 (tag grid), §8 (LibraryBackend, read-only worker, security).
   `Actions` surfaces Prune scan, Duplicates finder, Path drift check, Plugin checks, Adopt
   folder, In-place workflow/script launcher, Tag sync (`write`, `update`, `mbsync`),
   Backfills (`covers`, `replaygain`), and trusted Custom `beet` commands.
+- LIBRARY-HUB-13: The `Browse` tab MUST show a letter bar (`#`, `A`–`Z`) for slicing the
+  library by album artist initial. Clicking a letter MUST select that letter; shift-clicking a
+  second letter MUST select the range between the two, in either order; `Clear` removes the
+  selection. A selection MUST add exactly one beets
+  [regular expression query](https://beets.readthedocs.io/en/stable/reference/query.html#regular-expressions)
+  term on `albumartist` (which items carry too) to the typed query, joined with a space (AND).
+  The term MUST:
+  - match case-insensitively (`(?i)`);
+  - skip one leading word from the profile's `ui.letter_bar.skip_words` (default `["The"]`,
+    matched case-insensitively and followed by a space), so `The Beatles` falls under `B`
+    and **only** `B`; a name that is just a skip word, or `The The`, falls under its next word
+    or `T` as the regex gives; `Theatre of Tragedy` stays under `T`;
+  - put accented initials under their base letter: each letter's character class also lists
+    every Latin letter (U+00C0–U+024F) whose Unicode NFD decomposition starts with it, so
+    `Ólafur Arnalds` falls under `O` (derived at runtime). Latin letters with no decomposition
+    MUST use a fixed fold table: `Ø Œ`→`O`, `Æ`→`A`, `Ł`→`L`, `Đ Ð`→`D`, `Þ Ŧ`→`T`, `ß`→`S`,
+    `ı`→`I`, `Ħ`→`H`, `Ŋ`→`N`, `ĸ`→`K` (a Unicode fact, not a user setting; no dependency);
+  - for `#`, match names whose first character after any skip word is not a letter covered
+    by `A`–`Z` above (digits, symbols, other scripts).
+  That combined query MUST be what the grid, pagination, bulk actions, `Run workflow / script`
+  and `Save…` use; a selection change MUST reset the page offset to 0. The letter term MUST NOT
+  be written into the query box, and clearing either one MUST leave the other as is.
+
+Batch actions on every match (asked for by the author, 2026-12-03):
+- LIBRARY-HUB-14: `Run workflow / script` and the quick actions MUST offer the scope "All N
+  matching" (N from the grid's `matched`) next to the ticked rows. "All N matching" MUST start
+  the run with `library.select` `all: true` on the Browse query (typed query AND letter bar,
+  LIBRARY-HUB-13) instead of today's fixed `limit: 200`. The confirm dialog MUST show N and the
+  query. The API bodies MUST accept `all: true` (exclusive with `limit`, as `library.select`).
+- LIBRARY-HUB-15: When every row on the page is ticked and more rows match, the grid MUST offer
+  "Select all N matching" (and "Clear selection"). With that selection, `Set field…` and
+  `Delete field…` MUST NOT build a client-side manual ChangeSet; they MUST call
+  `POST /api/profiles/{profile}/library/bulk-edit {query, scope, set: {field: value} | delete:
+  [field]}`, which starts an in-place run: `library.select` (`all: true`) then `tags.script`
+  with the equivalent inline `set` / `delete` actions and `apply: review`. Values and field
+  names MUST be JSON-encoded into the run source (as `library_run_source`), field names checked
+  against the protected fields (LIBRARY-HUB-11) and the query refused if it contains `{{`.
+- LIBRARY-HUB-16: A run started from the Library page (workflow label `library:…` or
+  `script:…`: bulk edit, Run workflow / script, quick actions) whose single step proposed more
+  than `BULK_REVIEW_MIN` (50) ChangeSets MUST appear in the review queue as ONE bulk item
+  instead of one card per ChangeSet. Every other run (workflows, imports, triggers) MUST keep
+  one card per ChangeSet whatever its size (author, 2026-12-03). The bulk item shows: per
+  field, the change counts (`old → new` value pairs, most frequent first, top 20, plus how
+  many albums), 20 sample albums with their full diff, and a paginated full list
+  (`GET /api/runs/{id}/changes?offset=&limit=` from the journal, no worker round-trip per
+  album). Each album in the full list MUST have its own `Accept` / `Reject` (REVIEW-QUEUE-4).
+  The item's `Accept all` / `Reject all` MUST decide only the still-undecided ChangeSets, via
+  the run-level decision (REVIEW-QUEUE-7), after a confirmation naming how many. Afterwards
+  the run page offers `Undo this run` (REVIEW-QUEUE-8). Conflicted ChangeSets stay listed
+  separately, as today.
 
 ## Interfaces
 - Core models (`rifferr.core.library`): `FormatCount`, `RecentAlbum`, `LibraryAttention`,
@@ -128,6 +178,32 @@ ui:
       read_only: true
 ```
 
+Letter bar (LIBRARY-HUB-13), typed query `genre:metal`, default `skip_words: ["The"]`
+(`⟨B⟩` stands for `B` plus its accented forms, e.g. `bḃ…`; `⟨A-F⟩` likewise for each letter):
+
+| Selection | Query sent |
+|---|---|
+| none | `genre:metal` |
+| `B` | `genre:metal albumartist::(?i)^(?:(?:The) \|(?!(?:The) ))[⟨B⟩]` |
+| `A`, shift-click `F` (or the reverse) | same shape with `[⟨A-F⟩]` |
+| `#` | same shape with `[^⟨A-Z⟩]` |
+
+| Album artist | Letter |
+|---|---|
+| `The Beatles` | `B` only |
+| `Theatre of Tragedy` | `T` |
+| `Ólafur Arnalds` | `O` |
+| `10cc`, `+44` | `#` |
+| `Øystein`, `Œuvre` | `O` |
+| `Ærosmith` | `A` |
+
+```yaml
+# profile.yaml
+ui:
+  letter_bar:
+    skip_words: [The, Die, Les]   # default [The]
+```
+
 ## Extensibility
 - Saved queries and custom `beet` commands are profile data (`profile.yaml`), never hardcoded.
 - Stats, browse, duplicates, and path drift go through `LibraryBackend` so other backends
@@ -147,7 +223,7 @@ ui:
 - Full-text search indexing outside beets' own SQLite query engine.
 
 ## Open questions
-None (approved 2026-12-02).
+None (approved 2026-12-02). LIBRARY-HUB-13 added and approved 2026-12-03. LIBRARY-HUB-14 .. -16 added and approved 2026-12-03.
 
 ## Tasks
 - [x] Core models (`core/library.py`, `core/profile.py`, `engine/manual.py`)
@@ -158,3 +234,7 @@ None (approved 2026-12-02).
 - [x] Regenerate schemas & TS API client
 - [x] Frontend Library Hub (`LibraryOverview`, `LibraryBrowse`, `LibraryActions`, `TagGrid` optimizations)
 - [x] Backend + frontend tests covering `LIBRARY-HUB-1` to `LIBRARY-HUB-12`
+- [x] Letter bar in `Browse` (LIBRARY-HUB-13): `ui.letter_bar.skip_words` in profile model + `ProfileSummary` (regenerate schemas & TS client), `LibraryBrowse` letter bar + Vitest, beets contract test pinning the regex (case, skip word, accents, `#`), Playwright step
+- [x] All-matches scope for Run workflow / script and quick actions (LIBRARY-HUB-14)
+- [x] Select all N matching + `library/bulk-edit` route (LIBRARY-HUB-15)
+- [x] Bulk review item + `GET /api/runs/{id}/changes` (LIBRARY-HUB-16); cross-reference in F-REVIEW-QUEUE

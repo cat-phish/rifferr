@@ -7,6 +7,7 @@ Current values come from the profile's read-only worker (WORKER-11).
 
 from __future__ import annotations
 
+import json
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Query
@@ -15,6 +16,9 @@ from rifferr.api.errors import ERROR_RESPONSES, ApiError, not_found
 from rifferr.api.models import (
     NO_UNDO_BODY,
     BeforeRun,
+    BulkField,
+    BulkPair,
+    BulkReview,
     ChangeSetDetail,
     ChoiceDecided,
     ChoiceDecisionBody,
@@ -36,6 +40,8 @@ from rifferr.api.models import (
     PruneDecided,
     PruneDecisionBody,
     QueueItem,
+    RunChange,
+    RunChangesPage,
     RunDecision,
     UndoBody,
 )
@@ -67,6 +73,7 @@ from rifferr.appdb import (
     PruneBusyError,
     PruneResolvedError,
 )
+from rifferr.core.changeset import ChangeSet, ChangeSetState
 from rifferr.core.choices import CUSTOM, ChoiceReview
 from rifferr.core.covers import SearchLink
 from rifferr.core.files import CleanupDecision
@@ -82,6 +89,12 @@ from rifferr.worker.gates import back_targets
 router = APIRouter(prefix="/api", tags=["review"])
 
 DECIDER = "ui"
+#: A Library-page run step with more proposed ChangeSets is one bulk item (LIBRARY-HUB-16).
+BULK_REVIEW_MIN = 50
+BULK_SAMPLES = 20
+BULK_PAIRS = 20
+#: Workflow labels of runs started from the Library page (LIBRARY-HUB-16).
+LIBRARY_RUN_PREFIXES = ("library:", "script:")
 """Who decided, for every decision made through the API: there are no user accounts
 in M1 (REVIEW-QUEUE-9)."""
 CURRENT_TIMEOUT = 30.0
@@ -130,9 +143,37 @@ async def review_queue(
         return hit if hit is not None and hit[0] else None
 
     items: list[QueueItem] = []
-    for stored in AppChangeSets(state.db).waiting(profile, run):
+    waiting = AppChangeSets(state.db).waiting(profile, run)
+    groups: dict[tuple[str, str | None], list[StoredChangeSet]] = {}
+    for stored in waiting:
+        cs = stored.changeset
+        if stored.state == "proposed" and cs.run_id is not None:
+            label = workflow(cs.run_id) or ""
+            if label.startswith(LIBRARY_RUN_PREFIXES):
+                groups.setdefault((cs.run_id, cs.step_id), []).append(stored)
+    bulked: set[str] = set()
+    for (run_id, step_id), members in groups.items():
+        if len(members) <= BULK_REVIEW_MIN:
+            continue
+        bulked.update(m.changeset.id for m in members)
+        first = members[0].changeset
+        items.append(
+            QueueItem(
+                kind="bulk",
+                id=f"bulk:{run_id}:{step_id or ''}",
+                profile=first.profile,
+                run_id=run_id,
+                workflow=workflow(run_id),
+                step_id=step_id,
+                created_at=first.created_at,
+                bulk=bulk_review(run_id, step_id, [m.changeset for m in members]),
+            )
+        )
+    for stored in waiting:
         cs = stored.changeset
         assert cs.run_id is not None
+        if cs.id in bulked:
+            continue
         to = back(cs.run_id, cs.id)
         items.append(
             QueueItem(
@@ -801,3 +842,66 @@ async def decide_move(conflict_id: str, body: MoveDecisionBody, state: State) ->
     except ValueError as exc:
         raise ApiError(409, "not_waiting", str(exc)) from None
     return MoveDecided(job_id=job_id)
+
+
+def bulk_review(run_id: str, step_id: str | None, changesets: list[ChangeSet]) -> BulkReview:
+    """Per-field counts of ``old -> new`` and the first samples (LIBRARY-HUB-16)."""
+    pairs: dict[str, dict[str, tuple[BulkPair, int]]] = {}
+    counts: dict[str, int] = {}
+    for cs in changesets:
+        for target in cs.targets:
+            for change in target.changes:
+                counts[change.field] = counts.get(change.field, 0) + 1
+                key = json.dumps([change.op, change.old, change.new], sort_keys=True, default=str)
+                seen = pairs.setdefault(change.field, {})
+                pair, n = seen.get(
+                    key, (BulkPair(op=change.op, old=change.old, new=change.new, count=0), 0)
+                )
+                seen[key] = (pair, n + 1)
+    fields = [
+        BulkField(
+            field=field,
+            count=counts[field],
+            pairs=[
+                pair.model_copy(update={"count": n})
+                for pair, n in sorted(seen.values(), key=lambda pn: -pn[1])[:BULK_PAIRS]
+            ],
+        )
+        for field, seen in sorted(pairs.items(), key=lambda fs: -counts[fs[0]])
+    ]
+    return BulkReview(
+        run_id=run_id,
+        step_id=step_id,
+        total=len(changesets),
+        fields=fields,
+        samples=changesets[:BULK_SAMPLES],
+    )
+
+
+@router.get("/runs/{run_id}/changes", response_model=RunChangesPage, responses=ERROR_RESPONSES)
+async def run_changes(
+    run_id: str,
+    state: State,
+    step: Annotated[str | None, Query()] = None,
+    change_state: Annotated[ChangeSetState | None, Query(alias="state")] = None,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+) -> RunChangesPage:
+    """A page of the run's ChangeSets, oldest first, read from the app database only
+    (LIBRARY-HUB-16)."""
+    if state.db.job_for_run(run_id) is None:
+        raise not_found(f"run {run_id}")
+    found = [
+        s
+        for s in AppChangeSets(state.db).for_run(run_id, change_state)
+        if step is None or s.changeset.step_id == step
+    ]
+    busy = state.db.busy_ids()
+    return RunChangesPage(
+        total=len(found),
+        offset=offset,
+        items=[
+            RunChange(changeset=s.changeset, state=s.state, busy=s.changeset.id in busy)
+            for s in found[offset : offset + limit]
+        ],
+    )

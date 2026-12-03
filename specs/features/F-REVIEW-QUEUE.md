@@ -3,6 +3,9 @@ Status: Implemented
 Milestone: M1
 
 ## Context
+Note (2026-12-03): a run started from the Library page with more than 50 proposed
+ChangeSets in one step is listed as one `bulk` item; see F-LIBRARY-HUB LIBRARY-HUB-16.
+
 Albums that need a decision wait in the review queue without blocking anything else
 (architecture §2a, non-negotiable 6). In M1 the queue holds two kinds of item, both
 already stored and decidable from code:

@@ -36,6 +36,7 @@ const KIND_LABEL: Record<QueueItem["kind"], string> = {
   move: "move conflicts",
   prune: "library entries to drop",
   choice: "choices",
+  bulk: "bulk reviews",
 };
 
 /** The home screen (F-DASHBOARD DASHBOARD-14): what needs review, runs in progress, the

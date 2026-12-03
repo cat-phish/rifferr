@@ -7,9 +7,20 @@ import { type Call, FakeEventSource, mockApi, renderApp } from "../test-utils";
 type S = components["schemas"];
 const STREAM = "/api/profiles/main/events";
 
-function profiles(grid: S["GridColumns"] = { album: null, item: null }): S["ProfileSummary"][] {
+function profiles(
+  grid: S["GridColumns"] = { album: null, item: null },
+  letterBar?: S["LetterBar"],
+): S["ProfileSummary"][] {
   return [
-    { name: "main", backend: "beets", vars: [], secrets: [], error: null, grid_columns: grid },
+    {
+      name: "main",
+      backend: "beets",
+      vars: [],
+      secrets: [],
+      error: null,
+      grid_columns: grid,
+      ...(letterBar ? { letter_bar: letterBar } : {}),
+    },
   ];
 }
 
@@ -46,6 +57,7 @@ interface Opts {
   changes?: (call: Call) => unknown;
   recent?: () => unknown;
   grid?: S["GridColumns"];
+  letterBar?: S["LetterBar"];
   stats?: () => unknown;
   config?: () => unknown;
   promoteTargets?: () => unknown;
@@ -88,7 +100,7 @@ function defaultConfig(): S["LibraryConfigOut"] {
 
 function setup(o: Opts = {}) {
   return mockApi({
-    "GET /api/profiles": () => profiles(o.grid),
+    "GET /api/profiles": () => profiles(o.grid, o.letterBar),
     "GET /api/profiles/main/library": o.library ?? (() => page()),
     "GET /api/profiles/main/library/stats": o.stats ?? (() => defaultStats()),
     "GET /api/profiles/main/library/config": o.config ?? (() => defaultConfig()),
@@ -772,5 +784,121 @@ test("LIBRARY_HUB_12 actions tab runs prune scan, duplicates, path drift and cus
   fireEvent.click(await screen.findByTestId("trust-commands-btn"));
   await waitFor(() => {
     expect(screen.queryByTestId("trust-commands-btn")).not.toBeInTheDocument();
+  });
+});
+
+test("LIBRARY_HUB_13 letter bar ANDs an artist-initial term with the typed query", async () => {
+  const { calls: all } = setup({
+    letterBar: { skip_words: ["Die"] },
+    library: (call) => ({
+      ...page(),
+      truncated: true,
+      matched: 500,
+      offset: Number(call.search.get("offset") ?? 0),
+    }),
+  });
+  renderApp("/library?profile=main&tab=browse");
+  await waitFor(() => {
+    expect(screen.getAllByTestId("grid-row")).toHaveLength(2);
+  });
+  const lastQuery = () => calls(all, "GET", "/api/profiles/main/library").at(-1)?.search;
+  fireEvent.change(screen.getByLabelText("Query"), { target: { value: "genre:metal" } });
+  await waitFor(() => {
+    expect(lastQuery()?.get("query")).toBe("genre:metal");
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Next" }));
+  await waitFor(() => {
+    expect(lastQuery()?.get("offset")).toBe("100");
+  });
+  const bar = screen.getByRole("toolbar", { name: "Album artist initial" });
+  fireEvent.click(within(bar).getByRole("button", { name: "A" }));
+  fireEvent.click(within(bar).getByRole("button", { name: "F" }), { shiftKey: true });
+  await waitFor(() => {
+    const q = lastQuery()?.get("query") ?? "";
+    expect(q.startsWith("genre:metal 'albumartist::(?i)^(?:(?:Die) |(?!(?:Die) ))[a")).toBe(true);
+    expect(q).toContain("f]'");
+  });
+  expect(lastQuery()?.get("offset") ?? "0").toBe("0");
+  expect(within(bar).getByRole("button", { name: "C" })).toHaveAttribute("aria-pressed", "true");
+  expect(within(bar).getByRole("button", { name: "G" })).toHaveAttribute("aria-pressed", "false");
+  expect(screen.getByLabelText("Query")).toHaveValue("genre:metal");
+  fireEvent.click(within(bar).getByRole("button", { name: "#" }));
+  await waitFor(() => {
+    expect(lastQuery()?.get("query")).toMatch(/^genre:metal 'albumartist::\(\?i\)\^.*\[\^a/);
+  });
+  fireEvent.click(within(bar).getByRole("button", { name: "Clear" }));
+  await waitFor(() => {
+    expect(lastQuery()?.get("query")).toBe("genre:metal");
+  });
+});
+
+const bigPage = () => ({ ...page(), truncated: true, matched: 500 });
+
+test("LIBRARY_HUB_14 runs can take every match instead of the first 200", async () => {
+  // Unmocked POSTs answer 404 but are still recorded, which is all this test needs.
+  const { calls: all } = setup({ library: bigPage });
+  renderApp("/library?profile=main&tab=browse");
+  await waitFor(() => {
+    expect(screen.getAllByTestId("grid-row")).toHaveLength(2);
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Run script / action…" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByText("First 200")).toBeInTheDocument();
+  fireEvent.click(within(dialog).getByText("All 500 matching"));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Move / rename (review)" }));
+  await waitFor(() => {
+    expect(calls(all, "POST", "/api/profiles/main/library/actions/run")).toHaveLength(1);
+  });
+  const body = calls(all, "POST", "/api/profiles/main/library/actions/run")[0]?.body as Record<
+    string,
+    unknown
+  >;
+  expect(body).toMatchObject({ kind: "move", all: true, limit: null });
+});
+
+test("LIBRARY_HUB_15 select all N matching, then Set field starts a reviewed bulk-edit run", async () => {
+  const { calls: all } = setup({ library: bigPage });
+  renderApp("/library?profile=main&tab=browse");
+  await waitFor(() => {
+    expect(screen.getAllByTestId("grid-row")).toHaveLength(2);
+  });
+  fireEvent.change(screen.getByLabelText("Query"), { target: { value: "genre:metal" } });
+  await waitFor(() => {
+    expect(calls(all, "GET", "/api/profiles/main/library").at(-1)?.search.get("query")).toBe(
+      "genre:metal",
+    );
+  });
+  expect(screen.queryByTestId("select-all-matching")).toBeNull();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select all" }));
+  const banner = await screen.findByTestId("select-all-matching");
+  expect(banner).toHaveTextContent("All 2 on this page are selected.");
+  fireEvent.click(within(banner).getByRole("button", { name: "Select all 500 matching" }));
+  expect(await screen.findByText("all 500 matching selected")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Remove…" })).toBeDisabled();
+
+  fireEvent.click(screen.getByRole("button", { name: "Set field…" }));
+  expect(await screen.findByText("Set a field on all 500 matching")).toBeInTheDocument();
+  fireEvent.change(await screen.findByLabelText("Field", { selector: "input" }), {
+    target: { value: "comments" },
+  });
+  fireEvent.change(screen.getByLabelText("Value"), {
+    target: { value: "$5 50%" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Start run (changes wait in review)" }));
+  await waitFor(() => {
+    expect(calls(all, "POST", "/api/profiles/main/library/bulk-edit")).toHaveLength(1);
+  });
+  expect(calls(all, "POST", "/api/profiles/main/library/bulk-edit")[0]?.body).toEqual({
+    query: "genre:metal",
+    scope: "album",
+    set: { comments: "$5 50%" },
+    delete: null,
+  });
+  // No client-side pending edits for the page rows.
+  expect(calls(all, "POST", "/api/profiles/main/changes/check")).toHaveLength(0);
+
+  fireEvent.click(within(banner).getByRole("button", { name: "Clear selection" }));
+  await waitFor(() => {
+    expect(screen.queryByTestId("select-all-matching")).toBeNull();
   });
 });

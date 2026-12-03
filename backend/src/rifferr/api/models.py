@@ -4,12 +4,19 @@ the OpenAPI document."""
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, StringConstraints
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    StringConstraints,
+    model_validator,
+)
 
 from rifferr.appdb import JobState
-from rifferr.core.changeset import ChangeSet, ChangeSetState
+from rifferr.core.changeset import ChangeSet, ChangeSetState, FieldName
 from rifferr.core.choices import ChoiceDecision, ChoiceReview
 from rifferr.core.covers import CoverChoice, CoverQuery, CoverReview, RankedCandidate, SearchLink
 from rifferr.core.files import CleanupChoice, CleanupDecision
@@ -21,7 +28,7 @@ from rifferr.core.imports import (
     ImportDecision,
 )
 from rifferr.core.moves import MoveChoice, MoveConflict
-from rifferr.core.profile import GridColumns, LibraryCommand, SavedQuery
+from rifferr.core.profile import GridColumns, LetterBar, LibraryCommand, SavedQuery
 from rifferr.core.prune import PruneChoice, PruneDecision
 from rifferr.core.review import HeldEdit, ReviewGate
 from rifferr.core.snapshot import FieldValue
@@ -30,6 +37,26 @@ from rifferr.engine.changesets import CurrentTarget
 
 class _Model(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+
+DEFAULT_RUN_LIMIT = 200
+
+
+class _AlbumScope(_Model):
+    """How many matching albums a library run takes: ``limit`` or ``all`` (LIBRARY-HUB-14)."""
+
+    limit: int | None = Field(
+        default=None, ge=1, le=10000, description=f"Albums to take; default {DEFAULT_RUN_LIMIT}"
+    )
+    all_: bool = Field(
+        default=False, alias="all", description="Take every matching album (no limit)"
+    )
+
+    @model_validator(mode="after")
+    def _limit_or_all(self) -> Self:
+        if self.all_ and self.limit is not None:
+            raise ValueError("give either limit or all, not both")
+        return self
 
 
 class ErrorBody(_Model):
@@ -54,6 +81,9 @@ class ProfileSummary(_Model):
     secrets: list[str] = Field(default_factory=list[str], description="Secret names only")
     grid_columns: GridColumns = Field(
         default_factory=GridColumns, description="Default tag-grid columns (TAG-GRID-3)"
+    )
+    letter_bar: LetterBar = Field(
+        default_factory=LetterBar, description="Browse letter bar settings (LIBRARY-HUB-13)"
     )
     error: str | None = Field(default=None, description="Why the profile can't be loaded")
 
@@ -425,11 +455,10 @@ class ScriptLibrarySwitch(_Model):
     enabled: bool
 
 
-class ScriptLibraryRun(_Model):
+class ScriptLibraryRun(_AlbumScope):
     """Run one script on library albums in place, every change to review (IN-PLACE-10)."""
 
     query: str = Field(default="", max_length=2000, description="A beets query (album scope)")
-    limit: int = Field(default=200, ge=1, le=10000)
 
 
 class ScriptSave(_Model):
@@ -486,13 +515,54 @@ NO_UNDO_BODY = UndoBody()
 # -- review queue (F-REVIEW-QUEUE) ------------------------------------------------------
 
 
+class BulkPair(_Model):
+    """How often one field went from ``old`` to ``new`` in a bulk item (LIBRARY-HUB-16)."""
+
+    op: str
+    old: FieldValue = None
+    new: FieldValue = None
+    count: int
+
+
+class BulkField(_Model):
+    field: str
+    count: int = Field(description="Field changes of this field in the bulk item")
+    pairs: list[BulkPair] = Field(description="Most frequent first, at most 20")
+
+
+class BulkReview(_Model):
+    """A Library-page run's many ChangeSets of one step as one queue item (LIBRARY-HUB-16)."""
+
+    run_id: str
+    step_id: str | None = None
+    total: int = Field(description="Proposed ChangeSets in this item")
+    fields: list[BulkField]
+    samples: list[ChangeSet] = Field(description="The first 20, with their full changes")
+
+
+class RunChange(_Model):
+    changeset: ChangeSet
+    state: ChangeSetState
+    busy: bool = False
+
+
+class RunChangesPage(_Model):
+    """A page of one run's ChangeSets, from the journal (LIBRARY-HUB-16)."""
+
+    total: int
+    offset: int
+    items: list[RunChange]
+
+
 class QueueItem(_Model):
     """One thing that waits for a decision (REVIEW-QUEUE-1). ``kind`` says which of
     ``changeset`` / ``gate`` / ``import_decision`` / ``cleanup_decision`` /
     ``cover_review`` / ``move_conflict`` is set (IMPORT-UI-7, FILES-CLEANUP-14,
     COVERS-SEARCH-21, LIBRARY-MOVE-5a)."""
 
-    kind: Literal["changeset", "gate", "import", "cleanup", "cover", "move", "prune", "choice"]
+    kind: Literal[
+        "changeset", "gate", "import", "cleanup", "cover", "move", "prune", "choice", "bulk"
+    ]
     id: str
     profile: str
     run_id: str
@@ -508,6 +578,7 @@ class QueueItem(_Model):
     choice_review: ChoiceReview | None = None
     move_conflict: MoveConflict | None = None
     prune_decision: PruneDecision | None = None
+    bulk: BulkReview | None = None
     busy: bool = Field(
         default=False,
         description="A decision job holds it; it isn't waiting any more (REVIEW-QUEUE-19)",
@@ -997,12 +1068,31 @@ LibraryActionKind = Literal[
 ]
 
 
-class LibraryActionRunBody(_Model):
+class LibraryBulkEditBody(_Model):
+    """Set or delete fields on every match of a Browse query, as a reviewed run
+    (LIBRARY-HUB-15)."""
+
+    query: str = Field(default="", max_length=2000, description="The Browse query")
+    scope: Literal["album", "item"] = "album"
+    set: dict[FieldName, str | list[str]] | None = Field(
+        default=None, max_length=50, description="Field -> literal value (a list for lists)"
+    )
+    delete: list[FieldName] | None = Field(default=None, min_length=1, max_length=50)
+
+    @model_validator(mode="after")
+    def _one_kind(self) -> Self:
+        if (self.set is None) == (self.delete is None):
+            raise ValueError("give exactly one of set or delete")
+        if self.set is not None and not self.set:
+            raise ValueError("set needs at least one field")
+        return self
+
+
+class LibraryActionRunBody(_AlbumScope):
     """Start a tracked library action run (LIBRARY-HUB-10)."""
 
     kind: LibraryActionKind
     query: str = Field(default="", max_length=1000)
-    limit: int = Field(default=200, ge=1, le=10000)
     path: str | None = Field(default=None, max_length=2000)
     dry_run: bool = False
     no_move: bool = True
