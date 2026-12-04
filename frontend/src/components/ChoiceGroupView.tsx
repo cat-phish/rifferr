@@ -16,6 +16,7 @@ import {
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useContext, useState } from "react";
 import { api, ok } from "../api/client";
+import { tc } from "../theme";
 import type { ChoiceGroupResult, ChoiceReview, QueueItem } from "../api/types";
 import type { SearchLinkQuery } from "../lib/covers";
 import { type FieldValue, show } from "../lib/grid";
@@ -82,6 +83,19 @@ export function groupOptions(reviews: readonly ChoiceReview[]): {
   let suggested: GroupOption | null = null;
   for (const o of options) if (o.suggested > (suggested?.suggested ?? 0)) suggested = o;
   return { options, suggested: suggested?.label ?? null };
+}
+
+/** The label of the option this album suggests on its own, or null (CHOICE-GROUPS-14). */
+export function ownSuggestion(r: ChoiceReview): string | null {
+  return r.options.find((o) => !o.from_ai && o.key === r.suggested)?.label ?? null;
+}
+
+/** CHOICE-GROUPS-14: what to flag on an album's row when its own suggestion isn't the
+ * group's preselected option; null when they agree. */
+export function suggestionFlag(r: ChoiceReview, group: string | null): string | null {
+  const own = ownSuggestion(r);
+  if (own === group) return null;
+  return own === null ? "no suggestion" : `suggests ${own}`;
 }
 
 type Decision = "choose" | "skip" | "reject";
@@ -183,6 +197,9 @@ export function ChoiceGroupCard({
   });
   const busy = decide.isPending;
   const name = group.value ?? `(no ${field})`;
+  const differing = group.items.filter(
+    (i) => i.choice_review && suggestionFlag(i.choice_review, suggested) !== null,
+  ).length;
   const links = groupLinks(group.items.flatMap((i) => (i.choice_review ? [i.choice_review] : [])));
   return (
     <Card withBorder data-testid="choice-group" data-group={name}>
@@ -194,6 +211,12 @@ export function ChoiceGroupCard({
           <Text size="sm" c="dimmed" data-testid="choice-group-count">
             {count(group.items.length, "album")}, {String(chosen.length)} ticked
           </Text>
+          {suggested !== null && differing > 0 && (
+            <Text size="sm" style={{ color: tc("warning") }} data-testid="choice-group-differ">
+              {differing === 1 ? "1 album suggests" : `${String(differing)} albums suggest`}{" "}
+              something else
+            </Text>
+          )}
         </Group>
         {links && <SearchLinks links={links.links} query={links.query} />}
         <Table withRowBorders verticalSpacing={4} data-testid="choice-group-albums">
@@ -222,6 +245,16 @@ export function ChoiceGroupCard({
                         <Text size="xs" c="dimmed">
                           {String(r.year)}
                         </Text>
+                      )}
+                      {suggested !== null && suggestionFlag(r, suggested) !== null && (
+                        <Badge
+                          size="xs"
+                          color="yellow"
+                          variant="light"
+                          data-testid="choice-group-own-suggestion"
+                        >
+                          {suggestionFlag(r, suggested)}
+                        </Badge>
                       )}
                       {isNew && (
                         <Badge size="xs" variant="light" data-testid="choice-group-new">

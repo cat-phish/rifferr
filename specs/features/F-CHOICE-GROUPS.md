@@ -85,6 +85,13 @@ Matching tracks on a choice card (amends S-TAGS-CHOOSE as TAGS-CHOOSE-14)
 - CHOICE-GROUPS-13: A `show_tracks` fact name not configured in the profile's beets config
   MUST be a validation error naming the fact (`rifferr validate --profile`). A query that
   doesn't parse MUST fail the step for that album (RUN-5 `on_error`).
+- CHOICE-GROUPS-14 (added 2026-12-04, approved by the author): A group card MUST flag each
+  album whose own suggestion (`ChoiceReview.suggested`) differs from the group's preselected
+  option: its row shows "suggests <label>" in the warning tone (or "no suggestion" when it
+  has none while the group has one), and the header says "N albums suggest something else".
+  The preselection rule (CHOICE-GROUPS-5) is unchanged. Why: the author applied the
+  majority's Collaboration to a group without seeing that an album suggested otherwise
+  (2026-12-04).
 
 ## Interfaces
 ```python

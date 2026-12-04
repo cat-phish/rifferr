@@ -41,6 +41,16 @@ from its snapshots.
   ", ", " with ", …, all the user's), and `names`, artist names known to be one artist even
   though they contain a joiner ("AC/DC", "Simon & Garfunkel"). Nothing is built in
   (author, 2026-11-23).
+- ALBUM-FACTS-7a (added 2026-12-04, approved by the author): Settings MUST have a "Known artist
+  names" section listing the profile's `names` (ALBUM-FACTS-7), with a field to add one and a
+  remove button per name. `GET /api/profiles/{p}/artist-names` → `{file, names, writable}`;
+  `POST` `{name}` adds (as TAGS-CHOOSE-13 does); `DELETE /api/profiles/{p}/artist-names
+  {name}` removes every entry equal to it (ignoring case and outer spaces, like
+  ALBUM-FACTS-8a). Writes go through the profile's worker
+  (`LibraryBackend.add_artist_name` / new `remove_artist_name`), round-trip the file with
+  ruamel (comments, order and `joiners` kept). Removing a name changes no album; later runs
+  ask about it again. With no `rifferr.artist_names` configured the section says so and links
+  the beets config docs; adding then is a 409.
 - ALBUM-FACTS-8: `rf_joined_albumartist` MUST be `1` when the album artist contains a joiner
   outside every known name, else `0`.
 - ALBUM-FACTS-8a: `rf_known_albumartist` MUST be `1` when the album artist is exactly one of

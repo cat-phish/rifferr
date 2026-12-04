@@ -321,3 +321,18 @@ test("SEARCH_LINKS_7 a group card links only when list and artist agree", () => 
   expect(groupLinks([a, { ...b, link_list: "labels" }])).toBeNull();
   expect(groupLinks([{ ...a, link_list: null }])).toBeNull();
 });
+
+test("CHOICE_GROUPS_14 an album suggesting something else than the group is flagged", async () => {
+  setup(THREE);
+  grouped();
+  renderApp("/review?profile=main");
+  const group = await screen.findByTestId("choice-group");
+  // c1 and c2 suggest Punk (preselected); c3 suggests Rock.
+  const flags = within(group).getAllByTestId("choice-group-own-suggestion");
+  expect(flags.map((f) => f.textContent)).toEqual(["suggests Rock"]);
+  const row = flags[0]?.closest("[data-testid=choice-group-album]");
+  expect(row?.getAttribute("data-id")).toBe("c3");
+  expect(within(group).getByTestId("choice-group-differ")).toHaveTextContent(
+    "1 album suggests something else",
+  );
+});
