@@ -34,6 +34,9 @@ import { CoverPicker } from "./CoverPicker";
 import { SearchLinks } from "./SearchLinks";
 import { CellEditor } from "./TagGrid";
 
+/** Flexible attribute the import sets on files a matched release doesn't list. */
+const NOT_ON_RELEASE = "not_on_release";
+
 type Before = Record<string, FieldValue>;
 type FolderItem = { tags?: Record<string, FieldValue> };
 
@@ -544,8 +547,20 @@ export function AlbumCheckView({
                   const was = itemBefore(it.id, it.fields, i);
                   return (
                     <Table.Tr key={it.id} data-item={it.id}>
-                      {itemFields.map((f) => (
+                      {itemFields.map((f, n) => (
                         <Table.Td key={f} data-field={f}>
+                          {/* IMPORT-EXTRAS-6: a file its matched release doesn't list */}
+                          {n === 0 && it.fields[NOT_ON_RELEASE] === "1" && (
+                            <Badge
+                              size="xs"
+                              variant="light"
+                              color="yellow"
+                              mr={4}
+                              data-testid="not-on-release"
+                            >
+                              not on the release
+                            </Badge>
+                          )}
                           <EditableValue
                             row={itemRow(snap, it)}
                             field={f}

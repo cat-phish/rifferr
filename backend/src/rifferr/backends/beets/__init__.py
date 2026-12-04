@@ -53,6 +53,7 @@ from rifferr.backends.beets.importer import (
     DecidingImportSession,
     LookupSession,
     QuietImportSession,
+    add_match_extras,
     record_source,
 )
 from rifferr.backends.beets.snapshots import (
@@ -840,6 +841,7 @@ class BeetsBackend:
             session.run()
             if source_field:
                 record_source(session.tasks, source_field)
+            extras = add_match_extras(lib, session)  # before the snapshots: they list them
             imported = [
                 album_snapshot(a) for a in lib.albums([_run_term(marker)]) if a.id not in before
             ]
@@ -853,6 +855,7 @@ class BeetsBackend:
                 SkippedFolder(path=d.path, reason=d.reason or "") for d in session.duplicates
             ],
             questions=questions,
+            extras=extras,
         )
 
     def _import_settings(
@@ -918,6 +921,7 @@ class BeetsBackend:
             session.run()
             if source_field:
                 record_source(session.tasks, source_field)
+            extras = add_match_extras(lib, session)  # before the snapshots: they list them
             imported = [
                 album_snapshot(a) for a in lib.albums([_run_term(marker)]) if a.id not in before
             ]
@@ -928,7 +932,7 @@ class BeetsBackend:
         if not imported:
             reasons = "; ".join(d.reason or "" for d in session.skipped) or "nothing was imported"
             raise ImportApplyError(reasons)
-        return ImportResult(imported=imported)
+        return ImportResult(imported=imported, extras=extras)
 
     def lookup(
         self,

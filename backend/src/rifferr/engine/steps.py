@@ -134,7 +134,8 @@ class StepType(Protocol):
 Emit = Callable[[str, dict[str, JsonValue]], None]
 #: The engine's side of ``ctx.propose``: proposal, current target -> the ChangeSets made.
 Propose = Callable[
-    [ChangeSetProposal, TargetRef | None, SnapshotIndex, ChangeSetAI | None], list[ChangeSet]
+    [ChangeSetProposal, TargetRef | None, SnapshotIndex, ChangeSetAI | None, bool],
+    list[ChangeSet],
 ]
 
 
@@ -337,6 +338,7 @@ def _no_propose(
     current: TargetRef | None,
     s: SnapshotIndex,
     ai_input: ChangeSetAI | None,
+    apply_now: bool,
 ) -> list[ChangeSet]:
     raise StepFailure("this run can't propose ChangeSets")
 
@@ -576,6 +578,7 @@ class StepContext:
         current: TargetRef | None = None,
         *,
         ai_input: ChangeSetAI | None = None,
+        apply_now: bool = False,
     ) -> list[str]:
         """Propose changes to albums or items this step got from ``albums()`` (CHANGESET-3).
 
@@ -583,8 +586,10 @@ class StepContext:
         from those snapshots; no-op changes are dropped. One ChangeSet per album;
         returns their ids (empty if nothing changes). The step's ``apply`` policy then
         applies them right away (``auto``) or leaves them for review (``review``).
+        ``apply_now`` applies them right away whatever that policy, for a step's own
+        follow-up to what it already did (IMPORT-EXTRAS-4); never with ``ai_input``.
         """
-        made = self._propose(proposal, current, self._snapshots, ai_input)
+        made = self._propose(proposal, current, self._snapshots, ai_input, apply_now)
         self.proposed.extend(made)
         return [cs.id for cs in made]
 

@@ -46,7 +46,7 @@ import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from rifferr.artstore import ArtStore, art_problem
 from rifferr.backends.base import (
@@ -802,6 +802,7 @@ class FakeBackend:
             return ImportResult(skipped=[SkippedFolder(path=key, reason=reason)])
         imported: list[AlbumSnapshot] = []
         questions: list[ImportQuestion] = []
+        extras: dict[str, list[str]] = {}
         ask_duplicates = (options or {}).get("duplicate_action") == "ask"
         for raw in fixture:
             if should_stop is not None and should_stop():
@@ -826,9 +827,11 @@ class FakeBackend:
                 (source_field, folder) if source_field else None,
             )
             imported.append(album)
+            if mode != "quiet" and candidates:  # IMPORT-EXTRAS-2: "extras" are item titles
+                _note_extras(extras, album, candidates[0].get("extras"))
             report(ImportOutcome(path=album.path or key, outcome="imported"))
         self._imported.add(key)
-        return ImportResult(imported=imported, questions=questions)
+        return ImportResult(imported=imported, questions=questions, extras=extras)
 
     def _add_imported(
         self,
@@ -949,7 +952,10 @@ class FakeBackend:
         del self._questions[folder]
         source = (source_field, folder) if source_field else None
         album = self._add_imported(folder, fields, run_id, set_fields, source)
-        return ImportResult(imported=[album])
+        extras: dict[str, list[str]] = {}
+        if action == "candidate" and chosen is not None:  # IMPORT-EXTRAS-2
+            _note_extras(extras, album, chosen.get("extras"))
+        return ImportResult(imported=[album], extras=extras)
 
     def lookup(
         self,
@@ -1455,3 +1461,13 @@ def _render(value: FieldValue) -> str:
     if isinstance(value, list):
         return "; ".join(value)
     return str(value)
+
+
+def _note_extras(out: dict[str, list[str]], album: AlbumSnapshot, titles: object) -> None:
+    """A fixture candidate's ``extras``: titles of the album's items it doesn't list."""
+    if not isinstance(titles, list):
+        return
+    wanted = [str(t) for t in cast(list[object], titles)]
+    ids = [i.id for t in wanted for i in album.items if i.fields.get("title") == t]
+    if ids:
+        out[album.id] = ids

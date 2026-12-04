@@ -587,11 +587,7 @@ function TrackTable({
           ⚠ Missing tracks (no file): {missing.join(", ")}
         </Text>
       )}
-      {unmatched.length > 0 && (
-        <Text size="sm" style={WARNING} data-testid="unmatched-files">
-          ⚠ Unmatched files (no track): {unmatched.map((p) => p.split("/").pop()).join(", ")}
-        </Text>
-      )}
+      {unmatched.length > 0 && <UnmatchedFiles candidate={candidate} />}
     </Stack>
   );
 }
@@ -692,6 +688,37 @@ function Duplicates({ decision }: { decision: ImportDecision }) {
               {a.path}
             </Text>
           )}
+        </Text>
+      ))}
+    </Stack>
+  );
+}
+
+/** IMPORT-EXTRAS-5: what happens to the files the selected release doesn't list. */
+function UnmatchedFiles({ candidate }: { candidate: ImportCandidate }) {
+  const extras = candidate.extras_as ?? [];
+  const name = (p: string) => p.split("/").pop() ?? p;
+  if (extras.length === 0) {
+    return (
+      <Text size="sm" style={WARNING} data-testid="unmatched-files">
+        ⚠ Unmatched files (no track): {(candidate.unmatched ?? []).map(name).join(", ")}
+      </Text>
+    );
+  }
+  const first = extras[0]?.track ?? 0;
+  const last = extras[extras.length - 1]?.track ?? first;
+  const numbers =
+    first === last ? `track ${String(first)}` : `tracks ${String(first)}–${String(last)}`;
+  const files = extras.length === 1 ? "1 file isn't" : `${String(extras.length)} files aren't`;
+  return (
+    <Stack gap={0} data-testid="unmatched-files">
+      <Text size="sm" style={WARNING}>
+        ⚠ {files} on this release: imported as {numbers} with this release&apos;s album tags
+      </Text>
+      {extras.map((e) => (
+        <Text key={e.item} size="xs" c="dimmed" ff="monospace">
+          {e.disc ? `${String(e.disc)}-` : ""}
+          {String(e.track)}. {name(e.item)}
         </Text>
       ))}
     </Stack>

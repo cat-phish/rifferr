@@ -7,11 +7,13 @@ the chosen ``ImportAction``. Pure: no beets, no filesystem.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from rifferr.core.changeset import ProposedFieldChange, ProposedTargetChange, TargetRef
 from rifferr.core.covers import web_url_or_none
 from rifferr.core.editions import EditionVerdict
 from rifferr.core.snapshot import AlbumSnapshot, FieldValue
@@ -86,6 +88,75 @@ class MatchThresholds(BaseModel):
     medium: float = Field(ge=0, le=1)
 
 
+class ExtraNumber(BaseModel):
+    """Where a file the release doesn't list goes when its match is imported
+    (F-IMPORT-EXTRAS IMPORT-EXTRAS-2, -5)."""
+
+    model_config = _FROZEN
+
+    item: str = Field(description="The file's path")
+    disc: int | None = Field(description="Its disc: the release's last; none on one-disc releases")
+    track: int
+
+
+#: Flexible attribute on the files a match imported that its release doesn't list
+#: (IMPORT-EXTRAS-3). Not ``rf_``: those names are computed album facts (ALBUM-FACTS-5).
+NOT_ON_RELEASE: Final = "not_on_release"
+
+
+def _number(value: object) -> int:
+    try:
+        return int(value)  # type: ignore[call-overload]
+    except (TypeError, ValueError):
+        return 0
+
+
+def extras_start(matched: Sequence[tuple[object, object]]) -> tuple[int, int]:
+    """The last disc of the matched tracks (0: no disc numbers) and its last track number,
+    from their ``(disc, track)`` pairs (IMPORT-EXTRAS-2)."""
+    pairs = [(_number(d), _number(t)) for d, t in matched]
+    disc = max((d for d, _ in pairs), default=0)
+    track = max((t for d, t in pairs if d == disc), default=0)
+    return disc, track
+
+
+def extras_rationale(count: int) -> str:
+    files = "1 file isn't" if count == 1 else f"{count} files aren't"
+    return f"{files} on the matched release: numbered after its last track (IMPORT-EXTRAS-2)"
+
+
+def extras_numbering(album: AlbumSnapshot, extra_ids: Sequence[str]) -> list[ProposedTargetChange]:
+    """IMPORT-EXTRAS-2, -3: number the files the release doesn't list after its last track,
+    on its last disc, in the given order; every track on that disc counts the files on it
+    (``tracktotal``); mark the extras ``not_on_release``. Nothing when every file matched."""
+    extras = set(extra_ids)
+    by_id = {i.id: i for i in album.items}
+    order = [by_id[i] for i in extra_ids if i in by_id]
+    matched = [i for i in album.items if i.id not in extras]
+    if not order or not matched:
+        return []
+    disc, last = extras_start([(i.fields.get("disc"), i.fields.get("track")) for i in matched])
+    on_disc = [i for i in matched if _number(i.fields.get("disc")) == disc]
+    total = len(on_disc) + len(order)
+    out: list[ProposedTargetChange] = []
+
+    def target(item_id: str, changes: dict[str, FieldValue]) -> ProposedTargetChange:
+        return ProposedTargetChange(
+            target=TargetRef(scope="item", id=item_id),
+            changes=[ProposedFieldChange(field=k, new=v) for k, v in changes.items()],
+        )
+
+    for item in on_disc:
+        out.append(target(item.id, {"tracktotal": total}))
+    for n, item in enumerate(order, start=1):
+        changes: dict[str, FieldValue] = {"track": last + n, "tracktotal": total}
+        if disc:
+            changes["disc"] = disc
+        changes[NOT_ON_RELEASE] = "1"  # a flexible attribute without a type: text
+        out.append(target(item.id, changes))
+    return out
+
+
 class ImportCandidate(BaseModel):
     """One match the backend's lookup found, in the backend's order (IMPORT-UI-2, -4)."""
 
@@ -113,6 +184,10 @@ class ImportCandidate(BaseModel):
     )
     unmatched: list[str] = Field(
         default_factory=list[str], description="Files without a candidate track"
+    )
+    extras_as: list[ExtraNumber] = Field(
+        default_factory=list[ExtraNumber],
+        description="Where the unmatched files go if this match is imported (IMPORT-EXTRAS-5)",
     )
     url: str | None = None
 
@@ -214,6 +289,8 @@ __all__ = [
     "MATCH_ACTIONS",
     "MAX_LOOKUP_IDS",
     "MAX_LOOKUP_TEXT",
+    "NOT_ON_RELEASE",
+    "ExtraNumber",
     "FolderItem",
     "ImportAction",
     "ImportApplyError",
@@ -224,6 +301,9 @@ __all__ = [
     "ImportQuestion",
     "TimeoutAction",
     "TrackMatch",
+    "extras_numbering",
+    "extras_rationale",
+    "extras_start",
     "merge_candidates",
     "pending_key",
 ]

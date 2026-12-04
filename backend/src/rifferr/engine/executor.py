@@ -926,8 +926,8 @@ class Engine:
                 secrets=state.secrets,
                 on_secret=state.redactor.add,
                 redact=state.redactor.redact,
-                propose=lambda proposal, current, snapshots, ai_input: self._propose(
-                    state, spec, proposal, current, snapshots, ai_input
+                propose=lambda proposal, current, snapshots, ai_input, now: self._propose(
+                    state, spec, proposal, current, snapshots, ai_input, apply_now=now
                 ),
                 propose_files=lambda plan, stamp, snapshots, show, extras: self._propose_files(
                     state, spec, plan, stamp, snapshots, show, extras
@@ -1165,6 +1165,8 @@ class Engine:
         current: TargetRef | None,
         snapshots: SnapshotIndex,
         ai_input: ChangeSetAI | None = None,
+        *,
+        apply_now: bool = False,
     ) -> list[ChangeSet]:
         run = state.run
         step_type = self.registry.step_type(spec.uses)
@@ -1202,7 +1204,7 @@ class Engine:
         for cs in changesets:
             self.changesets.add(cs)
             emit("changeset.proposed", proposed_event(cs))
-            if apply_policy(spec, step_type) == "auto" and not force_review:
+            if (apply_now or apply_policy(spec, step_type) == "auto") and not force_review:
                 outcome = apply_changeset(
                     cs,
                     backend=state.backend,

@@ -13,7 +13,9 @@ from typing import Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from rifferr.backends.base import BackendCapabilities, ImportOutcome
+from rifferr.core.changeset import ChangeSetProposal
 from rifferr.core.duration import Duration, parse_duration
+from rifferr.core.imports import extras_numbering, extras_rationale
 from rifferr.core.workflow.safety import DESTRUCTIVE_DUPLICATE_ACTIONS
 from rifferr.engine import StepContext, StepFailure, StepRefused, StepResult
 from rifferr.engine.steps import ImportOptions
@@ -150,6 +152,16 @@ class BeetsImportStep:
             timeout=parse_duration(params.decision_timeout) if params.decision_timeout else None,
             on_timeout=params.on_timeout,
         )
+        for album_id, extra_ids in result.extras.items():  # IMPORT-EXTRAS-2 .. -4
+            for album in ctx.library_albums([album_id]):
+                targets = extras_numbering(album, extra_ids)
+                if targets:
+                    ctx.propose(
+                        ChangeSetProposal(
+                            rationale=extras_rationale(len(extra_ids)), targets=targets
+                        ),
+                        apply_now=True,
+                    )
         for question in result.questions:  # IMPORT-UI-4 .. -6
             ctx.request_import(question, how)
             ctx.log(f"waiting for an import decision: {question.path}")

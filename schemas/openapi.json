@@ -3918,6 +3918,40 @@
         "title": "ErrorEnvelope",
         "type": "object"
       },
+      "ExtraNumber": {
+        "additionalProperties": false,
+        "description": "Where a file the release doesn't list goes when its match is imported\n(F-IMPORT-EXTRAS IMPORT-EXTRAS-2, -5).",
+        "properties": {
+          "disc": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its disc: the release's last; none on one-disc releases",
+            "title": "Disc"
+          },
+          "item": {
+            "description": "The file's path",
+            "title": "Item",
+            "type": "string"
+          },
+          "track": {
+            "title": "Track",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "item",
+          "disc",
+          "track"
+        ],
+        "title": "ExtraNumber",
+        "type": "object"
+      },
       "FieldChange": {
         "additionalProperties": false,
         "description": "One field change. ``old`` is the value the proposer saw (``None`` = absent).",
@@ -4696,6 +4730,14 @@
             "minimum": 0.0,
             "title": "Distance",
             "type": "number"
+          },
+          "extras_as": {
+            "description": "Where the unmatched files go if this match is imported (IMPORT-EXTRAS-5)",
+            "items": {
+              "$ref": "#/components/schemas/ExtraNumber"
+            },
+            "title": "Extras As",
+            "type": "array"
           },
           "fields": {
             "description": "Album fields that differ or carry a penalty (UI-REFRESH-18)",

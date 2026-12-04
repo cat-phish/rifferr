@@ -189,7 +189,11 @@ test("LIBRARY_MOVE_18 TAG_GRID_16 the album check: cover with its size, show fie
               path: "x",
               fields: { track: 1, title: "Come Together", length: 259.6 },
             },
-            { id: "item:2", path: "y", fields: { track: 2, title: "Here Comes" } },
+            {
+              id: "item:2",
+              path: "y",
+              fields: { track: 2, title: "Here Comes", not_on_release: "1" },
+            },
           ],
         },
       ],
@@ -215,6 +219,10 @@ test("LIBRARY_MOVE_18 TAG_GRID_16 the album check: cover with its size, show fie
   expect(second?.querySelector('[data-changed="true"]')).not.toBeNull();
   const first = tracks.querySelector('tr[data-item="item:1"] td[data-field="title"]');
   expect(first?.querySelector('[data-changed="true"]')).toBeNull();
+  // IMPORT-EXTRAS-6: a file the matched release doesn't list is marked.
+  const marked = tracks.querySelectorAll('[data-testid="not-on-release"]');
+  expect(marked).toHaveLength(1);
+  expect(tracks.querySelector('tr[data-item="item:2"]')).toContainElement(marked[0] as HTMLElement);
   // Durations as m:ss (TAG-GRID-16).
   const length = tracks.querySelector('tr[data-item="item:1"] td[data-field="length"]');
   expect(length).toHaveTextContent("4:20");

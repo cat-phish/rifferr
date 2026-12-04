@@ -13,16 +13,23 @@ import threading
 from collections.abc import Callable, Sequence
 from typing import Any, Final
 
-from beets import importer
+from beets import config, importer
 from beets.autotag import AlbumMatch, Recommendation, TrackMatch, tag_album
 from beets.importer import ImportAbortError, ImportTask, SingletonImportTask
 from beets.library import Library
-from beets.util import displayable_path, get_most_common_tags
+from beets.util import MoveOperation, displayable_path, get_most_common_tags
 
 from rifferr.backends.base import ImportOutcome
-from rifferr.backends.beets.snapshots import album_snapshot
+from rifferr.backends.beets.snapshots import album_id, album_snapshot, item_id
 from rifferr.core.folder_facts import album_folder
-from rifferr.core.imports import FieldComparison, FolderItem, ImportCandidate, ImportQuestion
+from rifferr.core.imports import (
+    ExtraNumber,
+    FieldComparison,
+    FolderItem,
+    ImportCandidate,
+    ImportQuestion,
+    extras_start,
+)
 from rifferr.core.imports import TrackMatch as TrackMatchOut
 
 Report = Callable[[ImportOutcome], None]
@@ -125,6 +132,62 @@ def record_source(tasks: Sequence[tuple[ImportTask, str | None]], field: str) ->
         if folder:
             album[field] = os.path.basename(folder)
             album.store()
+
+
+def _operation(session: importer.ImportSession) -> MoveOperation | None:
+    """The file operation beets' import used (``beets.importer.stages.manipulate_files``)."""
+    c = session.config
+    if c["move"]:
+        return MoveOperation.MOVE
+    if c["copy"]:
+        return MoveOperation.COPY
+    if c["link"]:
+        return MoveOperation.LINK
+    if c["hardlink"]:
+        return MoveOperation.HARDLINK
+    if c["reflink"].get() == "auto":
+        return MoveOperation.REFLINK_AUTO
+    if c["reflink"]:
+        return MoveOperation.REFLINK
+    return None
+
+
+def add_match_extras(lib: Library, session: QuietImportSession) -> dict[str, list[str]]:
+    """IMPORT-EXTRAS-1, -2: beets imports only the matched files of an album applied with a
+    match (``ImportTask.imported_items``) and leaves the files the release doesn't list
+    (``AlbumMatch.extra_items``) out of the library. Add them to their album, with its
+    album-level fields, as the import did with the others (same file operation, and the
+    files written when the import writes). Returns, per album, their ids in beets' disc,
+    track, title order."""
+    out: dict[str, list[str]] = {}
+    operation = _operation(session)
+    write = bool(session.config["write"])
+    for task, _ in session.tasks:
+        album = getattr(task, "album", None)
+        match = getattr(task, "match", None)
+        if album is None or task.skip or task.choice_flag is not importer.Action.APPLY:
+            continue
+        if not isinstance(match, AlbumMatch) or not match.extra_items:
+            continue
+        ids: list[str] = []
+        with lib.transaction():
+            for item in match.extra_items:
+                for key in album.item_keys:
+                    item[key] = album[key]
+                item.album_id = album.id
+                if item.id is None:
+                    lib.add(item)
+                else:
+                    item.store()
+                ids.append(item_id(item))
+        for item in match.extra_items:
+            if operation is not None:
+                item.move(operation)
+            if write:
+                item.try_write()
+            item.store()
+        out[album_id(album)] = ids
+    return out
 
 
 def _paths(paths: Sequence[bytes]) -> str:
@@ -392,8 +455,27 @@ def candidate(match: AlbumMatch) -> ImportCandidate:
         mapping=mapping,
         missing=[str(t.title or "") for t in match.extra_tracks],
         unmatched=[os.fsdecode(i.path) for i in match.extra_items],
+        extras_as=extras_as(match),
         url=_str(info.get("data_url")),
     )
+
+
+def extras_as(match: AlbumMatch) -> list[ExtraNumber]:
+    """IMPORT-EXTRAS-5: the numbers the unmatched files get if this match is imported,
+    numbered as beets numbers the matched tracks (``per_disc_numbering``)."""
+    if not match.extra_items or not match.mapping:
+        return []
+    per_disc = bool(config["per_disc_numbering"].get(bool))
+    disc, last = extras_start(
+        [
+            (t.medium, (t.medium_index or t.index) if per_disc else t.index)
+            for t in match.mapping.values()
+        ]
+    )
+    return [
+        ExtraNumber(item=os.fsdecode(i.path), disc=disc or None, track=last + n)
+        for n, i in enumerate(match.extra_items, start=1)
+    ]
 
 
 def folder_item(item: Any) -> FolderItem:

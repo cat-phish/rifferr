@@ -3545,6 +3545,25 @@ export interface components {
             error: components["schemas"]["ErrorBody"];
         };
         /**
+         * ExtraNumber
+         * @description Where a file the release doesn't list goes when its match is imported
+         *     (F-IMPORT-EXTRAS IMPORT-EXTRAS-2, -5).
+         */
+        ExtraNumber: {
+            /**
+             * Disc
+             * @description Its disc: the release's last; none on one-disc releases
+             */
+            disc: number | null;
+            /**
+             * Item
+             * @description The file's path
+             */
+            item: string;
+            /** Track */
+            track: number;
+        };
+        /**
          * FieldChange
          * @description One field change. ``old`` is the value the proposer saw (``None`` = absent).
          */
@@ -3841,6 +3860,11 @@ export interface components {
              * @description 0 is a perfect match
              */
             distance: number;
+            /**
+             * Extras As
+             * @description Where the unmatched files go if this match is imported (IMPORT-EXTRAS-5)
+             */
+            extras_as?: components["schemas"]["ExtraNumber"][];
             /**
              * Fields
              * @description Album fields that differ or carry a penalty (UI-REFRESH-18)

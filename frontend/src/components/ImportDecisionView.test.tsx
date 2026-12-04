@@ -462,3 +462,33 @@ test("UI_REFRESH_12a the track comparison shows every track, unfolded", async ()
   expect(tracks).toHaveTextContent("Track 12");
   expect(within(tracks).queryByRole("button", { name: /Show all/ })).toBeNull();
 });
+
+test("IMPORT_EXTRAS_5 the card says where files the release doesn't list go", async () => {
+  const extras = { unmatched: ["/in/Live/28 Bonus.flac", "/in/Live/29 Hidden.flac"] };
+  setup(
+    decision({
+      candidates: [
+        candidate("c1", 0.05, {
+          ...extras,
+          extras_as: [
+            { item: "/in/Live/28 Bonus.flac", disc: 1, track: 3 },
+            { item: "/in/Live/29 Hidden.flac", disc: 1, track: 4 },
+          ],
+        }),
+        candidate("c2", 0.3, extras),
+      ],
+    }),
+  );
+  renderApp("/review?profile=main");
+  const card = await screen.findByTestId("queue-item");
+  const note = within(card).getByTestId("unmatched-files");
+  expect(note).toHaveTextContent(
+    "2 files aren't on this release: imported as tracks 3–4 with this release's album tags",
+  );
+  expect(note).toHaveTextContent("1-3. 28 Bonus.flac");
+  // A candidate without numbers (an older lookup) keeps the plain warning.
+  fireEvent.click(within(card).getByRole("radio", { name: /Live c2/ }));
+  expect(within(card).getByTestId("unmatched-files")).toHaveTextContent(
+    "Unmatched files (no track): 28 Bonus.flac, 29 Hidden.flac",
+  );
+});

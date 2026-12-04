@@ -557,3 +557,54 @@ async def test_EDITION_COMPARE_6_applied_match_turned_duplicate_gets_a_verdict(
     edition = h.decision().edition
     assert edition is not None
     assert edition.reason == "no signal tells the copies apart"
+
+
+def _bonus_album(**over: Any) -> dict[str, Any]:
+    return {
+        "album": "c-folder",
+        "items": [{"title": "c1", "track": 1}, {"title": "bonus", "track": 1}],
+        "_candidates": [
+            {
+                "id": "MusicBrainz:c1",
+                "distance": 0.2,
+                "fields": {"album": "C", "albumartist": "Y"},
+                "extras": ["bonus"],
+            }
+        ],
+        **over,
+    }
+
+
+def _tracks(h: ImportHarness, album: str) -> dict[str, dict[str, Any]]:
+    (found,) = [a for a in h.backend.query(Selection()) if a.fields.get("album") == album]
+    return {str(i.fields["title"]): dict(i.fields) for i in found.items}
+
+
+async def test_IMPORT_EXTRAS_2_decided_match_numbers_extras_after_the_last_track(
+    h: ImportHarness,
+) -> None:
+    await h.waiting_import(IMPORT_AFTER, STRONG, _bonus_album(_rec="weak"))
+    decision = h.decision()
+    job = await h.supervisor.decide_import(decision.id, "candidate", candidate_id="MusicBrainz:c1")
+    assert await h.job_done(job) == "succeeded"
+    await h.until(lambda: h.state() == "succeeded")
+    tracks = _tracks(h, "C")
+    assert (tracks["bonus"]["track"], tracks["bonus"]["tracktotal"]) == (2, 2)
+    assert tracks["bonus"]["not_on_release"] == "1"  # IMPORT-EXTRAS-3
+    assert (tracks["c1"]["track"], tracks["c1"]["tracktotal"]) == (1, 2)
+    assert "not_on_release" not in tracks["c1"]
+    # IMPORT-EXTRAS-4: one ChangeSet, applied through the journal, no review of its own
+    assert len(h.events("changeset.applied")) == 1
+    (cs,) = h.worker.changesets.for_run(RUN)
+    assert (cs.state, cs.changeset.source.name) == ("applied", "beets.import")
+
+
+async def test_IMPORT_EXTRAS_4_auto_match_numbers_extras_with_the_import(
+    h: ImportHarness,
+) -> None:
+    h.backend.add_import_fixture(h.inbox, [_bonus_album()])
+    h.submit(wf(import_step(mode="auto")).replace("/inbox", str(h.inbox)))
+    await h.until(lambda: h.state() == "succeeded")
+    tracks = _tracks(h, "C")
+    assert (tracks["bonus"]["track"], tracks["bonus"]["not_on_release"]) == (2, "1")
+    assert h.imports.for_run(RUN) == []

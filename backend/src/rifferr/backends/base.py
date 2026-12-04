@@ -174,6 +174,11 @@ class ImportResult(BaseModel):
         default_factory=list[ImportQuestion],
         description="Albums left in place for an import decision (F-IMPORT-UI IMPORT-UI-4)",
     )
+    extras: dict[str, list[str]] = Field(
+        default_factory=dict[str, list[str]],
+        description="Imported album id -> its files the matched release doesn't list, as "
+        "item ids in the backend's order (F-IMPORT-EXTRAS IMPORT-EXTRAS-2)",
+    )
 
 
 @runtime_checkable

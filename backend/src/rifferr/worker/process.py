@@ -53,6 +53,7 @@ from rifferr.choice_rules import (
 from rifferr.core.changeset import (
     ChangeSet,
     ChangeSetAI,
+    ChangeSetProposal,
     ChangeSource,
     FieldChange,
     TargetChange,
@@ -75,6 +76,8 @@ from rifferr.core.imports import (
     ImportAction,
     ImportApplyError,
     ImportDecision,
+    extras_numbering,
+    extras_rationale,
     merge_candidates,
 )
 from rifferr.core.moves import MoveSettings
@@ -666,6 +669,8 @@ class Worker:
             self._finish_job(job, "succeeded", result={"kind": question.kind})
             return
         album = result.imported[0] if result.imported else None
+        if album is not None and album.id in result.extras:
+            self._number_extras(decision, album, result.extras[album.id], by)
         self._resolve_import(
             decision,
             cast(ImportAction, action),
@@ -681,6 +686,54 @@ class Worker:
         self._settle(decision.run_id)
         if album is not None:
             self._supersede_imports(decision.path, decision.run_id)
+
+    def _number_extras(
+        self, decision: ImportDecision, album: AlbumSnapshot, extra_ids: list[str], by: object
+    ) -> None:
+        """IMPORT-EXTRAS-2 .. -4: number the files the release doesn't list after its last
+        track, applied at once through the journal; the reviewer chose the match."""
+        emit = self._changeset_emitter(decision.run_id, decision.step_id)
+        targets = extras_numbering(album, extra_ids)
+        if not targets:
+            return
+        snapshots = SnapshotIndex()
+        snapshots.add([album])
+        built = build_changesets(
+            ChangeSetProposal(rationale=extras_rationale(len(extra_ids)), targets=targets),
+            current=None,
+            snapshots=snapshots,
+            make=lambda changes, why: new_changeset(
+                changes,
+                why,
+                id=new_ulid(),
+                profile=decision.profile,
+                run_id=decision.run_id,
+                step_id=decision.step_id,
+                source=ChangeSource(kind="step", name="beets.import"),
+                created_at=datetime.now(UTC),
+            ),
+        )
+        for cs in built:
+            self.changesets.add(cs)
+            emit("changeset.proposed", proposed_event(cs))
+            outcome = apply_changeset(
+                cs,
+                backend=self.backend,
+                journal=self.journal,
+                store=self.changesets,
+                new_id=new_ulid,
+                now=lambda: datetime.now(UTC),
+                emit=emit,
+                resolved_by=by if isinstance(by, str) else None,
+            )
+            if outcome.state != "applied":
+                emit(
+                    "run.step.log",
+                    {
+                        "stream": "error",
+                        "line": f"numbering the files not on the release was {outcome.state}",
+                    },
+                )
 
     def _propose_suffixes(
         self, decision: ImportDecision, new: AlbumSnapshot, suffixes: dict[str, str]
