@@ -54,6 +54,7 @@ import {
   RetryAlbumButton,
   RetryAllButton,
 } from "../components/RetryAlbum";
+import { UndoAlbumMenu } from "../components/UndoAlbum";
 import {
   count,
   currentOf,
@@ -984,6 +985,9 @@ function AlbumLabel({ item }: { item: QueueItem }) {
       >
         run
       </Anchor>
+      {lane !== null && item.kind !== "import" && (
+        <UndoAlbumMenu runId={item.run_id} album={lane.key} label={lane.label} />
+      )}
     </Group>
   );
 }

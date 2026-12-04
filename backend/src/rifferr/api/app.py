@@ -39,6 +39,7 @@ from rifferr.api.routes import (
     runs,
     scripts,
     triggers,
+    undo,
     workflows,
 )
 from rifferr.api.routes import settings as settings_routes
@@ -316,6 +317,7 @@ def create_api(settings: ApiSettings | None = None) -> FastAPI:
     app.include_router(covers.router)
     app.include_router(ai.router)
     app.include_router(settings_routes.router)
+    app.include_router(undo.router)
     _add_schemas(app, covers.RAW_BODY_SCHEMAS)
 
     @app.get("/healthz", response_model=Health, tags=["health"])

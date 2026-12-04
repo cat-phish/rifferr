@@ -3732,6 +3732,121 @@
         "title": "Decision",
         "type": "object"
       },
+      "DecisionOut": {
+        "additionalProperties": false,
+        "description": "One decision, or one group decision, of the decisions log (UNDO-STEP-6).",
+        "properties": {
+          "albums": {
+            "description": "Album labels",
+            "items": {
+              "type": "string"
+            },
+            "title": "Albums",
+            "type": "array"
+          },
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "By"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "ids": {
+            "description": "The logged decisions it stands for",
+            "items": {
+              "type": "string"
+            },
+            "title": "Ids",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "changeset",
+              "choice",
+              "gate",
+              "cover",
+              "move",
+              "import"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "step_id": {
+            "title": "Step Id",
+            "type": "string"
+          },
+          "undoable": {
+            "title": "Undoable",
+            "type": "boolean"
+          },
+          "why": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Why"
+          }
+        },
+        "required": [
+          "id",
+          "ids",
+          "kind",
+          "step_id",
+          "label",
+          "albums",
+          "by",
+          "at",
+          "undoable"
+        ],
+        "title": "DecisionOut",
+        "type": "object"
+      },
+      "DecisionUndone": {
+        "additionalProperties": false,
+        "properties": {
+          "failed": {
+            "description": "Album: reason",
+            "items": {
+              "type": "string"
+            },
+            "title": "Failed",
+            "type": "array"
+          },
+          "jobs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Jobs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "jobs"
+        ],
+        "title": "DecisionUndone",
+        "type": "object"
+      },
       "DriftedAlbum": {
         "additionalProperties": false,
         "description": "An album whose files do not match the configured path formats (LIBRARY-HUB-6).",
@@ -8629,6 +8744,79 @@
         "title": "RecentImport",
         "type": "object"
       },
+      "ReopenBody": {
+        "additionalProperties": false,
+        "properties": {
+          "force": {
+            "description": "Changed files to move back anyway",
+            "items": {
+              "type": "string"
+            },
+            "title": "Force",
+            "type": "array"
+          },
+          "to_step": {
+            "minLength": 1,
+            "title": "To Step",
+            "type": "string"
+          }
+        },
+        "required": [
+          "to_step"
+        ],
+        "title": "ReopenBody",
+        "type": "object"
+      },
+      "ReopenStep": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "start_over": {
+            "description": "The first step after the import (UNDO-STEP-5)",
+            "title": "Start Over",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "start_over"
+        ],
+        "title": "ReopenStep",
+        "type": "object"
+      },
+      "ReopenTargets": {
+        "additionalProperties": false,
+        "description": "Where an album can be sent back to (UNDO-STEP-4, -5), oldest step first.",
+        "properties": {
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it can't be reopened now",
+            "title": "Problem"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/ReopenStep"
+            },
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "steps"
+        ],
+        "title": "ReopenTargets",
+        "type": "object"
+      },
       "Retried": {
         "additionalProperties": false,
         "properties": {
@@ -10635,6 +10823,25 @@
           }
         },
         "title": "UndoBody",
+        "type": "object"
+      },
+      "UndoDecisionBody": {
+        "additionalProperties": false,
+        "properties": {
+          "ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "title": "UndoDecisionBody",
         "type": "object"
       },
       "ValidateResult": {
@@ -13092,6 +13299,167 @@
         "summary": "Upload Cover",
         "tags": [
           "covers"
+        ]
+      }
+    },
+    "/api/decisions": {
+      "get": {
+        "description": "The latest review decisions, newest first, group decisions as one (UNDO-STEP-6).",
+        "operationId": "decisions_api_decisions_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "profile",
+            "required": true,
+            "schema": {
+              "title": "Profile",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DecisionOut"
+                  },
+                  "title": "Response Decisions Api Decisions Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Decisions",
+        "tags": [
+          "undo"
+        ]
+      }
+    },
+    "/api/decisions/undo": {
+      "post": {
+        "description": "Take back logged decisions: each album goes back to the decision's step with its\nchanges from there on undone (UNDO-STEP-7).",
+        "operationId": "undo_decision_api_decisions_undo_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UndoDecisionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionUndone"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Undo Decision",
+        "tags": [
+          "undo"
         ]
       }
     },
@@ -19316,6 +19684,178 @@
         "summary": "Send Back",
         "tags": [
           "runs"
+        ]
+      }
+    },
+    "/api/runs/{run_id}/lanes/{album_id}/reopen": {
+      "get": {
+        "description": "The steps the album can be sent back to (UNDO-STEP-4, -5).",
+        "operationId": "reopen_targets_api_runs__run_id__lanes__album_id__reopen_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "album_id",
+            "required": true,
+            "schema": {
+              "title": "Album Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReopenTargets"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Reopen Targets",
+        "tags": [
+          "undo"
+        ]
+      },
+      "post": {
+        "description": "Undo the album's changes from ``to_step`` on, then send it back there\n(UNDO-STEP-1 .. -3). The job goes before every other queued job (UNDO-STEP-10).",
+        "operationId": "reopen_api_runs__run_id__lanes__album_id__reopen_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "album_id",
+            "required": true,
+            "schema": {
+              "title": "Album Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReopenBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobQueued"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Reopen",
+        "tags": [
+          "undo"
         ]
       }
     },

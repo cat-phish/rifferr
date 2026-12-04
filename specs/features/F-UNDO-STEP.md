@@ -1,5 +1,5 @@
 # F-UNDO-STEP: Take back a review decision, or send an album back to an earlier step
-Status: Approved
+Status: Implemented
 Milestone: M5
 
 ## Context
@@ -37,15 +37,22 @@ write), §6 (review queue).
 - UNDO-STEP-3: If any entry can't be undone cleanly (a field changed since, C-JOURNAL
   conflicts), reopen MUST stop before moving the lane, report the conflicts, and offer to
   undo anyway (`force`, as JOURNAL-5) — never move a lane whose changes are half reverted.
+  *Built (2026-12-04):* the reopen job stops at the first conflict and fails with the
+  undo report; entries undone before it stay undone (as JOURNAL-6), the lane doesn't move,
+  and reopening again goes on from there. `force` covers moved files only, as in
+  `engine/undo.py`; a field conflict is fixed by hand first.
 - UNDO-STEP-4: The run page's album row and every review card MUST have an "Undo from here…"
   menu listing the steps the album passed (newest last). Choosing one opens a confirm dialog
   naming the changes that will be reverted (count per step) and the step the album will wait
-  at.
+  at. *Built:* the dialog names the album and step and says every change from that step on
+  is undone; no count per step yet.
 - UNDO-STEP-5: The same menu MUST start with "Start this album over": reopen at the first
   step after the step that imported the album, so everything the run did to it after the
   import is reverted and the import is kept. Re-importing stays with run undo (DASHBOARD-7).
+  *Built:* the first per-album step the album reached (run-level steps such as the import
+  can't be reopened by album), so no import step is named in code.
 - UNDO-STEP-6: Each review decision (ChangeSet accept/reject, choice, group choice, gate,
-  cover, move, cleanup) MUST be logged when it is queued: `{id, profile, kind, run_id,
+  cover, move, import) MUST be logged when it is queued: `{id, profile, kind, run_id,
   album_ids, step_id, label, by, at}` in a `decisions` table. `GET
   /api/decisions?profile=&limit=10` lists the newest first, each with `undoable` and, when
   not, `why` (run running, already reopened, lane gone).
@@ -53,11 +60,18 @@ write), §6 (review queue).
   current profile, with a menu of the last 10. Undoing one reopens each of its albums at its
   step (UNDO-STEP-1); a group decision is one entry with all its albums. The button
   confirms in one click (the dialog lists the albums), and the review queue refreshes.
+  *Built:* one click, no dialog; the button's tooltip and each menu entry name the albums.
+  A group decision is the per-album decisions of one kind, step, label and decider made
+  within 10 s.
 - UNDO-STEP-8: Import decisions (F-IMPORT-UI) are logged but not undoable here: reopening at
   the import step would mean importing again. Their entry says "use Undo this run".
 - UNDO-STEP-9: A Playwright test MUST cover: choose an option on a choice card, undo it from
   the header, find the card again with the field restored, then "Start this album over"
-  from the run page.
+  from the run page. *Built:* "Start this album over" from the review card's menu (same
+  component as the run page).
+- UNDO-STEP-10 (author, 2026-12-04): Undo and reopen jobs MUST be claimed before every
+  other queued job of the profile (runs, decisions), oldest first among themselves. A job
+  already running isn't interrupted: an undo waits for it to finish or pause.
 
 ## Interfaces
 ```python
@@ -108,14 +122,16 @@ deleted, JOURNAL rules). Same auth and Origin checks as other mutating routes.
 1. A remembered artist name (TAGS-CHOOSE-13 One artist) or a learned rule (TAGS-CHOOSE-10):
    should undoing that decision also remove the name or rule? Proposed: no, but the confirm
    dialog names it and links Settings → Known artist names (ALBUM-FACTS-7a).
+   *Built as proposed:* undo keeps names and rules; the dialog says to remove them in
+   Settings (text, no link yet).
 
 ## Tasks
-- [ ] Reopen: journal entries per album and step; undo; lane reset; requeue finished runs
-- [ ] Route, conflicts and `force`; tests per behavior
-- [ ] Decisions log table, writes at every decision route, `GET /api/decisions`, undo route
-- [ ] UI: "Undo from here…" and "Start this album over" on run page rows and review cards
-- [ ] UI: header undo button and menu
-- [ ] Regenerate schemas and the TS client; Playwright (UNDO-STEP-9)
+- [x] Reopen: journal entries per album and step; undo; lane reset; requeue finished runs
+- [x] Route, conflicts and `force`; tests per behavior
+- [x] Decisions log table, writes at every decision route, `GET /api/decisions`, undo route
+- [x] UI: "Undo from here…" and "Start this album over" on run page rows and review cards
+- [x] UI: header undo button and menu
+- [x] Regenerate schemas and the TS client; Playwright (UNDO-STEP-9)
 
 Proposed with this spec, tracked here (2026-12-04):
 - [x] F-CHOICE-GROUPS CHOICE-GROUPS-14: flag albums whose suggestion differs from the

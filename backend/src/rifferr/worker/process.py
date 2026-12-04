@@ -31,6 +31,7 @@ from rifferr.appdb import (
     AppCleanupDecisions,
     AppCoverReviews,
     AppDB,
+    AppDecisions,
     AppImportDecisions,
     AppJournal,
     AppLanes,
@@ -132,10 +133,12 @@ from rifferr.worker import editions
 from rifferr.worker.ai import WorkerAI
 from rifferr.worker.cleanup import busy_folders, watched_folders
 from rifferr.worker.gates import (
+    ReopenError,
     cancel_pending_items,
     close_choice,
     gate_albums,
     reject_gate_lanes,
+    reopen_lane,
     settle,
 )
 from rifferr.worker.import_undo import recover_removals, undo_import
@@ -367,6 +370,9 @@ class Worker:
             return
         if job.kind == "undo":
             self._undo(job)
+            return
+        if job.kind == "reopen":
+            self._reopen(job)
             return
         if job.kind == "review_reject":
             self._reject_at_review(job)
@@ -1569,6 +1575,72 @@ class Worker:
         stopped = result.get("stopped_at")
         error = f"undo stopped at journal entry {stopped}" if stopped else None
         self._finish_job(job, "failed" if stopped else "succeeded", error, result)
+
+    # -- reopen (F-UNDO-STEP) ---------------------------------------------------------
+
+    def _reopen(self, job: Job) -> None:
+        """Undo the album's changes from ``to_step`` on, newest first, then put its lane
+        back at ``to_step`` (UNDO-STEP-1). A conflict stops before the lane moves (-3);
+        what was undone stays undone, and reopening again goes on from there."""
+        p = job.payload
+        run_id, album, to_step = str(p.get("run_id")), str(p.get("album")), str(p.get("to_step"))
+        raw_steps = p.get("steps")
+        steps = {str(s) for s in raw_steps} if isinstance(raw_steps, list) else {to_step}
+        by = p.get("by")
+        forced = p.get("force")
+        ctx = UndoContext(
+            backend=self.backend,
+            journal=self.journal,
+            store=self.changesets,
+            new_id=new_ulid,
+            now=lambda: datetime.now(UTC),
+            emitter_for=self._changeset_emitter,
+            by=by if isinstance(by, str) else None,
+            force=frozenset(str(f) for f in forced) if isinstance(forced, list) else frozenset(),
+        )
+        targets = {album}
+        try:
+            for found in self.backend.query(Selection(scope="album", ids=(album,))):
+                targets.update(item.id for item in found.items)
+        except (CapabilityError, QueryError):
+            pass
+
+        def emit_run(type: str, step: str | None, d: dict[str, JsonValue]) -> None:
+            self._changeset_emitter(run_id, step)(type, d)
+
+        result: dict[str, JsonValue] = {}
+        try:
+            outcome = undo_run(run_id, ctx, targets=targets, steps=steps)
+            result = outcome.as_json()
+            if outcome.stopped is not None:
+                self._replan_waiting(None)
+                self._finish_job(
+                    job,
+                    "failed",
+                    f"undo stopped at journal entry {outcome.stopped.entry_id}",
+                    result,
+                )
+                return
+            run = self.db.job_for_run(run_id)
+            if run is None:
+                raise ReopenError(f"run {run_id} is gone")
+            reopen_lane(
+                self.db,
+                run_id,
+                album,
+                to_step,
+                emit_run,
+                payload=dict(run.payload),
+                workflow_hash=run.workflow_hash or "",
+            )
+        except (ReopenError, KeyError, UndoError) as exc:
+            self._finish_job(job, "failed", str(exc), result)
+            return
+        decision = p.get("decision_id")
+        if isinstance(decision, str):
+            AppDecisions(self.db).mark_reopened(decision)
+        self._replan_waiting(None)
+        self._finish_job(job, "succeeded", None, result)
 
     # -- import undo (F-DASHBOARD DASHBOARD-7 .. -9) --------------------------------
 

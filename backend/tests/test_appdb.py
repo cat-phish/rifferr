@@ -124,3 +124,13 @@ def test_IN_PLACE_6a_seen_albums_are_earlier_runs_of_the_same_workflow(tmp_path:
     )
     lanes.save(other, [Lane("4", "D", "done", None)])
     assert lanes.seen(me) == {"1", "2"}
+
+
+def test_UNDO_STEP_10_undo_and_reopen_jobs_are_claimed_first(tmp_path: Path) -> None:
+    db = AppDB(tmp_path / "rifferr.db")
+    run = db.submit("main", payload())  # type: ignore[arg-type]
+    decision = db.submit_job("main", "review_decision", {}, run.run_id)
+    undo = db.submit_job("main", "undo", {}, run.run_id)
+    reopen = db.submit_job("main", "reopen", {}, run.run_id)
+    order = [db.claim_next("main") for _ in range(4)]
+    assert [j.id for j in order if j] == [undo.id, reopen.id, run.id, decision.id]

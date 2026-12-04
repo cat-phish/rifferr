@@ -499,6 +499,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Decisions
+         * @description The latest review decisions, newest first, group decisions as one (UNDO-STEP-6).
+         */
+        get: operations["decisions_api_decisions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/decisions/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo Decision
+         * @description Take back logged decisions: each album goes back to the decision's step with its
+         *     changes from there on undone (UNDO-STEP-7).
+         */
+        post: operations["undo_decision_api_decisions_undo_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/events": {
         parameters: {
             query?: never;
@@ -1833,6 +1874,31 @@ export interface paths {
          *     it. What was already applied stays.
          */
         post: operations["send_back_api_runs__run_id__lanes__album_id__back_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runs/{run_id}/lanes/{album_id}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Reopen Targets
+         * @description The steps the album can be sent back to (UNDO-STEP-4, -5).
+         */
+        get: operations["reopen_targets_api_runs__run_id__lanes__album_id__reopen_get"];
+        put?: never;
+        /**
+         * Reopen
+         * @description Undo the album's changes from ``to_step`` on, then send it back there
+         *     (UNDO-STEP-1 .. -3). The job goes before every other queued job (UNDO-STEP-10).
+         */
+        post: operations["reopen_api_runs__run_id__lanes__album_id__reopen_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3550,6 +3616,54 @@ export interface components {
             decision: "accept" | "reject";
             /** Note */
             note?: string | null;
+        };
+        /**
+         * DecisionOut
+         * @description One decision, or one group decision, of the decisions log (UNDO-STEP-6).
+         */
+        DecisionOut: {
+            /**
+             * Albums
+             * @description Album labels
+             */
+            albums: string[];
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** By */
+            by: string | null;
+            /** Id */
+            id: string;
+            /**
+             * Ids
+             * @description The logged decisions it stands for
+             */
+            ids: string[];
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "changeset" | "choice" | "gate" | "cover" | "move" | "import";
+            /** Label */
+            label: string;
+            /** Step Id */
+            step_id: string;
+            /** Undoable */
+            undoable: boolean;
+            /** Why */
+            why?: string | null;
+        };
+        /** DecisionUndone */
+        DecisionUndone: {
+            /**
+             * Failed
+             * @description Album: reason
+             */
+            failed?: string[];
+            /** Jobs */
+            jobs: string[];
         };
         /**
          * DriftedAlbum
@@ -5558,6 +5672,39 @@ export interface components {
             /** Workflow */
             workflow: string | null;
         };
+        /** ReopenBody */
+        ReopenBody: {
+            /**
+             * Force
+             * @description Changed files to move back anyway
+             */
+            force?: string[];
+            /** To Step */
+            to_step: string;
+        };
+        /** ReopenStep */
+        ReopenStep: {
+            /** Id */
+            id: string;
+            /**
+             * Start Over
+             * @description The first step after the import (UNDO-STEP-5)
+             */
+            start_over: boolean;
+        };
+        /**
+         * ReopenTargets
+         * @description Where an album can be sent back to (UNDO-STEP-4, -5), oldest step first.
+         */
+        ReopenTargets: {
+            /**
+             * Problem
+             * @description Why it can't be reopened now
+             */
+            problem?: string | null;
+            /** Steps */
+            steps: components["schemas"]["ReopenStep"][];
+        };
         /** Retried */
         Retried: {
             /** Run Id */
@@ -6398,6 +6545,11 @@ export interface components {
              * @description Library files to undo although they changed since they were moved; the undo report's changed_files names them
              */
             force?: string[];
+        };
+        /** UndoDecisionBody */
+        UndoDecisionBody: {
+            /** Ids */
+            ids: string[];
         };
         /** ValidateResult */
         ValidateResult: {
@@ -8058,6 +8210,125 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CoverUploaded"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    decisions_api_decisions_get: {
+        parameters: {
+            query: {
+                profile: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecisionOut"][];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    undo_decision_api_decisions_undo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UndoDecisionBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecisionUndone"];
                 };
             };
             /** @description Bad Request */
@@ -12470,6 +12741,128 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LaneOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    reopen_targets_api_runs__run_id__lanes__album_id__reopen_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+                album_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReopenTargets"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    reopen_api_runs__run_id__lanes__album_id__reopen_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+                album_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReopenBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobQueued"];
                 };
             };
             /** @description Bad Request */

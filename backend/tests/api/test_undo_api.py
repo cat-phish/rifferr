@@ -1,0 +1,124 @@
+"""F-UNDO-STEP: the reopen and decisions routes (UNDO-STEP-1, -2, -4 .. -8)."""
+
+from __future__ import annotations
+
+from rifferr.appdb import AppDecisions, AppLanes
+from rifferr.engine import Lane
+from rifferr.trust import workflow_hash
+from tests.api.conftest import Api
+from tests.worker.conftest import wf
+
+SOURCE = wf(
+    "{id: a, uses: test.echo, with: {message: hi}}",
+    "{id: p, uses: test.per-album}",
+    "{id: q, uses: test.per-album}",
+)
+DONE = {"a": "succeeded", "p": "succeeded", "q": "succeeded"}
+
+
+def run_with(api: Api, lane: Lane, state: str = "succeeded") -> str:
+    db = api.state.db
+    run = db.submit(
+        "main", {"source": SOURCE, "vars": {}}, workflow="w", workflow_hash=workflow_hash(SOURCE)
+    ).run
+    AppLanes(db).save(run, [lane])
+    db._conn.execute(  # pyright: ignore[reportPrivateUsage]
+        "UPDATE jobs SET state = ? WHERE run_id = ?", (state, run)
+    )
+    return run
+
+
+async def test_UNDO_STEP_5_targets_are_per_album_steps_first_is_start_over(
+    api: Api,
+) -> None:
+    run = run_with(api, Lane("album-1", "X - One", "done", None, steps=DONE))
+    r = await api.client.get(f"/api/runs/{run}/lanes/album-1/reopen")
+    assert r.status_code == 200
+    assert r.json() == {
+        "steps": [{"id": "p", "start_over": True}, {"id": "q", "start_over": False}],
+        "problem": None,
+    }
+
+
+async def test_UNDO_STEP_1_reopen_queues_a_job_with_the_later_steps(api: Api) -> None:
+    run = run_with(api, Lane("album-1", "X - One", "done", None, steps=DONE))
+    r = await api.client.post(f"/api/runs/{run}/lanes/album-1/reopen", json={"to_step": "p"})
+    assert r.status_code == 202
+    job = api.state.db.job(r.json()["job_id"])
+    assert job is not None
+    assert (job.kind, job.payload["steps"], job.payload["album"]) == (
+        "reopen",
+        ["p", "q"],
+        "album-1",
+    )
+
+
+async def test_UNDO_STEP_2_refused_while_running_and_for_bad_steps(api: Api) -> None:
+    run = run_with(api, Lane("album-1", "X - One", "done", None, steps=DONE))
+    r = await api.client.post(f"/api/runs/{run}/lanes/album-1/reopen", json={"to_step": "a"})
+    assert r.status_code == 400  # runs once for the whole run (the import)
+    busy = run_with(api, Lane("album-1", "X - One", "done", None, steps=DONE), "running")
+    r = await api.client.post(f"/api/runs/{busy}/lanes/album-1/reopen", json={"to_step": "p"})
+    assert r.status_code == 409
+    r = await api.client.get(f"/api/runs/{busy}/lanes/album-1/reopen")
+    assert "running" in r.json()["problem"]
+    failed = run_with(api, Lane("album-1", "X - One", "failed", None, steps=DONE), "failed")
+    r = await api.client.post(f"/api/runs/{failed}/lanes/album-1/reopen", json={"to_step": "p"})
+    assert r.status_code == 409
+    assert "retry it instead" in r.json()["error"]["message"]
+
+
+async def test_UNDO_STEP_6_and_7_decisions_list_groups_and_undoes(api: Api) -> None:
+    run = run_with(api, Lane("album-1", "X - One", "done", None, steps=DONE))
+    AppLanes(api.state.db).save(run, [Lane("album-2", "X - Two", "done", None, steps=DONE)])
+    log = AppDecisions(api.state.db)
+    ids = [
+        log.add(
+            profile="main",
+            kind="choice",
+            run_id=run,
+            album_ids=[a],
+            step_id="q",
+            label="One artist",
+            by="ui",
+        )
+        for a in ("album-1", "album-2")
+    ]
+    log.add(
+        profile="main",
+        kind="import",
+        run_id=run,
+        album_ids=[],
+        step_id="a",
+        label="Import: apply",
+        by="ui",
+    )
+    r = await api.client.get("/api/decisions", params={"profile": "main"})
+    assert r.status_code == 200
+    rows = r.json()
+    assert [(d["kind"], d["undoable"]) for d in rows] == [("import", False), ("choice", True)]
+    assert "Undo this run" in rows[0]["why"]  # UNDO-STEP-8
+    assert sorted(rows[1]["ids"]) == sorted(ids)
+    assert sorted(rows[1]["albums"]) == ["X - One", "X - Two"]
+    r = await api.client.post("/api/decisions/undo", json={"ids": rows[1]["ids"]})
+    assert r.status_code == 202
+    assert len(r.json()["jobs"]) == 2
+    assert r.json()["failed"] == []
+    r = await api.client.post("/api/decisions/undo", json={"ids": [rows[0]["id"]]})
+    assert r.status_code == 409
+
+
+async def test_UNDO_STEP_8_import_decisions_are_logged_but_not_undoable(api: Api) -> None:
+    run = run_with(api, Lane("album-1", "X - One", "done", None, steps=DONE))
+    entry = AppDecisions(api.state.db).add(
+        profile="main",
+        kind="import",
+        run_id=run,
+        album_ids=["album-1"],
+        step_id="a",
+        label="Import: apply",
+        by="ui",
+    )
+    r = await api.client.post("/api/decisions/undo", json={"ids": [entry]})
+    assert r.status_code == 409
+    assert "Undo this run" in r.json()["error"]["message"]

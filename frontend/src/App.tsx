@@ -14,6 +14,7 @@ import { useState, useSyncExternalStore } from "react";
 import { Link, Route, Routes, useLocation, useNavigate } from "react-router";
 import { auth } from "./api/auth";
 import { signOut } from "./api/session";
+import { UndoDecisionButton } from "./components/UndoAlbum";
 import { useProfile, withProfile } from "./hooks/useProfile";
 import { useAppEvents, useReviewQueue, useWorkflowSteps } from "./hooks/useReviewQueue";
 import { OTHER_WORKFLOW, reviewWorkflows, workflowLink } from "./lib/review";
@@ -145,6 +146,7 @@ function Shell({ children }: { children: React.ReactNode }) {
             <Title order={3}>Rifferr</Title>
           </Group>
           <Group gap="sm" wrap="nowrap">
+            <UndoDecisionButton />
             <Select
               aria-label="Profile"
               data-testid="profile"

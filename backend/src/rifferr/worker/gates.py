@@ -10,11 +10,12 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Literal, cast
+from typing import Any, Final, Literal, cast
 
 from pydantic import JsonValue
 
 from rifferr.appdb import (
+    HOLDING_CHANGESETS,
     AppChangeSets,
     AppChoiceReviews,
     AppCleanupDecisions,
@@ -137,6 +138,82 @@ def send_lane_back(db: AppDB, run_id: str, key: str, to_step: str, emit: EmitRun
         "run.step.log", to_step, {"stream": "info", "line": f"{lane.label}: sent back to {to_step}"}
     )
     return settle(db, run_id, emit)
+
+
+class ReopenError(ValueError):
+    """The lane can't be reopened (F-UNDO-STEP UNDO-STEP-2)."""
+
+
+#: Holds a reopen closes for its album alone; the others (a gate, an import or cleanup
+#: decision) may cover other albums too and are decided first (UNDO-STEP-2).
+REOPEN_HOLDS: Final = frozenset({"changeset", "choice", "cover", "move"})
+
+
+def reopen_lane(
+    db: AppDB,
+    run_id: str,
+    key: str,
+    to_step: str,
+    emit: EmitRun,
+    *,
+    payload: dict[str, JsonValue],
+    workflow_hash: str,
+) -> None:
+    """Put a lane back at ``to_step`` after its changes from there on were undone
+    (UNDO-STEP-1): its holds are closed (``resolved_by: reopen:<step>``), and the run
+    resumes it (a waiting run) or is queued again (a finished one, as LANE-RETRY-1)."""
+    store = AppLanes(db)
+    lane = store.load(run_id).get(key)
+    if lane is None:
+        raise KeyError(key)
+    if lane.state not in ("waiting", "done", "rejected"):
+        raise ReopenError(f"album {lane.label} is {lane.state}; only waiting or finished albums")
+    other = [h.kind for h in lane.holds if h.kind not in REOPEN_HOLDS]
+    if other:
+        raise ReopenError(f"album {lane.label} also waits on a {other[0]}; decide that first")
+    resolved = f"reopen:{to_step}"
+    changesets = AppChangeSets(db)
+    for hold in lane.holds:
+        if hold.kind == "changeset":
+            stored = changesets.get(hold.ref)
+            if stored is not None and stored.state in HOLDING_CHANGESETS:
+                changesets.set_state(hold.ref, "rejected", resolved_by=resolved)
+                emit("changeset.rejected", stored.changeset.step_id, {"changeset_id": hold.ref})
+            continue
+        pending: Any = {
+            "choice": AppChoiceReviews,
+            "cover": AppCoverReviews,
+            "move": AppMoveConflicts,
+        }[hold.kind](db)
+        found = pending.get(hold.ref)
+        if found is not None and found.state == "pending":
+            found.state = "cancelled"
+            pending.release(found)
+    before = Lane(
+        lane.key,
+        lane.label,
+        lane.state,
+        lane.position,
+        list(lane.holds),
+        dict(lane.steps),
+        dict(lane.passes),
+    )
+    lane.state, lane.position, lane.holds = "waiting", to_step, []
+    store.save(run_id, [lane])
+    job = db.job_for_run(run_id)
+    if job is not None and job.state in ("failed", "succeeded"):
+        if not db.reopen(run_id, to_step, payload, workflow_hash):
+            store.save(run_id, [before])
+            raise ReopenError(f"run {run_id} changed state; try again")
+    elif job is None or job.state != "waiting_review":
+        store.save(run_id, [before])
+        state = job.state if job else "gone"
+        raise ReopenError(f"run {run_id} is {state}; reopen it once it waits or has finished")
+    emit(
+        "run.step.log", to_step, {"stream": "info", "line": f"{lane.label}: reopened at {to_step}"}
+    )
+    if job.state == "waiting_review":
+        settle(db, run_id, emit)
 
 
 class RetryError(ValueError):

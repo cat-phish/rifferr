@@ -26,12 +26,14 @@ from rifferr.appdb import (
     AppCleanupDecisions,
     AppCoverReviews,
     AppDB,
+    AppDecisions,
     AppImportDecisions,
     AppJournal,
     AppLanes,
     AppMoveConflicts,
     AppPruneDecisions,
     AppReviewGates,
+    DecisionKind,
     GateAlbumsError,
     GateResolvedError,
     ImportResolvedError,
@@ -247,9 +249,83 @@ class WorkerSupervisor:
         if note is not None:
             payload["note"] = note
         cs = stored.changeset
+        if cs.run_id is not None and cs.step_id is not None:
+            albums = [t.target.id for t in cs.targets if t.target.scope == "album"]
+            if cs.album is not None:
+                albums = [cs.album.id]
+            self._log_decision(
+                "changeset",
+                cs.profile,
+                cs.run_id,
+                albums,
+                cs.step_id,
+                "Accept" if accept else "Reject",
+                by,
+            )
         job = self.db.submit_job(cs.profile, "review_decision", payload, cs.run_id)
         await self._wake(cs.profile)
         return job.id
+
+    def _log_decision(
+        self,
+        kind: DecisionKind,
+        profile: str,
+        run_id: str,
+        albums: Sequence[str],
+        step_id: str,
+        label: str,
+        by: str | None,
+    ) -> None:
+        """UNDO-STEP-6: log a decision as it is queued; never fails the decision."""
+        try:
+            AppDecisions(self.db).add(
+                profile=profile,
+                kind=kind,
+                run_id=run_id,
+                album_ids=albums,
+                step_id=step_id,
+                label=label,
+                by=by,
+            )
+        except Exception:  # the log is a convenience; the decision matters
+            log.exception("decision log: can't record a %s decision", kind)
+
+    async def reopen(
+        self,
+        run_id: str,
+        album: str,
+        to_step: str,
+        steps: Sequence[str],
+        *,
+        by: str | None = None,
+        force: Sequence[str] = (),
+        decision_id: str | None = None,
+    ) -> str:
+        """Queue a reopen job (F-UNDO-STEP UNDO-STEP-1): undo ``album``'s changes from
+        ``steps`` (``to_step`` and later), then put its lane back at ``to_step``. The
+        caller has checked the steps. Raises ``KeyError`` (unknown run) or ``ValueError``
+        while the run is queued or running (UNDO-STEP-2)."""
+        if self._shutting_down:
+            raise RuntimeError("server is shutting down")
+        job = self.db.job_for_run(run_id)
+        if job is None:
+            raise KeyError(run_id)
+        if job.state not in ("waiting_review", "succeeded", "failed"):
+            raise ValueError(f"run {run_id} is {job.state}; reopen once it waits or has finished")
+        payload: dict[str, JsonValue] = {
+            "run_id": run_id,
+            "album": album,
+            "to_step": to_step,
+            "steps": list[JsonValue](steps),
+            "by": by,
+        }
+        if force:
+            payload["force"] = list[JsonValue](force)
+        if decision_id is not None:
+            payload["decision_id"] = decision_id
+        queued = self.db.submit_job(job.profile, "reopen", payload, run_id)
+        await self._wake(job.profile)
+        return queued.id
 
     async def repropose(self, changeset_id: str, *, by: str | None = None) -> str:
         """Queue a job that proposes a conflicted ChangeSet again on the current values
@@ -456,6 +532,9 @@ class WorkerSupervisor:
             if set(targets) != set(undecided) and not AppLanes(self.db).load(gate.run_id):
                 raise GateAlbumsError("this run has no lanes; decide the whole gate")
         final = set(targets) == set(undecided)
+        self._log_decision(
+            "gate", gate.profile, gate.run_id, targets, gate.step_id, decision.capitalize(), by
+        )
         held = [e for e in gate.edits if e.album in targets]
         if decision == "continue" and held:
             # REVIEW-15: write the held edits first; the worker then decides the albums.
@@ -632,6 +711,15 @@ class WorkerSupervisor:
             if stray:
                 raise ValueError(f"suffixes for {', '.join(stray)}: not a copy of this decision")
         decision = store.claim(decision_id, "pending-job")
+        self._log_decision(
+            "import",
+            decision.profile,
+            decision.run_id,
+            [decision.album_id] if decision.album_id else [],
+            decision.step_id,
+            f"Import: {action}",
+            by,
+        )
         payload: dict[str, JsonValue] = {
             "decision_id": decision_id,
             "action": action,
@@ -839,6 +927,15 @@ class WorkerSupervisor:
         if decision == "choose" and not sha256:
             raise ValueError("choose needs the chosen image")
         claimed = store.claim(review_id, "pending-job")
+        self._log_decision(
+            "cover",
+            claimed.profile,
+            claimed.run_id,
+            [claimed.album_id],
+            claimed.step_id,
+            "Cover" if decision == "choose" else decision.capitalize(),
+            by,
+        )
         if decision == "choose":
             payload: dict[str, JsonValue] = {
                 "review_id": review_id,
@@ -926,6 +1023,14 @@ class WorkerSupervisor:
                 escape=lambda text: text,
             )  # checked here so a bad request fails at once; the job runs it again
         claimed = store.claim(review_id, "pending-job")
+        if decision == "choose":
+            offer = claimed.option(option) if option is not None else None
+            what = borrowed[0] if borrowed else offer.label if offer else "Custom"
+        else:
+            what = decision.capitalize()
+        self._log_decision(
+            "choice", claimed.profile, claimed.run_id, [claimed.album_id], claimed.step_id, what, by
+        )
         if decision == "choose":
             payload: dict[str, JsonValue] = {
                 "review_id": review_id,
@@ -1017,6 +1122,15 @@ class WorkerSupervisor:
             state = job.state if job is not None else "missing"
             raise ValueError(f"run {found.run_id} is {state}; the conflict can't be decided yet")
         claimed = store.claim(conflict_id, "pending-job")
+        self._log_decision(
+            "move",
+            claimed.profile,
+            claimed.run_id,
+            [claimed.album_id],
+            claimed.step_id,
+            f"Move: {decision}",
+            by,
+        )
         if decision == "retry":
             payload: dict[str, JsonValue] = {"conflict_id": conflict_id, "by": by}
             queued = self.db.submit_job(claimed.profile, "move_retry", payload, claimed.run_id)

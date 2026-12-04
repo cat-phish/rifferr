@@ -21,6 +21,7 @@ import { StatusBadge } from "../components/StatusBadge";
 import { useEventStream } from "../hooks/useEventStream";
 import { useProfile } from "../hooks/useProfile";
 import { stepRows } from "../lib/callGroups";
+import { UndoAlbumMenu } from "../components/UndoAlbum";
 import { RetryAlbumButton } from "../components/RetryAlbum";
 import { duration } from "../lib/format";
 import { count, formatValue, reviewLink, type Value } from "../lib/review";
@@ -234,6 +235,10 @@ function Lanes({ lanes, runId, finished }: { lanes: LaneOut[]; runId: string; fi
                       step={failedAt(lane) ?? ""}
                     />
                   )}
+                  {!lane.key.startsWith("pending:") &&
+                    ["waiting", "done", "rejected"].includes(lane.state) && (
+                      <UndoAlbumMenu runId={runId} album={lane.key} label={lane.label} />
+                    )}
                 </Table.Td>
               </Table.Tr>
             );

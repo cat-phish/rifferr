@@ -273,17 +273,26 @@ def run_entries(journal: Journal, run_id: str) -> list[JournalEntry]:
 
 
 def undo_run(
-    run_id: str, ctx: UndoContext, *, targets: Collection[str] | None = None
+    run_id: str,
+    ctx: UndoContext,
+    *,
+    targets: Collection[str] | None = None,
+    steps: Collection[str] | None = None,
 ) -> RunUndoOutcome:
     """Undo a run's entries newest first, stopping at the first conflict (JOURNAL-6).
 
     With ``targets`` (album and item ids), only entries touching one of them are undone:
-    a gate rejection undoes just its albums (C-LANES LANES-11).
+    a gate rejection undoes just its albums (C-LANES LANES-11). With ``steps``, only
+    entries whose ChangeSet came from one of those steps (F-UNDO-STEP UNDO-STEP-1).
     """
     done: list[UndoOutcome] = []
     for entry in run_entries(ctx.journal, run_id):
         if targets is not None and not any(t.target.id in targets for t in entry.intended):
             continue
+        if steps is not None:
+            stored = ctx.store.get(entry.changeset_id)
+            if stored is None or stored.changeset.step_id not in steps:
+                continue
         outcome = undo_entry(entry.id, ctx)
         if not outcome.undone:
             return RunUndoOutcome(run_id, done, outcome)

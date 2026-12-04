@@ -69,6 +69,7 @@ JobKind = Literal[
     "gate_apply",
     "library_remove",
     "library_promote",
+    "reopen",
 ]
 
 #: ChangeSet states that still hold a suspended run (CHANGESET-7).
@@ -241,11 +242,13 @@ class AppDB:
         return _job(row) if row else None
 
     def claim_next(self, profile: str) -> Job | None:
-        """Atomically move the oldest queued job of ``profile`` to ``running``."""
+        """Atomically move the oldest queued job of ``profile`` to ``running``; undo and
+        reopen jobs first (F-UNDO-STEP UNDO-STEP-10)."""
         row = self._conn.execute(
             "UPDATE jobs SET state = 'running', claimed_at = ? WHERE id = ("
             "  SELECT id FROM jobs WHERE profile = ? AND state = 'queued'"
-            "  ORDER BY created_at, id LIMIT 1"
+            # UNDO-STEP-10: undo and reopen jobs go before everything else queued.
+            "  ORDER BY kind IN ('undo', 'reopen') DESC, created_at, id LIMIT 1"
             ") AND state = 'queued' RETURNING *",
             (_now(), profile),
         ).fetchone()
@@ -2565,4 +2568,91 @@ class AppWorkflowReviews:
             rejections=json.loads(row["rejections"]),
             created_at=row["created_at"],
             inputs_sha256=row["inputs_sha256"],
+        )
+
+
+DecisionKind = Literal["changeset", "choice", "gate", "cover", "move", "import"]
+
+
+class DecisionLogEntry(BaseModel):
+    """One review decision as it was queued (F-UNDO-STEP UNDO-STEP-6)."""
+
+    id: str
+    profile: str
+    kind: DecisionKind
+    run_id: str
+    album_ids: list[str]
+    step_id: str
+    label: str
+    by: str | None = None
+    at: datetime
+    reopened_at: datetime | None = None
+
+
+class AppDecisions:
+    """The decisions log (UNDO-STEP-6): written when a decision job is queued, read by
+    the header's undo menu."""
+
+    def __init__(self, db: AppDB) -> None:
+        self.db = db
+
+    @property
+    def _conn(self) -> sqlite3.Connection:
+        return self.db._conn  # pyright: ignore[reportPrivateUsage]
+
+    def add(
+        self,
+        *,
+        profile: str,
+        kind: DecisionKind,
+        run_id: str,
+        album_ids: Sequence[str],
+        step_id: str,
+        label: str,
+        by: str | None,
+    ) -> str:
+        entry_id = new_ulid()
+        self._conn.execute(
+            "INSERT INTO decisions (id, profile, kind, run_id, album_ids, step_id, label,"
+            " decided_by, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                entry_id,
+                profile,
+                kind,
+                run_id,
+                json.dumps(list(album_ids)),
+                step_id,
+                label,
+                by,
+                _now(),
+            ),
+        )
+        return entry_id
+
+    def get(self, entry_id: str) -> DecisionLogEntry | None:
+        row = self._conn.execute("SELECT * FROM decisions WHERE id = ?", (entry_id,)).fetchone()
+        return self._entry(row) if row else None
+
+    def latest(self, profile: str, limit: int) -> list[DecisionLogEntry]:
+        rows = self._conn.execute(
+            "SELECT * FROM decisions WHERE profile = ? ORDER BY at DESC, id DESC LIMIT ?",
+            (profile, limit),
+        ).fetchall()
+        return [self._entry(r) for r in rows]
+
+    def mark_reopened(self, entry_id: str) -> None:
+        self._conn.execute("UPDATE decisions SET reopened_at = ? WHERE id = ?", (_now(), entry_id))
+
+    def _entry(self, row: sqlite3.Row) -> DecisionLogEntry:
+        return DecisionLogEntry(
+            id=row["id"],
+            profile=row["profile"],
+            kind=row["kind"],
+            run_id=row["run_id"],
+            album_ids=json.loads(row["album_ids"]),
+            step_id=row["step_id"],
+            label=row["label"],
+            by=row["decided_by"],
+            at=row["at"],
+            reopened_at=row["reopened_at"],
         )
