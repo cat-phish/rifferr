@@ -47,7 +47,7 @@ from rifferr.core.workflow.interpolation import (
     interpolate,
 )
 from rifferr.engine.lanes import Lane, counts, failed_step
-from rifferr.engine.steps import is_run_level
+from rifferr.engine.steps import is_run_level, retries_by_album
 from rifferr.engine.undo import run_entries
 from rifferr.trust import workflow_hash
 from rifferr.worker.gates import RetryError, SendBackError, back_targets, last_error
@@ -462,7 +462,7 @@ def run_level_failure(state: ServerState, job: Job | None, lane: Lane) -> bool:
         step_type = state.registry.step_type(spec.uses)
     except KeyError:
         return False
-    return is_run_level(step_type, spec.with_)
+    return is_run_level(step_type, spec.with_) and not retries_by_album(step_type)  # -5a
 
 
 def retry_problem(state: ServerState, job: Job | None, lane: Lane) -> str | None:

@@ -117,6 +117,10 @@ class StepType(Protocol):
     mapping returning a bool (default False). A run-level step runs once per pass even
     before any lane exists, e.g. an import or a ``per: run`` command (C-LANES LANES-6).
 
+    Optional attribute ``retry_by_album: bool`` (default False): a run-level step whose
+    pass with only some lanes does what it would have done for them (it brings no albums
+    in), so its failed lanes can be retried by album (F-LANE-RETRY LANE-RETRY-5a).
+
     Optional attribute ``waits`` (``"apply"`` or ``"always"``, default: never): whether the
     step can put something in the review queue. ``"apply"``: when its ``apply`` is
     ``review`` (or it has ``force_review``). ``"always"``: whatever ``apply`` says, e.g. an
@@ -751,6 +755,11 @@ class StepContext:
 
 def _no_hold(key: str, kind: str, ref: str, label: str | None) -> None:
     raise RuntimeError("this context can't hold lanes")
+
+
+def retries_by_album(step_type: object) -> bool:
+    """LANE-RETRY-5a: a run-level step whose failed lanes may be retried by album."""
+    return getattr(step_type, "retry_by_album", False) is True
 
 
 def is_run_level(step_type: object, with_: Mapping[str, Any]) -> bool:

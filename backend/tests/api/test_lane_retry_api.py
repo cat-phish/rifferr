@@ -164,3 +164,21 @@ async def test_LANE_RETRY_8_retry_all_at_a_step_skips_what_it_cannot_retry(api: 
     assert out["skipped"] == []
     for run in (one, two):
         await api.wait_finished(run)
+
+
+async def test_LANE_RETRY_5a_files_cleanup_failures_are_retried_by_album(
+    api: Api, tmp_path: Path
+) -> None:
+    gone = tmp_path / "moved-away"
+    source = wf(
+        "{id: p, uses: test.per-album}",
+        f"{{id: clean, uses: files.cleanup, with: {{path: '{gone}', missing: skip}}}}",
+    )
+    api.add_workflow("tagging", source)
+    lane = Lane("album-1", "X - One", "failed", None, steps={"p": "succeeded", "clean": "failed"})
+    run = finished_run(api, lane, input=str(gone), source=source)
+    (row,) = [r for r in await pipeline(api) if r["run_id"] == run]
+    assert (row["retryable"], row["reason"]) == (True, None)
+    r = await api.client.post(f"/api/runs/{run}/lanes/album-1/retry", json={})
+    assert r.status_code == 202, r.text
+    assert r.json()["steps"] == ["clean"]

@@ -61,6 +61,16 @@ Retry:
   offers "Import again" for the run's input instead, the same action as the Inbox tab's
   (UI-REFRESH-26, DASHBOARD-1), when the workflow has a watch trigger and the input folder
   still exists (author, 2026-11-29).
+- LANE-RETRY-5a (added 2026-12-04): A `run_level` step type MAY declare
+  `retry_by_album = True` when a pass holding only the retried lanes does what it would have
+  done for them: it works on the run's input or on lanes that already have albums, and
+  brings no albums in. For such a step -5 doesn't apply. Its failed lanes are retried like
+  any other (-1, -6, -8, with `stored` or `current` workflow text), and the resumed pass of
+  that step runs with the retried lanes. `files.cleanup` MUST declare it (its pass cleans
+  `path`, usually `{{ run.input }}`, the same for any lanes). `beets.import` and the other
+  run-level steps don't. Why: lanes that failed in `files.cleanup` after their album was
+  imported and moved had no way to go on: no per-album retry, and no "Import again" because
+  the input folder was gone (author, 2026-12-04: 50 albums stopped at `empty-incoming`).
 
 - LANE-RETRY-8: `POST /api/pipeline/retry {profile, workflow, step_id, workflow_text?: "stored"|"current"}` MUST retry every
   retryable failed lane the "Failed here" table lists for that step (UI-REFRESH-27), as -1
@@ -110,7 +120,8 @@ lane goes on to `final-write` and waits there. The other albums of the run are u
 
 ## Extensibility
 Nothing a plugin overrides. A step type that can't run for one album again declares it the
-way it already does (`run_level = True`), and -5 refuses the retry.
+way it already does (`run_level = True`), and -5 refuses the retry. A run-level step type
+whose pass is safe to repeat for some lanes declares `retry_by_album = True` (-5a).
 
 ## Security & safety
 - Mutating route: Host, Origin and JSON-only checks as every route (F-SECURITY).
@@ -173,3 +184,4 @@ way it already does (`run_level = True`), and -5 refuses the retry.
 - [x] UI: Retry and Retry all buttons with confirmation, Import again for run-level failures, location column (-5 to -8)
 - [x] tests for each behavior ID; Playwright: retry a failed album from the Pipeline tab
 - [x] B-087 → Done
+- [x] `retry_by_album` for run-level steps; `files.cleanup` declares it (LANE-RETRY-5a)
