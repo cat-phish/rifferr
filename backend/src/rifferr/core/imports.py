@@ -163,6 +163,9 @@ class ImportDecision(BaseModel):
     )
     options: dict[str, str | bool] = Field(default_factory=dict[str, str | bool])
     set_fields: dict[str, str] = Field(default_factory=dict[str, str])
+    source_field: str | None = Field(
+        default=None, description="The step's source_field, used when applied (BEETS-IMPORT-21)"
+    )
     state: ImportDecisionState = "pending"
     error: str | None = None
     created_at: datetime

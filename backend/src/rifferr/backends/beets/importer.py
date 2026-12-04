@@ -21,6 +21,7 @@ from beets.util import displayable_path, get_most_common_tags
 
 from rifferr.backends.base import ImportOutcome
 from rifferr.backends.beets.snapshots import album_snapshot
+from rifferr.core.folder_facts import album_folder
 from rifferr.core.imports import FieldComparison, FolderItem, ImportCandidate, ImportQuestion
 from rifferr.core.imports import TrackMatch as TrackMatchOut
 
@@ -43,6 +44,11 @@ class QuietImportSession(importer.ImportSession):
         self.skipped: list[ImportOutcome] = []
         self.duplicates: list[ImportOutcome] = []
         self.stopped = False
+        self.tasks: list[tuple[ImportTask, str | None]] = []
+        """Every album task that reached ``choose_match``, with its folder then, before any
+        copy or move (BEETS-IMPORT-21). The items' common folder, not ``task.paths``:
+        beets may group a lone folder named like a disc ("... [Vinyl 24-96]") with its
+        parent (its multi-disc markers)."""
 
     # -- decisions -------------------------------------------------------------
 
@@ -70,6 +76,7 @@ class QuietImportSession(importer.ImportSession):
 
     def choose_match(self, task: ImportTask) -> AlbumMatch | importer.Action:  # type: ignore[override]
         self._check_stop()
+        self.tasks.append((task, album_folder([os.fsdecode(i.path) for i in task.items])))
         if task.rec == Recommendation.strong and task.candidates:
             return task.candidates[0]  # type: ignore[return-value]
         return self._fallback(task, _paths(task.paths))
@@ -109,6 +116,17 @@ class QuietImportSession(importer.ImportSession):
         return done
 
 
+def record_source(tasks: Sequence[tuple[ImportTask, str | None]], field: str) -> None:
+    """BEETS-IMPORT-21: each imported album gets ``field`` = its original folder name."""
+    for task, folder in tasks:
+        album = getattr(task, "album", None)
+        if album is None or task.skip:
+            continue
+        if folder:
+            album[field] = os.path.basename(folder)
+            album.store()
+
+
 def _paths(paths: Sequence[bytes]) -> str:
     return displayable_path(list(paths), "; ")
 
@@ -142,6 +160,7 @@ class DecidingImportSession(QuietImportSession):
 
     def choose_match(self, task: ImportTask) -> AlbumMatch | importer.Action:  # type: ignore[override]
         self._check_stop()
+        self.tasks.append((task, album_folder([os.fsdecode(i.path) for i in task.items])))
         if not self._ask_all and task.rec == Recommendation.strong and task.candidates:
             return task.candidates[0]  # type: ignore[return-value]
         self._ask(task, "match", list(task.candidates or []))  # type: ignore[arg-type]
@@ -197,6 +216,7 @@ class AppliedImportSession(QuietImportSession):
 
     def choose_match(self, task: ImportTask) -> AlbumMatch | importer.Action:  # type: ignore[override]
         self._check_stop()
+        self.tasks.append((task, album_folder([os.fsdecode(i.path) for i in task.items])))
         if self._candidate_id is None:
             return importer.Action.ASIS
         for match in task.candidates or []:

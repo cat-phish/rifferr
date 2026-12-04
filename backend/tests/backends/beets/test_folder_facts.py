@@ -104,16 +104,27 @@ def vinyl_step() -> tuple[str, str]:
 
 
 @pytest.mark.parametrize(
-    ("album", "notes", "media", "asked", "suggested"),
+    ("album", "notes", "media", "source", "asked", "suggested"),
     [
-        ("Grace", {"Disc 1/lineage.txt": "Audio-Technica cartridge"}, "", True, True),
-        ("Grace", {"rip.log": "Exact Audio Copy, secure mode"}, "", False, False),
-        ("Grace", {}, "Vinyl", True, False),  # beets' media alone: asked, not suggested
-        ("Grace (Vinyl)", {"lineage.txt": "phono preamp"}, "", False, True),  # done already
+        ("Grace", {"Disc 1/lineage.txt": "Audio-Technica cartridge"}, "", "", True, True),
+        ("Grace", {"lineage.txt": "Parks Audio Budgie Phono Preamp"}, "", "", True, True),
+        ("Grace", {"rip.log": "Exact Audio Copy, secure mode"}, "", "", False, False),
+        # "phono" alone is CD release-note text, not a turntable chain
+        ("Grace", {"info.nfo": "Phonographic Copyright (p) Phonogram"}, "", "", False, False),
+        ("Grace", {}, "Vinyl", "", True, False),  # beets' media alone: asked, not suggested
+        ("Grace", {"rip.log": "Exact Audio Copy V1.6"}, "Vinyl", "", False, False),  # CD log
+        ("Grace", {}, "", "Grace [Vinyl 24-96]", True, True),  # BEETS-IMPORT-21 folder name
+        ("Grace (Vinyl)", {"lineage.txt": "phono preamp"}, "", "", False, True),  # done already
     ],
 )
 def test_FOLDER_FACTS_7_reference_vinyl_review(
-    beets_env: BeetsEnv, album: str, notes: dict[str, str], media: str, asked: bool, suggested: bool
+    beets_env: BeetsEnv,
+    album: str,
+    notes: dict[str, str],
+    media: str,
+    source: str,
+    asked: bool,
+    suggested: bool,
 ) -> None:
     from rifferr.steps.tags_choose import with_facts
 
@@ -122,6 +133,8 @@ def test_FOLDER_FACTS_7_reference_vinyl_review(
     with backend.library() as lib:
         (row,) = lib.albums()
         row["album"], row["media"] = album, media
+        if source:
+            row["source_folder"] = source
         row.store()
     (snap,) = backend.query(Selection())
     query, when = vinyl_step()

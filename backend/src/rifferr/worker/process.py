@@ -593,6 +593,7 @@ class Worker:
                 run_id=decision.run_id,
                 options=decision.options,
                 set_fields=decision.set_fields,
+                source_field=decision.source_field,
             )
         except Exception as exc:  # IMPORT-UI-13: stays pending, with the error
             message = (

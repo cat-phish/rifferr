@@ -293,6 +293,7 @@ class LibraryBackend(Protocol):
         run_id: str | None = None,
         options: Mapping[str, str | bool] | None = None,
         set_fields: Mapping[str, str] | None = None,
+        source_field: str | None = None,
         should_stop: Callable[[], bool] | None = None,
         on_decision: Callable[[ImportOutcome], None] | None = None,
     ) -> ImportResult:
@@ -300,6 +301,8 @@ class LibraryBackend(Protocol):
 
         ``options`` override backend importer settings for this import only.
         ``set_fields`` are stored on every imported album and its items (plain strings).
+        ``source_field`` names a flexible attribute that gets each imported album's original
+        folder name (BEETS-IMPORT-21); also for ``import_decided``.
         ``should_stop`` is polled between albums; when it returns True the import stops
         early and returns what was done so far. ``on_decision`` may be called from
         another thread.
@@ -316,6 +319,7 @@ class LibraryBackend(Protocol):
         run_id: str | None = None,
         options: Mapping[str, str | bool] | None = None,
         set_fields: Mapping[str, str] | None = None,
+        source_field: str | None = None,
     ) -> ImportResult:
         """Import the one album folder ``path`` as decided (IMPORT-UI-11).
 

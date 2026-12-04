@@ -62,6 +62,9 @@ steps:
       # untouched files. Tags are written once the album is in staging (`write-tags`).
       # The profile's beets config needs `import: {copy: no, move: no}`.
       options: { write: no }
+      # Keep each album's inbox folder name (BEETS-IMPORT-21): `to-staging` renames the
+      # folder, and the `vinyl` review below looks for "Vinyl" in the original name.
+      source_field: source_folder
   # Move each imported album out of the inbox into staging at once, with every other
   # file in its folder (`artifacts` defaults to all of them): nothing is deleted, so
   # .nfo, .m3u, rip logs, cue sheets and scans all travel with the album (author,
@@ -292,8 +295,10 @@ steps:
       custom: [genres]
   # Checklist line 12, vinyl (C-FOLDER-FACTS, author 2026-11-13 and 2026-12-03): every album
   # that may be a vinyl rip waits here. Vinyl is suggested from the rip notes next to the
-  # audio (the `vinyl_*` folder facts in examples/beets/vinyl-facts.yaml), never from
-  # beets' `media` alone, which often says Vinyl when the files aren't. Vinyl adds
+  # audio (the `vinyl_*` folder facts in examples/beets/vinyl-facts.yaml) or "Vinyl" in the
+  # original folder name (`source_folder`, set by the import) or the current path, never
+  # from beets' `media` alone, which often says Vinyl when the files aren't. An album
+  # with a CD rip log (`cd_log`) isn't asked about for its `media` alone. Vinyl adds
   # " (Vinyl)" to the album name; 24-bit stays in the folder name only (B-046). Skip means
   # not vinyl: nothing changes, `media` included.
   - id: vinyl
@@ -303,12 +308,16 @@ steps:
         rf_vinyl_txt:1.. ^album::[(]Vinyl[)]$ ,
         rf_vinyl_log:1.. ^album::[(]Vinyl[)]$ ,
         rf_vinyl_nfo:1.. ^album::[(]Vinyl[)]$ ,
-        media::(?i)vinyl ^album::[(]Vinyl[)]$ ,
+        media::(?i)vinyl rf_cd_log:0 ^album::[(]Vinyl[)]$ ,
+        source_folder::(?i)vinyl ^album::[(]Vinyl[)]$ ,
         path::(?i)vinyl ^album::[(]Vinyl[)]$
-      show: [album, media, rf_vinyl_txt, rf_vinyl_log, rf_vinyl_nfo]
+      show: [album, media, source_folder, rf_vinyl_txt, rf_vinyl_log, rf_vinyl_nfo, rf_cd_log]
       options:
         - label: Vinyl
-          suggest: { when: "rf_vinyl_txt:1.. , rf_vinyl_log:1.. , rf_vinyl_nfo:1.." }
+          suggest:
+            when: >-
+              rf_vinyl_txt:1.. , rf_vinyl_log:1.. , rf_vinyl_nfo:1.. ,
+              source_folder::(?i)vinyl , path::(?i)vinyl
           actions:
             - when: "^album::[(]Vinyl[)]$"
               set: { album: "$album (Vinyl)" }

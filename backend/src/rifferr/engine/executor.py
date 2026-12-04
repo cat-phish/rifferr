@@ -1373,6 +1373,7 @@ class Engine:
             match_thresholds=state.backend.match_thresholds(),
             options=dict(options.options),
             set_fields=dict(options.set_fields),
+            source_field=options.source_field,
             created_at=now,
             deadline=now + options.timeout if options.timeout is not None else None,
             on_timeout=options.on_timeout,

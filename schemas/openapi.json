@@ -4775,6 +4775,18 @@
             "title": "Set Fields",
             "type": "object"
           },
+          "source_field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The step's source_field, used when applied (BEETS-IMPORT-21)",
+            "title": "Source Field"
+          },
           "state": {
             "default": "pending",
             "enum": [

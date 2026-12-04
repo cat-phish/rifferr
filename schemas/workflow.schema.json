@@ -1543,6 +1543,20 @@
           "description": "Fields stored on every imported album and its items (beets set_fields)",
           "title": "Set",
           "type": "object"
+        },
+        "source_field": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Flexible attribute that stores each imported album's original folder name, e.g. source_folder (BEETS-IMPORT-21); never written to the files",
+          "title": "Source Field"
         }
       },
       "required": [

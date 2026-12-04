@@ -32,8 +32,17 @@ F-IMPORT-UI in M2. Prior art: beets-flask's `ImportSession` subclass (MIT).
 - BEETS-IMPORT-18: A profile's beets config that runs code MUST be loaded only when trusted. Code means `pluginpath` non-empty, or the plugins `inline` or `hook`, read as plain YAML from `config.yaml` and its `include:` files. The worker MUST load it only if the SHA-256 over those files (prefixed `rifferr beets-config v1`) is trusted for that profile in `trusted_files` (SECURITY-14); otherwise the worker MUST fail to start with a message naming the keys and `rifferr trust-config PROFILE`. The check runs before `config.load` and receives the decision through the backend factory's `config_trusted` callback (BACKEND-13).
 - BEETS-IMPORT-20: The backend MUST report through `plugin_problems()` each plugin its config names that couldn't be loaded (beets only logs `** error loading plugin` and carries on). The worker MUST log each as a warning when it starts, and every `beets.import` step MUST write it to the run log as a `warning:` line, pointing to the `rifferr[plugins]` extra and `uv run --with`. Rifferr's optional extras `chroma`, `lastgenre`, `discogs` and `plugins` pass through beets' own extras for those plugins (B-067, 2026-11-20).
 - BEETS-IMPORT-19: The backend MUST report through `lookup_problem()` when album lookups can't find candidates for any folder. beets: no metadata source plugin is loaded (in beets 2.x MusicBrainz is the `musicbrainz` plugin, loaded by itself only when the config has no `plugins:` list). Then the worker MUST log a warning when it starts, and every `beets.import` step MUST write a `warning:` line to the run log naming the `musicbrainz` plugin. The import still runs (B-069, 2026-11-20).
+- BEETS-IMPORT-21: With `with.source_field: <name>`, every album the step imports, and every
+  album an import decision of the step imports (IMPORT-UI-11), MUST get the flexible
+  attribute `<name>` set to the name of the album's folder at import time: its last path
+  part, the disc folders' parent for a multi-disc album. It is set inside the import, like
+  the run marker, and never written to the files. A name that is a beets field MUST fail
+  the import with a message; names starting with `rf_` are a validation error. Without
+  `source_field` nothing is set. (Author, 2026-12-03: a "Vinyl" in the inbox folder name is
+  lost once `to-staging` renames the folder.)
 
 Note (2026-11-13, C-LANES): `beets.import` is `run_level` (LANES-6). It runs before any lane exists, and each album it imports gets a lane at the next step (LANES-1).
+
 
 ## Interfaces
 ```python
@@ -103,6 +112,7 @@ Note (2026-11-13, F-IMPORT-UI): `mode` now accepts `quiet`, `auto` and `interact
 - (2026-11-18, audit SEC-08) For trusted unattended runs, should a destructive `duplicate_action` become an import decision unless the step sets an explicit opt-in? Should removed albums and paths be logged as a run event?
 - (2026-11-18, audit SEC-65) Should `move` alone be trust-gated? It would need a trust confirm for every untrusted import workflow that moves files.
 - (2026-11-18, audit SEC-62) Which commands count as code for BEETS-IMPORT-18: `convert`, `badfiles`, `play` and `replaygain` command backends are not counted now. The UI has no button for `trust-config` yet (API and CLI only).
+- (2026-12-03) Keep the source folder name for later steps? **Answered (author, 2026-12-03):** yes, BEETS-IMPORT-21.
 
 ## Tasks
 - [x] config + plugin loading module and contract tests

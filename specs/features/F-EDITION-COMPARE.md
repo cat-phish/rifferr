@@ -156,7 +156,7 @@ signals:
     priority: 30
     when:
       any:
-        - log: '(?i)turntable|cartridge|phono|tonearm|armwand|moving (magnet|coil)|stylus|needle ?drop'
+        - log: '(?i)turntable|cartridge|\bphono[ -]?pre(amp)?\b|tonearm|armwand|moving (magnet|coil)|stylus|needle ?drop'
         - folder: '(?i)\bvinyl\b'
   - name: deluxe
     label: Deluxe Edition

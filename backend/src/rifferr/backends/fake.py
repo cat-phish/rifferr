@@ -751,6 +751,7 @@ class FakeBackend:
         run_id: str | None = None,
         options: Mapping[str, str | bool] | None = None,
         set_fields: Mapping[str, str] | None = None,
+        source_field: str | None = None,
         should_stop: Callable[[], bool] | None = None,
         on_decision: Callable[[ImportOutcome], None] | None = None,
     ) -> ImportResult:
@@ -794,7 +795,11 @@ class FakeBackend:
             if mode != "quiet" and candidates:
                 fields.update(candidates[0].get("fields") or {})
             album = self._add_imported(
-                folder if "_folder" in raw else key, fields, run_id, set_fields
+                folder if "_folder" in raw else key,
+                fields,
+                run_id,
+                set_fields,
+                (source_field, folder) if source_field else None,
             )
             imported.append(album)
             report(ImportOutcome(path=album.path or key, outcome="imported"))
@@ -807,8 +812,11 @@ class FakeBackend:
         fields: Mapping[str, Any],
         run_id: str | None,
         set_fields: Mapping[str, str] | None,
+        source: tuple[str, str] | None = None,
     ) -> AlbumSnapshot:
         spec = {"path": path, **fields, **(set_fields or {})}
+        if source is not None:  # BEETS-IMPORT-21: (field, original folder)
+            spec[source[0]] = posixpath.basename(source[1].rstrip("/"))
         if run_id is not None:
             spec[RUN_MARKER] = run_id
         return self.add_album(spec)
@@ -876,6 +884,7 @@ class FakeBackend:
         run_id: str | None = None,
         options: Mapping[str, str | bool] | None = None,
         set_fields: Mapping[str, str] | None = None,
+        source_field: str | None = None,
     ) -> ImportResult:
         self._need("import_decisions")
         folder = str(path)
@@ -908,7 +917,8 @@ class FakeBackend:
             for album in [a for a in self._albums if a.fields.get("album") == fields.get("album")]:
                 self.remove_album(album.id)
         del self._questions[folder]
-        album = self._add_imported(folder, fields, run_id, set_fields)
+        source = (source_field, folder) if source_field else None
+        album = self._add_imported(folder, fields, run_id, set_fields, source)
         return ImportResult(imported=[album])
 
     def lookup(

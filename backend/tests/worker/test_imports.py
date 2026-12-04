@@ -453,3 +453,26 @@ async def test_UI_REFRESH_6_decision_carries_the_backends_match_thresholds(
     job = await h.supervisor.lookup_import(h.decision().id)
     assert await h.job_done(job) == "succeeded"
     assert h.decision().match_thresholds is None
+
+
+async def test_BEETS_IMPORT_21_source_field_reaches_strong_and_decided_imports(
+    h: ImportHarness,
+) -> None:
+    await h.waiting_import(wf(import_step(source_field="source_folder"), AFTER))
+    decision = h.decision()
+    assert decision.source_field == "source_folder"
+    job = await h.supervisor.decide_import(
+        decision.id, "candidate", candidate_id="MusicBrainz:b1", by="ui"
+    )
+    assert await h.job_done(job) == "succeeded"
+    folders = sorted(str(a.fields.get("source_folder")) for a in h.backend.query(Selection()))
+    assert folders == ["A", "b-folder"]
+
+
+def test_BEETS_IMPORT_21_source_field_cannot_be_a_fact() -> None:
+    from pydantic import ValidationError
+
+    from rifferr.steps.beets_import import BeetsImportParams
+
+    with pytest.raises(ValidationError, match="can't start with rf_"):
+        BeetsImportParams.model_validate({"path": "/in", "source_field": "rf_x"})

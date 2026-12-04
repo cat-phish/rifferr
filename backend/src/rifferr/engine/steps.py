@@ -176,6 +176,8 @@ class ImportOptions:
     options: Mapping[str, str | bool] = field(default_factory=dict[str, str | bool])
     """The step's importer options, used again when the decision is applied."""
     set_fields: Mapping[str, str] = field(default_factory=dict[str, str])
+    source_field: str | None = None
+    """BEETS-IMPORT-21: the flexible attribute for the album's original folder name."""
     timeout: timedelta | None = None
     on_timeout: TimeoutAction = "skip"
 

@@ -9,6 +9,7 @@ so nothing talks to MusicBrainz.
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +18,7 @@ import pytest
 from rifferr.backends.beets import BeetsBackend, config
 from rifferr.core.imports import ImportApplyError
 from rifferr.core.selection import Selection
-from tests.backends.beets.conftest import BASE_CONFIG, BeetsEnv
+from tests.backends.beets.conftest import BASE_CONFIG, FIXTURES, BeetsEnv
 
 RUN = "01RUNIMPORTUI000000000001"
 PLUGINS = Path(__file__).parent / "beetsplug"
@@ -200,9 +201,6 @@ def test_IMPORT_UI_3_duplicate_with_ask_becomes_a_question(beets_env: BeetsEnv) 
     b.import_folder(beets_env.inbox, "auto", None, run_id=RUN)
     second = beets_env.root / "second"
     second.mkdir()
-    import shutil
-
-    from tests.backends.beets.conftest import FIXTURES
 
     shutil.copytree(FIXTURES / "album-flac", second / "album-flac")
     result = b.import_folder(
@@ -234,9 +232,6 @@ WEAK_ONLY = "match:\n  strong_rec_thresh: 0.0\n"
 def test_IMPORT_UI_21_applied_match_that_duplicates_becomes_a_question(
     beets_env: BeetsEnv,
 ) -> None:
-    import shutil
-
-    from tests.backends.beets.conftest import FIXTURES
 
     b = backend(beets_env, [EXACT], WEAK_ONLY)
     beets_env.inbox_album(name="first")
@@ -339,3 +334,42 @@ def test_UI_REFRESH_19_tracks_carry_beets_track_penalties(beets_env: BeetsEnv) -
     assert first.track_before is not None
     assert first.length_before is not None
     assert first.artist_after == "Nobody"
+
+
+def test_BEETS_IMPORT_21_source_folder_name_on_a_strong_import(beets_env: BeetsEnv) -> None:
+    b = backend(beets_env, [EXACT])
+    # A lone folder named like a disc ("Vinyl 2…") that beets groups with its parent.
+    beets_env.inbox_album(name="Fixture [Vinyl 24-96]")
+    (album,) = b.import_folder(
+        beets_env.inbox, "auto", None, run_id=RUN, source_field="source_folder"
+    ).imported
+    assert album.fields["source_folder"] == "Fixture [Vinyl 24-96]"
+
+
+def test_BEETS_IMPORT_21_source_folder_name_on_a_decided_import(beets_env: BeetsEnv) -> None:
+    b = backend(beets_env, [EXACT], WEAK_ONLY)
+    beets_env.inbox_album(name="Other (Vinyl)")
+    (q,) = b.import_folder(beets_env.inbox, "auto", None, run_id=RUN).questions
+    (album,) = b.import_decided(
+        Path(q.path),
+        "candidate",
+        fingerprint=q.fingerprint,
+        candidate_id="RifferrFixture:exact",
+        run_id=RUN,
+        source_field="source_folder",
+    ).imported
+    assert album.fields["source_folder"] == "Other (Vinyl)"
+
+
+def test_BEETS_IMPORT_21_beets_field_is_refused(beets_env: BeetsEnv) -> None:
+    b = backend(beets_env, [EXACT])
+    beets_env.inbox_album()
+    with pytest.raises(ImportApplyError, match="source_field 'album' is a beets field"):
+        b.import_folder(beets_env.inbox, "auto", None, run_id=RUN, source_field="album")
+
+
+def test_BEETS_IMPORT_21_nothing_set_without_source_field(beets_env: BeetsEnv) -> None:
+    b = backend(beets_env, [EXACT])
+    beets_env.inbox_album()
+    (album,) = b.import_folder(beets_env.inbox, "auto", None, run_id=RUN).imported
+    assert "source_folder" not in album.fields

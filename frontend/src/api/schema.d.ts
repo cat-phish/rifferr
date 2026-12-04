@@ -3811,6 +3811,11 @@ export interface components {
                 [key: string]: string;
             };
             /**
+             * Source Field
+             * @description The step's source_field, used when applied (BEETS-IMPORT-21)
+             */
+            source_field?: string | null;
+            /**
              * State
              * @default pending
              * @enum {string}

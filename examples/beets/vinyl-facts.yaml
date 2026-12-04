@@ -9,15 +9,22 @@
 # What shows a vinyl rip (author's library, 2026-12-03): the rip notes ("lineage.txt",
 # "record info.txt", "vinyl rip.txt") describe the turntable chain, often without the word
 # "vinyl": turntable, cartridge, tonearm/armwand, phono preamp, moving magnet/coil.
-# CD rip logs (EAC, XLD) don't use these words.
+# "phono" counts only as "phono pre"/"phono preamp": alone it also matches "Phonographic
+# Copyright" and "Phonogram" in CD release notes.
+#
+# `cd_log` counts CD rip logs. An album with one is a CD rip, so beets' `media: Vinyl`
+# alone doesn't send it to the vinyl review.
 rifferr:
   folder_facts:
     vinyl_txt:
       glob: "*.txt"
-      contains: '(?i)turntable|cartridge|phono|tonearm|armwand|moving (magnet|coil)|stylus|needle ?drop'
+      contains: '(?i)turntable|cartridge|\bphono[ -]?pre(amp)?\b|tonearm|armwand|moving (magnet|coil)|stylus|needle ?drop'
     vinyl_log:
       glob: "*.log"
-      contains: '(?i)turntable|cartridge|phono|tonearm|armwand|moving (magnet|coil)|stylus|needle ?drop'
+      contains: '(?i)turntable|cartridge|\bphono[ -]?pre(amp)?\b|tonearm|armwand|moving (magnet|coil)|stylus|needle ?drop'
     vinyl_nfo:
       glob: "*.nfo"
-      contains: '(?i)turntable|cartridge|phono|tonearm|armwand|moving (magnet|coil)|stylus|needle ?drop'
+      contains: '(?i)turntable|cartridge|\bphono[ -]?pre(amp)?\b|tonearm|armwand|moving (magnet|coil)|stylus|needle ?drop'
+    cd_log:
+      glob: "*.log"
+      contains: '(?i)exact audio copy|x lossless decoder|cuetools'

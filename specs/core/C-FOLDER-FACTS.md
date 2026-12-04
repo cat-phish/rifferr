@@ -57,9 +57,9 @@ beets config (the profile's):
 rifferr:
   folder_facts:
     # Turntable-chain words from the author's vinyl rip notes (2026-12-03)
-    vinyl_txt: { glob: "*.txt", contains: "(?i)turntable|cartridge|phono|tonearm|armwand|moving (magnet|coil)|stylus|needle ?drop" }
-    vinyl_log: { glob: "*.log", contains: "(?i)turntable|cartridge|phono|tonearm|armwand|moving (magnet|coil)|stylus|needle ?drop" }
-    vinyl_nfo: { glob: "*.nfo", contains: "(?i)turntable|cartridge|phono|tonearm|armwand|moving (magnet|coil)|stylus|needle ?drop" }
+    vinyl_txt: { glob: "*.txt", contains: "(?i)turntable|cartridge|\bphono[ -]?pre(amp)?\b|tonearm|armwand|moving (magnet|coil)|stylus|needle ?drop" }
+    vinyl_log: { glob: "*.log", contains: "(?i)turntable|cartridge|\bphono[ -]?pre(amp)?\b|tonearm|armwand|moving (magnet|coil)|stylus|needle ?drop" }
+    vinyl_nfo: { glob: "*.nfo", contains: "(?i)turntable|cartridge|\bphono[ -]?pre(amp)?\b|tonearm|armwand|moving (magnet|coil)|stylus|needle ?drop" }
 ```
 ```python
 class FolderFact(BaseModel):
@@ -130,6 +130,10 @@ a pathological regex is bounded by the read limit.
      turntable, cartridge (or "cart"), tonearm/arm/armwand, phono preamp, moving
      magnet/coil. Some also give pressing and matrix details. The example config matches
      that chain, not the word "vinyl".
+     "phono" only as "phono pre"/"phono preamp": on its own it matches "Phonographic
+     Copyright" and "Phonogram" in CD release notes (2026-12-03).
+   - A CD rip log (EAC, XLD, CUETools) beside the audio means beets' `media: Vinyl` is wrong:
+     the example review leaves such albums out (`cd_log` fact, author 2026-12-03).
    - The folder name sometimes says it: `[Vinyl 24-96]`, `(Vinyl 24-bit)`. The example
      review's query includes `path::(?i)vinyl` for that.
 4. Anthology: same suffix style as Compilation (" (Anthology)"), and does it set

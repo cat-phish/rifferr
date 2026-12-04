@@ -53,6 +53,7 @@ from rifferr.backends.beets.importer import (
     DecidingImportSession,
     LookupSession,
     QuietImportSession,
+    record_source,
 )
 from rifferr.backends.beets.snapshots import (
     album_snapshot,
@@ -787,6 +788,7 @@ class BeetsBackend:
         run_id: str | None = None,
         options: Mapping[str, str | bool] | None = None,
         set_fields: Mapping[str, str] | None = None,
+        source_field: str | None = None,
         should_stop: Callable[[], bool] | None = None,
         on_decision: Callable[[ImportOutcome], None] | None = None,
     ) -> ImportResult:
@@ -794,6 +796,7 @@ class BeetsBackend:
         ``interactive`` leave albums that need a person in ``questions`` (F-IMPORT-UI).
         Without ``run_id`` a fresh id still marks the albums, so the result can list them."""
         self._writable("import")
+        _check_source_field(source_field)
         marker = run_id or new_ulid()
         report = on_decision or (lambda d: None)
         settings = self._import_settings(options, set_fields, marker)
@@ -819,6 +822,8 @@ class BeetsBackend:
                     report=report,
                 )
             session.run()
+            if source_field:
+                record_source(session.tasks, source_field)
             imported = [
                 album_snapshot(a) for a in lib.albums([_run_term(marker)]) if a.id not in before
             ]
@@ -859,9 +864,11 @@ class BeetsBackend:
         run_id: str | None = None,
         options: Mapping[str, str | bool] | None = None,
         set_fields: Mapping[str, str] | None = None,
+        source_field: str | None = None,
     ) -> ImportResult:
         """Apply an import decision to the one folder ``path`` (IMPORT-UI-11)."""
         self._writable("import")
+        _check_source_field(source_field)
         if action == "skip":  # imports nothing, so a changed or missing folder doesn't matter
             return ImportResult(
                 skipped=[SkippedFolder(path=str(path), reason="skipped by decision")]
@@ -893,6 +900,8 @@ class BeetsBackend:
                 report=lambda d: None,
             )
             session.run()
+            if source_field:
+                record_source(session.tasks, source_field)
             imported = [
                 album_snapshot(a) for a in lib.albums([_run_term(marker)]) if a.id not in before
             ]
@@ -963,6 +972,13 @@ def _album_mode(args: list[str]) -> bool:
         if arg == "--album" or (re.fullmatch(r"-[A-Za-z]+", arg) and "a" in arg):
             return True
     return False
+
+
+def _check_source_field(field: str | None) -> None:
+    """BEETS-IMPORT-21: the source folder goes in a flexible attribute, never a beets field."""
+    fixed = {*Album._fields, *Item._fields}  # pyright: ignore[reportPrivateUsage]
+    if field is not None and field in fixed:
+        raise ImportApplyError(f"source_field {field!r} is a beets field; use a new name")
 
 
 def _run_term(run_id: str) -> str:

@@ -10,7 +10,7 @@ import os
 from pathlib import Path
 from typing import Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from rifferr.backends.base import BackendCapabilities, ImportOutcome
 from rifferr.core.duration import Duration, parse_duration
@@ -59,6 +59,20 @@ class BeetsImportParams(BaseModel):
         description="Fields stored on every imported album and its items (beets set_fields)",
     )
     options: ImporterOptions = Field(default_factory=ImporterOptions)
+    source_field: str | None = Field(
+        default=None,
+        pattern=r"^[a-z][a-z0-9_]*$",
+        description="Flexible attribute that stores each imported album's original folder "
+        "name, e.g. source_folder (BEETS-IMPORT-21); never written to the files",
+    )
+
+    @field_validator("source_field")
+    @classmethod
+    def _not_a_fact(cls, value: str | None) -> str | None:
+        if value is not None and value.startswith("rf_"):
+            raise ValueError("source_field can't start with rf_ (album facts, C-ALBUM-FACTS)")
+        return value
+
     decision_timeout: Duration | None = Field(
         default=None,
         description="Decide an unanswered import decision with on_timeout after this long "
@@ -125,12 +139,14 @@ class BeetsImportStep:
             run_id=ctx.run_id,
             options=params.options.overrides(),
             set_fields=params.set,
+            source_field=params.source_field,
             should_stop=lambda: ctx.cancelled,
             on_decision=report,
         )
         how = ImportOptions(
             options=params.options.overrides(),
             set_fields=dict(params.set),
+            source_field=params.source_field,
             timeout=parse_duration(params.decision_timeout) if params.decision_timeout else None,
             on_timeout=params.on_timeout,
         )
