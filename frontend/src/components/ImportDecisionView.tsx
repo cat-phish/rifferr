@@ -502,7 +502,6 @@ function TrackTable({
   const mapping = [...(candidate.mapping ?? [])].sort((a, b) => (a.track ?? 0) - (b.track ?? 0));
   const missing = candidate.missing ?? [];
   const unmatched = candidate.unmatched ?? [];
-  const fold = useFold(mapping);
   // An artist column only when beets sees a track artist differ (various artists).
   const artists = mapping.some((m) => (m.penalties ?? []).includes("track_artist"));
   return (
@@ -526,7 +525,9 @@ function TrackTable({
           </Table.Tr>
         </Table.Thead>
         <Table.Tbody>
-          {fold.shown.map((m) => {
+          {/* Every track, never folded: albums are rarely longer than the candidate list
+              beside them (UI-REFRESH-12a). */}
+          {mapping.map((m) => {
             const before = m.title_before ?? "";
             const after = m.title_after ?? "";
             const penalties = m.penalties ?? [];
@@ -581,7 +582,6 @@ function TrackTable({
           })}
         </Table.Tbody>
       </Table>
-      {fold.control}
       {missing.length > 0 && (
         <Text size="sm" style={WARNING} data-testid="missing-tracks">
           ⚠ Missing tracks (no file): {missing.join(", ")}

@@ -447,3 +447,18 @@ test("EDITION_COMPARE_6 a duplicate without a verdict shows no panel", async () 
   await screen.findByTestId("duplicates");
   expect(screen.queryByTestId("edition-panel")).not.toBeInTheDocument();
 });
+
+test("UI_REFRESH_12a the track comparison shows every track, unfolded", async () => {
+  const mapping = Array.from({ length: 12 }, (_, i) => ({
+    item: `/in/Live/${String(i + 1)}.flac`,
+    title_before: `t${String(i + 1)}`,
+    title_after: `Track ${String(i + 1)}`,
+    track: i + 1,
+    length: 60,
+  }));
+  setup(decision({ candidates: [candidate("c1", 0.05, { tracks: 12, mapping })] }));
+  renderApp("/review?profile=main");
+  const tracks = within(await screen.findByTestId("queue-item")).getByTestId("track-table");
+  expect(tracks).toHaveTextContent("Track 12");
+  expect(within(tracks).queryByRole("button", { name: /Show all/ })).toBeNull();
+});
