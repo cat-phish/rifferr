@@ -157,6 +157,34 @@ def add_name(path: Path, name: str) -> str:
     return f"{path.name}: added {name!r} to names"
 
 
+def remove_name(path: Path, name: str) -> str:
+    """Remove every ``names`` entry equal to ``name`` (ignoring case and outer spaces, as
+    ALBUM-FACTS-8a matches), keeping comments, order and ``joiners`` (ALBUM-FACTS-7a)."""
+    yaml = YAML()
+    yaml.preserve_quotes = True
+    try:
+        doc: Any = yaml.load(path.read_text(encoding="utf-8")) if path.exists() else None
+    except (OSError, YAMLError) as exc:
+        raise ValueError(f"artist names file {path}: {exc}") from None
+    names: Any = doc.get("names") if isinstance(doc, CommentedMap) else None
+    wanted = name.strip().casefold()
+    hits = (
+        [i for i, n in enumerate(names) if str(n).strip().casefold() == wanted]
+        if isinstance(names, CommentedSeq)
+        else []
+    )
+    if not hits:
+        return f"{path.name}: {name!r} is not a known name"
+    assert isinstance(names, CommentedSeq)
+    for i in reversed(hits):
+        del names[i]
+    out = io.StringIO()
+    yaml.dump(doc, out)
+    atomic_write(path, out.getvalue().encode("utf-8"))
+    _cache.pop(path, None)
+    return f"{path.name}: removed {name!r} from names"
+
+
 def field_types() -> dict[str, Any]:
     """Integer types for every fact the plugin can know of in advance."""
     names = [*BUILT_IN]

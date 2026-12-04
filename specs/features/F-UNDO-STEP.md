@@ -120,5 +120,5 @@ deleted, JOURNAL rules). Same auth and Origin checks as other mutating routes.
 Proposed with this spec, tracked here (2026-12-04):
 - [x] F-CHOICE-GROUPS CHOICE-GROUPS-14: flag albums whose suggestion differs from the
       group's; Vitest
-- [ ] C-ALBUM-FACTS ALBUM-FACTS-7a: Known artist names in Settings (list, add, remove);
+- [x] C-ALBUM-FACTS ALBUM-FACTS-7a: Known artist names in Settings (list, add, remove);
       beets contract test (comments kept); API and Vitest tests

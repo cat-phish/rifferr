@@ -60,6 +60,22 @@ def test_TAGS_CHOOSE_13_without_a_rules_file_says_how_to_set_one(beets_env: Beet
         backend.add_artist_name("AC/DC")
 
 
+def test_ALBUM_FACTS_7a_remove_artist_name_keeps_comments_and_joiners(
+    beets_env: BeetsEnv,
+) -> None:
+    path = beets_env.beetsdir / "artist-names.yaml"
+    path.write_text(RULES)
+    backend = beets_env.backend("rifferr:\n  artist_names: artist-names.yaml\n")
+    backend.add_artist_name("AC/DC")
+    assert "removed" in backend.remove_artist_name("  simon & GARFUNKEL ")  # case, spaces
+    text = path.read_text()
+    assert text.startswith("# known bands")
+    assert backend.artist_names().names == ("AC/DC",)
+    assert backend.artist_names().joiners == (" & ", "/")
+    assert "not a known name" in backend.remove_artist_name("Nobody")
+    assert backend.artist_names_file() == str(path)
+
+
 def test_TAGSCRIPT_9_split_by_joiners_uses_the_profile_rules(beets_env: BeetsEnv) -> None:
     (beets_env.beetsdir / "artist-names.yaml").write_text(RULES)
     backend = beets_env.backend("rifferr:\n  artist_names: artist-names.yaml\n")

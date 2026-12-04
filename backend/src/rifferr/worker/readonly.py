@@ -270,6 +270,8 @@ class ReadOnlyWorker:
             return album_art(self.backend, request)
         if kind == "albums.cover_query":  # F-COVER-PICKER COVER-PICKER-2, -14
             return album_cover_query(self.backend, request)
+        if kind in ("names.list", "names.add", "names.remove"):  # ALBUM-FACTS-7a
+            return artist_names(self.backend, kind, request)
         if kind == "library.stats":  # LIBRARY-HUB-4
             return library_stats(self.backend, request)
         if kind == "library.duplicates":  # LIBRARY-HUB-5
@@ -370,6 +372,32 @@ def album_art(backend: LibraryBackend, request: dict[str, JsonValue]) -> dict[st
         "sha256": sha if isinstance(sha, str) else None,
         "path": path if isinstance(path, str) and isinstance(sha, str) else None,
     }
+
+
+def artist_names(
+    backend: LibraryBackend, kind: str, request: dict[str, JsonValue]
+) -> dict[str, JsonValue]:
+    """List, add or remove known artist names (ALBUM-FACTS-7a). The names file is a rules
+    file, not the library, so the read-only worker may write it and answers at once."""
+    message: str | None = None
+    if kind != "names.list":
+        payload = request.get("payload")
+        name = payload.get("name") if isinstance(payload, dict) else None
+        if not isinstance(name, str) or not name.strip():
+            raise RequestFailed("bad_request", f"{kind} needs a non-empty name")
+        try:
+            if kind == "names.add":
+                message = backend.add_artist_name(name.strip())
+            else:
+                message = backend.remove_artist_name(name)
+        except ValueError as exc:
+            raise RequestFailed("no_names_file", str(exc)) from None
+    file = backend.artist_names_file()
+    try:
+        names = list(backend.artist_names().names)
+    except Exception as exc:  # a broken names file: say so, don't die
+        raise RequestFailed("bad_names_file", str(exc)) from None
+    return {"file": file, "names": cast(JsonValue, names), "message": message}
 
 
 def library_stats(backend: LibraryBackend, request: dict[str, JsonValue]) -> dict[str, JsonValue]:

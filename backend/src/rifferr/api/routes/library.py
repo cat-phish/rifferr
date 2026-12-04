@@ -14,7 +14,7 @@ from typing import Annotated, cast
 
 from fastapi import APIRouter, Header, Query
 from fastapi.responses import StreamingResponse
-from pydantic import JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from rifferr.api import sse
 from rifferr.api.errors import ERROR_RESPONSES, ApiError, not_found
@@ -702,3 +702,54 @@ async def library_bulk_edit(profile: str, body: LibraryBulkEditBody, state: Stat
         trigger="manual",
     )
     return RunCreated(id=run_id)
+
+
+# -- known artist names (C-ALBUM-FACTS ALBUM-FACTS-7a) -----------------------------------
+
+
+class ArtistNamesOut(BaseModel):
+    """The profile's known artist names (ALBUM-FACTS-7), as the worker reads them."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    file: str | None = Field(description="The rules file; null when none is configured")
+    names: list[str]
+    message: str | None = Field(default=None, description="What an add or remove changed")
+
+
+class ArtistNameBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=500)
+
+
+async def _names(state: State, profile: str, kind: str, name: str | None) -> ArtistNamesOut:
+    get_profile(state, profile)
+    result = await ask(
+        state,
+        profile,
+        kind,
+        {"name": name} if name is not None else {},
+        timeout=QUERY_TIMEOUT,
+        timeout_code="query_timeout",
+    )
+    return ArtistNamesOut.model_validate(result)
+
+
+@router.get("/artist-names", response_model=ArtistNamesOut, responses=READ_ONLY_RESPONSES)
+async def list_artist_names(profile: str, state: State) -> ArtistNamesOut:
+    """Names known to be one artist (ALBUM-FACTS-7a)."""
+    return await _names(state, profile, "names.list", None)
+
+
+@router.post("/artist-names", response_model=ArtistNamesOut, responses=ERROR_RESPONSES)
+async def add_artist_name(profile: str, body: ArtistNameBody, state: State) -> ArtistNamesOut:
+    """Remember a name as one artist; changes no album (ALBUM-FACTS-7a)."""
+    return await _names(state, profile, "names.add", body.name)
+
+
+@router.delete("/artist-names", response_model=ArtistNamesOut, responses=ERROR_RESPONSES)
+async def remove_artist_name(profile: str, body: ArtistNameBody, state: State) -> ArtistNamesOut:
+    """Forget a name, ignoring case and outer spaces; changes no album, later runs ask
+    about it again (ALBUM-FACTS-7a)."""
+    return await _names(state, profile, "names.remove", body.name)

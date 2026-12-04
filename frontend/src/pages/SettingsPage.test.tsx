@@ -357,3 +357,37 @@ test("SEARCH_LINKS_8 edit an entry's name and URL in place, and reorder", async 
     BUILTIN[1],
   ]);
 });
+
+// -- C-ALBUM-FACTS ALBUM-FACTS-7a --------------------------------------------------------
+
+test("ALBUM_FACTS_7a known artist names: list, filter, add and remove", async () => {
+  let names = ["AC/DC", "Simon & Garfunkel"];
+  const out = (message: string | null = null) => ({ file: "/b/artist-names.yaml", names, message });
+  const { calls } = setup({
+    "GET /api/profiles/main/artist-names": () => out(),
+    "POST /api/profiles/main/artist-names": (c) => {
+      names = [...names, (c.body as { name: string }).name];
+      return out("added");
+    },
+    "DELETE /api/profiles/main/artist-names": (c) => {
+      names = names.filter((n) => n !== (c.body as { name: string }).name);
+      return out("removed");
+    },
+  });
+  renderApp("/settings?profile=main");
+  fireEvent.click(await screen.findByRole("tab", { name: "Known artist names" }));
+  const list = await screen.findByTestId("artist-names-list");
+  expect(within(list).getAllByRole("row")).toHaveLength(2);
+  fireEvent.change(screen.getByLabelText("Add a name"), {
+    target: { value: "Merle Haggard And The Strangers" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Add" }));
+  await waitFor(() => {
+    expect(within(screen.getByTestId("artist-names-list")).getAllByRole("row")).toHaveLength(3);
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Remove AC/DC" }));
+  await waitFor(() => {
+    expect(screen.queryByRole("button", { name: "Remove AC/DC" })).toBeNull();
+  });
+  expect(sent(calls, "DELETE", "/api/profiles/main/artist-names")).toEqual([{ name: "AC/DC" }]);
+});

@@ -296,6 +296,17 @@ class LibraryBackend(Protocol):
         ``ValueError`` when the backend has no rules file to write."""
         ...
 
+    def remove_artist_name(self, name: str) -> str:
+        """Remove ``name`` from the artist-name rules' ``names``, ignoring case and outer
+        spaces (ALBUM-FACTS-7a). Changes no album. Returns a line saying what changed;
+        raises ``ValueError`` when the backend has no rules file to write."""
+        ...
+
+    def artist_names_file(self) -> str | None:
+        """Where the artist-name rules live, for display; None when none are set
+        (ALBUM-FACTS-7a)."""
+        ...
+
     def check(self, changes: ChangeSet) -> list[ChangeProblem]:
         """Problems that stop ``changes`` from being applied: unknown targets, read-only
         fields, values the field can't store (CHANGESET-2). Empty when it can apply."""

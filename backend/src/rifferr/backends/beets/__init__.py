@@ -554,6 +554,17 @@ class BeetsBackend:
             raise ValueError("set rifferr.artist_names in the beets config to remember names")
         return album_fact_config.add_name(path, name)
 
+    def remove_artist_name(self, name: str) -> str:
+        """ALBUM-FACTS-7a: drop from ``rifferr.artist_names``' ``names`` (ruamel round trip)."""
+        path = album_fact_config.names_path(self.beetsdir)
+        if path is None:
+            raise ValueError("no rifferr.artist_names file is set in the beets config")
+        return album_fact_config.remove_name(path, name)
+
+    def artist_names_file(self) -> str | None:
+        path = album_fact_config.names_path(self.beetsdir)
+        return str(path) if path is not None else None
+
     def lookup_problem(self) -> str | None:
         """BEETS-IMPORT-19: with no metadata source plugin loaded, beets' autotagger has
         nothing to search. In beets 2.x MusicBrainz is the ``musicbrainz`` plugin, loaded

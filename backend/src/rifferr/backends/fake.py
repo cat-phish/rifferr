@@ -735,6 +735,15 @@ class FakeBackend:
             self.names = ArtistNames(self.names.joiners, (*self.names.names, name))
         return f"artist names: added {name!r}"
 
+    def remove_artist_name(self, name: str) -> str:
+        wanted = name.strip().casefold()
+        kept = tuple(n for n in self.names.names if n.strip().casefold() != wanted)
+        self.names = ArtistNames(self.names.joiners, kept)
+        return f"artist names: removed {name!r}"
+
+    def artist_names_file(self) -> str | None:
+        return "artist-names (FakeBackend)"
+
     def check(self, changes: ChangeSet) -> list[ChangeProblem]:
         self._need("query")  # read only: works on a read-only view too (TAG-GRID-7)
         problems: list[ChangeProblem] = []

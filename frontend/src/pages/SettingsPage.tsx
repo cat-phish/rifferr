@@ -23,6 +23,7 @@ import { type ComponentType, type ReactNode, useState } from "react";
 import { ApiError, api, ok } from "../api/client";
 import type { components } from "../api/schema";
 import { useProfile } from "../hooks/useProfile";
+import { ArtistNamesSection } from "../components/ArtistNamesSection";
 
 type S = components["schemas"];
 type View = S["SettingsView"];
@@ -33,7 +34,12 @@ type FieldErrors = Record<string, string>;
 const SECTION_VIEWS: Record<string, ComponentType<SectionProps>> = {
   ai: AISection,
   search_links: SearchLinksSection,
+  artist_names: ArtistNamesSection,
 };
+
+/** Tabs not backed by a profile.yaml section: the known artist names live in the beets
+ * config's rules file (ALBUM-FACTS-7a). */
+const EXTRA_SECTIONS = [{ id: "artist_names", title: "Known artist names" }];
 
 interface SectionProps {
   profile: string;
@@ -55,7 +61,7 @@ export function SettingsPage() {
   });
   const [tab, setTab] = useState<string | null>(null);
   if (profile === null) return null;
-  const list = sections.data ?? [];
+  const list = sections.data ? [...sections.data, ...EXTRA_SECTIONS] : [];
   const current = tab ?? list[0]?.id ?? null;
   return (
     <Stack>
