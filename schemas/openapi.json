@@ -832,6 +832,17 @@
             "title": "Blocked",
             "type": "array"
           },
+          "not_undone": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "description": "Per offered step: later steps undo can't revert, of any album's run; ``start_over`` for each album's own first step (UNDO-STEP-16)",
+            "title": "Not Undone",
+            "type": "object"
+          },
           "steps": {
             "items": {
               "type": "string"
@@ -8898,6 +8909,14 @@
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "not_undone": {
+            "description": "Steps from this one on whose effects undo can't revert; they run again (UNDO-STEP-16)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Not Undone",
+            "type": "array"
           },
           "start_over": {
             "description": "The first step after the import (UNDO-STEP-5)",

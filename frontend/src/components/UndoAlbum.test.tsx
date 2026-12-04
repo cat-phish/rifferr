@@ -158,3 +158,22 @@ test("UNDO_STEP_15 the header button shows, disabled, before any decision", asyn
   });
   expect(button).toBeDisabled();
 });
+
+test("UNDO_STEP_16 the confirm dialog names the steps undo can't revert", async () => {
+  mockApi({
+    [`GET ${REOPEN}`]: () => ({
+      steps: [
+        { id: "kind", start_over: true, not_undone: ["featured-artists", "replaygain"] },
+        { id: "genre", start_over: false, not_undone: ["replaygain"] },
+        { id: "final", start_over: false, not_undone: [] },
+      ],
+      problem: null,
+    }),
+  });
+  menu();
+  fireEvent.click(screen.getByTestId("undo-album"));
+  fireEvent.click(await screen.findByTestId("undo-from-genre"));
+  expect((await screen.findByTestId("undo-not-undone")).textContent).toContain(
+    "Not undone, and run again: replaygain.",
+  );
+});

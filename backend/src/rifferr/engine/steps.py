@@ -122,6 +122,12 @@ class StepType(Protocol):
     pass with only some lanes does what it would have done for them (it brings no albums
     in), so its failed lanes can be retried by album (F-LANE-RETRY LANE-RETRY-5a).
 
+    Optional attribute ``changes_outside_journal``: ``True``, or a function of the step's
+    raw ``with:`` mapping returning a bool (default False). True for a step that may change
+    the library or files other than through ChangeSets (a beets command, a shell command):
+    undo can't revert it, and sending an album back past it runs it again, which the UI
+    says first (F-UNDO-STEP UNDO-STEP-16).
+
     Optional attribute ``waits`` (``"apply"`` or ``"always"``, default: never): whether the
     step can put something in the review queue. ``"apply"``: when its ``apply`` is
     ``review`` (or it has ``force_review``). ``"always"``: whatever ``apply`` says, e.g. an
@@ -777,6 +783,14 @@ def retries_by_album(step_type: object) -> bool:
 def is_run_level(step_type: object, with_: Mapping[str, Any]) -> bool:
     """Whether a step runs before any lane exists (``run_level``, LANES-6)."""
     flag = getattr(step_type, "run_level", False)
+    if callable(flag):
+        return bool(flag(with_))
+    return bool(flag)
+
+
+def changes_outside_journal(step_type: object, with_: Mapping[str, Any]) -> bool:
+    """Whether undo can't revert what the step does (UNDO-STEP-16)."""
+    flag = getattr(step_type, "changes_outside_journal", False)
     if callable(flag):
         return bool(flag(with_))
     return bool(flag)

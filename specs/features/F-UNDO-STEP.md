@@ -97,6 +97,12 @@ waiting at a step (e.g. the whole genre bucket) back at once.
 - UNDO-STEP-15: The header undo button MUST always show while a profile is selected;
   with nothing to undo it is disabled and says "Nothing to undo yet" (today it is hidden,
   which reads as missing).
+- UNDO-STEP-16 (author, 2026-12-04; builds the Extensibility rule below): a step type MAY
+  declare `changes_outside_journal` (True, or a function of its `with:`). `beets.command`,
+  `files.cleanup` and `shell` without `emits: changes` do. The reopen targets
+  (`not_undone` per step) and the bulk check (`not_undone` per step and `start_over`)
+  MUST list such steps from the target step on, and every confirm dialog MUST show "Not
+  undone, and run again: <steps>". Unknown step types count as such steps.
 
 ## Interfaces
 ```python
@@ -132,7 +138,8 @@ reverted; the album runs again from `to-staging`.
 ## Extensibility
 Any step's changes are reverted the same way (they are all journal entries). A step whose
 effects aren't in the journal (`beets.command`, `shell` without `emits: changes`) can't be
-undone; reopening past it MUST say so in the confirm dialog ("not undone: <step>").
+undone; reopening past it MUST say so in the confirm dialog ("not undone: <step>"),
+through `changes_outside_journal` (UNDO-STEP-16), which plugin step types set too.
 
 ## Security & safety
 Only reverts what the journal recorded; files are moved back only by recorded moves (never
@@ -157,6 +164,7 @@ UNDO-STEP-11 .. -15:
 - [x] Group card menu (-12); run page tick boxes and bar (-13); Pipeline step action (-14)
 - [x] Header button always shown (-15); Vitest per behavior; Playwright: send a whole step
       back from the Pipeline page
+- [x] `changes_outside_journal` step attribute and the dialogs' warning (-16)
 
 Done (UNDO-STEP-1 .. -10):
 - [x] Reopen: journal entries per album and step; undo; lane reset; requeue finished runs

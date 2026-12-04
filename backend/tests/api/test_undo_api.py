@@ -35,7 +35,10 @@ async def test_UNDO_STEP_5_targets_are_per_album_steps_first_is_start_over(
     r = await api.client.get(f"/api/runs/{run}/lanes/album-1/reopen")
     assert r.status_code == 200
     assert r.json() == {
-        "steps": [{"id": "p", "start_over": True}, {"id": "q", "start_over": False}],
+        "steps": [
+            {"id": "p", "start_over": True, "not_undone": []},
+            {"id": "q", "start_over": False, "not_undone": []},
+        ],
         "problem": None,
     }
 
@@ -163,3 +166,35 @@ async def test_UNDO_STEP_11_to_step_skips_albums_that_never_reached_it(api: Api)
     assert r.json()["skipped"][0]["album_id"] == "album-2"
     r = await api.client.post("/api/reopen", json={"albums": albums})
     assert r.status_code == 400
+
+
+SHELL = wf(
+    "{id: a, uses: test.echo, with: {message: hi}}",
+    "{id: p, uses: test.per-album}",
+    "{id: cmd, uses: shell, with: {run: [echo, hi]}}",
+    "{id: emit, uses: shell, with: {run: [echo, '{}'], emits: changes}}",
+    "{id: q, uses: test.per-album}",
+)
+SHELL_DONE = {"a": "succeeded", "p": "succeeded", "cmd": "succeeded", "q": "succeeded"}
+
+
+async def test_UNDO_STEP_16_targets_name_the_steps_undo_cant_revert(api: Api) -> None:
+    db = api.state.db
+    run = db.submit(
+        "main", {"source": SHELL, "vars": {}}, workflow="w", workflow_hash=workflow_hash(SHELL)
+    ).run
+    AppLanes(db).save(run, [Lane("album-1", "X - One", "done", None, steps=SHELL_DONE)])
+    db._conn.execute(  # pyright: ignore[reportPrivateUsage]
+        "UPDATE jobs SET state = 'succeeded' WHERE run_id = ?", (run,)
+    )
+    r = await api.client.get(f"/api/runs/{run}/lanes/album-1/reopen")
+    by_step = {s["id"]: s["not_undone"] for s in r.json()["steps"]}
+    assert by_step == {"p": ["cmd"], "cmd": ["cmd"], "q": []}  # emits: changes is journaled
+    albums = [{"run_id": run, "album_id": "album-1"}]
+    r = await api.client.post("/api/reopen/check", json={"albums": albums})
+    assert r.json()["not_undone"] == {
+        "p": ["cmd"],
+        "cmd": ["cmd"],
+        "q": [],
+        "start_over": ["cmd"],
+    }

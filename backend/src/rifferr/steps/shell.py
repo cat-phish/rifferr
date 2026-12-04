@@ -156,6 +156,11 @@ class ShellStep:
         self._environ = environ
 
     @staticmethod
+    def changes_outside_journal(with_: Mapping[str, Any]) -> bool:
+        """Only ``emits: changes`` output is a ChangeSet; anything else it does isn't."""
+        return with_.get("emits") != "changes"
+
+    @staticmethod
     def run_level(with_: Mapping[str, Any]) -> bool:
         """``per: run`` runs once per pass, with or without albums (LANES-6)."""
         return with_.get("per") == "run"

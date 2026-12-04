@@ -106,6 +106,7 @@ class FilesCleanupStep:
     params_model = CleanupParams
     requires = BackendCapabilities(files=True)
     run_level = True  # FILES-CLEANUP-2: about a folder, not about albums
+    changes_outside_journal = True  # removed files aren't journaled (UNDO-STEP-16)
     retry_by_album = True  # LANE-RETRY-5a: cleaning the folder again is the same for any lanes
     accepts_when = False
 

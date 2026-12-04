@@ -76,6 +76,7 @@ class BeetsCommandStep:
     params_model = BeetsCommandParams
     requires = BackendCapabilities(query=True, cli=True)
     default_apply = "auto"  # its only ChangeSets put protected fields back (BEETS-COMMAND-17)
+    changes_outside_journal = True  # the beet subcommand changes the library itself
 
     def __init__(self, environ: Mapping[str, str] | None = None) -> None:
         self._environ = environ

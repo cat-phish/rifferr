@@ -15,6 +15,17 @@ const UNDO_SAYS =
 /** Not a step id: a step id never starts with a NUL. */
 const START_OVER = "\u0000start-over";
 
+/** Steps undo can't revert: they run again (UNDO-STEP-16). */
+function NotUndone({ steps }: { steps: readonly string[] }) {
+  if (steps.length === 0) return null;
+  return (
+    <Alert color="orange" data-testid="undo-not-undone">
+      Not undone, and run again: {steps.join(", ")}. Rifferr has no record of what these steps
+      changed (beets or shell commands, file cleanup).
+    </Alert>
+  );
+}
+
 function useRefresh() {
   const queryClient = useQueryClient();
   return () => {
@@ -35,7 +46,11 @@ export function UndoAlbumMenu({
   label: string;
 }) {
   const [opened, setOpened] = useState(false);
-  const [step, setStep] = useState<{ id: string; startOver: boolean } | null>(null);
+  const [step, setStep] = useState<{
+    id: string;
+    startOver: boolean;
+    notUndone: string[];
+  } | null>(null);
   const refresh = useRefresh();
   const targets = useQuery({
     queryKey: ["reopen-targets", runId, album],
@@ -88,7 +103,7 @@ export function UndoAlbumMenu({
               data-testid={s.start_over ? "undo-start-over" : `undo-from-${s.id}`}
               onClick={() => {
                 reopen.reset();
-                setStep({ id: s.id, startOver: s.start_over });
+                setStep({ id: s.id, startOver: s.start_over, notUndone: s.not_undone ?? [] });
               }}
             >
               {s.start_over ? "Start this album over" : `Undo from ${s.id}`}
@@ -110,6 +125,7 @@ export function UndoAlbumMenu({
       >
         <Stack gap="sm">
           <Text size="sm">{UNDO_SAYS}</Text>
+          <NotUndone steps={step?.notUndone ?? []} />
           {reopen.error && (
             <Text size="sm" style={{ color: tc("danger") }} data-testid="undo-album-error">
               {reopen.error.message}
@@ -316,6 +332,13 @@ export function BulkUndoMenu({
       >
         <Stack gap="sm">
           <Text size="sm">{UNDO_SAYS}</Text>
+          <NotUndone
+            steps={
+              step
+                ? (check.data?.not_undone?.[step === START_OVER ? "start_over" : step] ?? [])
+                : []
+            }
+          />
           <List
             size="sm"
             data-testid="undo-bulk-albums"

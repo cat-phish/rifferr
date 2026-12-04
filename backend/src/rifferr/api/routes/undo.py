@@ -3,6 +3,7 @@ undone, and take back recent review decisions (UNDO-STEP-1 .. -8)."""
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import datetime
 from typing import Annotated
 
@@ -16,7 +17,7 @@ from rifferr.api.routes.workflows import get_profile
 from rifferr.api.state import ServerState, State
 from rifferr.appdb import AppDecisions, AppLanes, DecisionKind, DecisionLogEntry, Job
 from rifferr.engine.lanes import Lane
-from rifferr.engine.steps import is_run_level
+from rifferr.engine.steps import changes_outside_journal, is_run_level
 
 router = APIRouter(prefix="/api", tags=["undo"])
 DECIDER = "ui"
@@ -31,6 +32,11 @@ class _Model(BaseModel):
 class ReopenStep(_Model):
     id: str
     start_over: bool = Field(description="The first step after the import (UNDO-STEP-5)")
+    not_undone: list[str] = Field(
+        default_factory=list[str],
+        description="Steps from this one on whose effects undo can't revert; they run again"
+        " (UNDO-STEP-16)",
+    )
 
 
 class ReopenTargets(_Model):
@@ -67,21 +73,37 @@ class DecisionUndone(_Model):
     failed: list[str] = Field(default_factory=list[str], description="Album: reason")
 
 
-def _steps(state: ServerState, job: Job) -> list[tuple[str, bool]]:
-    """The run's steps as (id, runs once for the whole run), in order."""
-    out: list[tuple[str, bool]] = []
+def _steps(state: ServerState, job: Job) -> list[tuple[str, bool, bool]]:
+    """The run's steps as (id, runs once for the whole run, undo can't revert it)."""
+    out: list[tuple[str, bool, bool]] = []
     for spec in _run_steps(job):
         try:
-            whole = is_run_level(state.registry.step_type(spec.uses), spec.with_)
+            step_type = state.registry.step_type(spec.uses)
         except KeyError:
-            whole = False
-        out.append((spec.id, whole))
+            out.append((spec.id, False, True))  # unknown: assume the worst
+            continue
+        out.append(
+            (
+                spec.id,
+                is_run_level(step_type, spec.with_),
+                changes_outside_journal(step_type, spec.with_),
+            )
+        )
     return out
+
+
+def not_undone(state: ServerState, job: Job, to_step: str) -> list[str]:
+    """Steps from ``to_step`` on that undo can't revert (UNDO-STEP-16)."""
+    steps = _steps(state, job)
+    ids = [sid for sid, _, _ in steps]
+    if to_step not in ids:
+        return []
+    return [sid for sid, _, outside in steps[ids.index(to_step) :] if outside]
 
 
 def reopen_steps(state: ServerState, job: Job, lane: Lane) -> list[str]:
     """Steps ``lane`` may reopen at: per-album steps it reached, in run order."""
-    return [sid for sid, whole in _steps(state, job) if not whole and sid in lane.steps]
+    return [sid for sid, whole, _ in _steps(state, job) if not whole and sid in lane.steps]
 
 
 def reopen_problem(job: Job, lane: Lane) -> str | None:
@@ -97,7 +119,7 @@ def reopen_problem(job: Job, lane: Lane) -> str | None:
 
 
 def _later(state: ServerState, job: Job, to_step: str) -> list[str]:
-    ids = [sid for sid, _ in _steps(state, job)]
+    ids = [sid for sid, _, _ in _steps(state, job)]
     return ids[ids.index(to_step) :]
 
 
@@ -111,7 +133,10 @@ async def reopen_targets(run_id: str, album_id: str, state: State) -> ReopenTarg
     job, lane = _job_lane(state, run_id, album_id)
     steps = reopen_steps(state, job, lane)
     return ReopenTargets(
-        steps=[ReopenStep(id=s, start_over=i == 0) for i, s in enumerate(steps)],
+        steps=[
+            ReopenStep(id=s, start_over=i == 0, not_undone=not_undone(state, job, s))
+            for i, s in enumerate(steps)
+        ],
         problem=reopen_problem(job, lane),
     )
 
@@ -260,6 +285,11 @@ class BulkCheckOut(_Model):
 
     steps: list[str]
     blocked: list[SkippedAlbum]
+    not_undone: dict[str, list[str]] = Field(
+        default_factory=dict[str, list[str]],
+        description="Per offered step: later steps undo can't revert, of any album's run;"
+        " ``start_over`` for each album's own first step (UNDO-STEP-16)",
+    )
 
 
 def _album_steps(state: ServerState, ref: AlbumRef) -> tuple[list[str], str, str | None]:
@@ -276,13 +306,26 @@ async def bulk_check(body: BulkCheckBody, state: State) -> BulkCheckOut:
     """What a bulk reopen of these albums can offer (UNDO-STEP-12 .. -14). Reads only."""
     common: list[str] | None = None
     blocked: list[SkippedAlbum] = []
+    jobs: dict[str, Job] = {}
+    firsts: set[tuple[str, str]] = set()
     for ref in body.albums:
         steps, label, problem = _album_steps(state, ref)
         if problem is not None:
             blocked.append(SkippedAlbum(**ref.model_dump(), label=label, reason=problem))
             continue
         common = steps if common is None else [s for s in common if s in steps]
-    return BulkCheckOut(steps=common or [], blocked=blocked)
+        job = state.db.job_for_run(ref.run_id)
+        if job is not None:
+            jobs[ref.run_id] = job
+            if steps:
+                firsts.add((ref.run_id, steps[0]))
+
+    def union(pairs: Iterable[tuple[Job, str]]) -> list[str]:
+        return list(dict.fromkeys(s for job, to in pairs for s in not_undone(state, job, to)))
+
+    outside = {s: union((job, s) for job in jobs.values()) for s in common or []}
+    outside["start_over"] = union((jobs[run], to) for run, to in firsts)
+    return BulkCheckOut(steps=common or [], blocked=blocked, not_undone=outside)
 
 
 @router.post("/reopen", status_code=202, response_model=BulkReopenOut, responses=ERROR_RESPONSES)

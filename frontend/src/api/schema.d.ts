@@ -2516,6 +2516,13 @@ export interface components {
         BulkCheckOut: {
             /** Blocked */
             blocked: components["schemas"]["SkippedAlbum"][];
+            /**
+             * Not Undone
+             * @description Per offered step: later steps undo can't revert, of any album's run; ``start_over`` for each album's own first step (UNDO-STEP-16)
+             */
+            not_undone?: {
+                [key: string]: string[];
+            };
             /** Steps */
             steps: string[];
         };
@@ -5772,6 +5779,11 @@ export interface components {
         ReopenStep: {
             /** Id */
             id: string;
+            /**
+             * Not Undone
+             * @description Steps from this one on whose effects undo can't revert; they run again (UNDO-STEP-16)
+             */
+            not_undone?: string[];
             /**
              * Start Over
              * @description The first step after the import (UNDO-STEP-5)
