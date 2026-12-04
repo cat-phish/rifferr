@@ -36,7 +36,8 @@ Named link lists for choice cards:
   `covers.search_links` entries are (COVER-PICKER-21): `http(s)://` only, known placeholders
   only, none in the scheme or host, names unique within one list. Profile loading refuses a
   bad entry with its path.
-- SEARCH-LINKS-3: The built-in lists MUST be one list, `artist` (Interfaces). A built-in
+- SEARCH-LINKS-3: The built-in lists MUST be two lists, `artist` and `release` (artist and
+  album, `{query}`; added by the author 2026-12-03) (Interfaces). A built-in
   list the profile doesn't name is present with its built-in entries; a list the profile
   names replaces it, and an empty list shows no links. No built-in list names a field.
 - SEARCH-LINKS-4: A `tags.choose` step MUST show no links unless `with.search_links` names a
@@ -84,6 +85,11 @@ choices:
       - {name: Discogs, url: "https://www.discogs.com/search/?q={artist}&type=artist"}
       - {name: RateYourMusic, url: "https://rateyourmusic.com/search?searchterm={artist}&searchtype=a"}
       - {name: Last.fm, url: "https://www.last.fm/search/artists?q={artist}"}
+    release:                     # built-in: artist and album
+      - {name: Discogs, url: "https://www.discogs.com/search/?q={query}&type=release"}
+      - {name: MusicBrainz, url: "https://musicbrainz.org/search?query={query}&type=release"}
+      - {name: RateYourMusic, url: "https://rateyourmusic.com/search?searchterm={query}&searchtype=l"}
+      - {name: Last.fm, url: "https://www.last.fm/search/albums?q={query}"}
     # labels: [{name: Discogs, url: "https://www.discogs.com/search/?q={query}&type=label"}]
 ```
 ```yaml

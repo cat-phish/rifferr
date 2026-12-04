@@ -174,10 +174,16 @@ def test_TAGS_CHOOSE_13_artist_names_remembers_one_artist_or_splits_several() ->
     assert {d.field: d.after for d in result.diffs()} == {"albumartists": ["A", "B", "AC/DC"]}
 
 
-def test_TAGS_CHOOSE_13_album_kind_no_longer_asks_about_names() -> None:
+def test_TAGS_CHOOSE_13_album_kind_one_artist_remembers_the_name() -> None:
+    """MusicBrainz credits one act as several artists, so artist-names never asked: album-kind
+    offers One artist, and a remembered name isn't asked about again (author, 2026-12-03)."""
     params = step_params("album-kind")
-    assert params.known_name is None
-    assert "rf_joined_albumartist" not in (params.query or "")
+    assert (params.known_name, params.known_name_option) == ("albumartist", "One artist")
+    assert "rf_count_albumartists:2.. rf_joined_albumartist:1" in (params.query or "")
+    backend = backend_for(
+        "Merle Haggard and The Strangers", albumartists=["Merle Haggard", "The Strangers"]
+    )
+    assert chosen(backend, "One artist") == {"albumartists": ["Merle Haggard and The Strangers"]}
 
 
 @pytest.mark.parametrize(

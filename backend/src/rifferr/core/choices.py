@@ -46,7 +46,19 @@ def builtin_link_lists() -> dict[str, list[SearchLink]]:
                 url="https://rateyourmusic.com/search?searchterm={artist}&searchtype=a",
             ),
             SearchLink(name="Last.fm", url="https://www.last.fm/search/artists?q={artist}"),
-        ]
+        ],
+        # artist and album (B-168, author 2026-12-03)
+        "release": [
+            SearchLink(name="Discogs", url="https://www.discogs.com/search/?q={query}&type=release"),
+            SearchLink(
+                name="MusicBrainz", url="https://musicbrainz.org/search?query={query}&type=release"
+            ),
+            SearchLink(
+                name="RateYourMusic",
+                url="https://rateyourmusic.com/search?searchterm={query}&searchtype=l",
+            ),
+            SearchLink(name="Last.fm", url="https://www.last.fm/search/albums?q={query}"),
+        ],
     }
 
 

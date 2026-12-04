@@ -102,12 +102,22 @@ steps:
       query: >-
         ^albumkind::. albumtypes:soundtrack ,
         ^albumkind::. albumtypes:compilation ,
-        ^albumkind::. rf_count_albumartists:2..
+        ^albumkind::. rf_count_albumartists:2.. rf_joined_albumartist:1
       show: [albumartist, albumartists, albumtypes]
-      # Search buttons on each card, the same `artist` list genre-bucket uses
-      # (choices.search_links, F-SEARCH-LINKS).
-      search_links: artist
+      # Search buttons on each card for the artist and album: the profile's `release` list
+      # of choices.search_links (F-SEARCH-LINKS).
+      search_links: release
+      # MusicBrainz may credit one act as several artists ("Merle Haggard and The
+      # Strangers"), so artist-names never asked. "One artist" puts the album artist back
+      # as the only albumartists entry and remembers the name in the artist-name rules, so
+      # the query above (`rf_joined_albumartist:1`) skips it from then on (author,
+      # 2026-12-03).
+      known_name: albumartist
+      known_name_option: One artist
       options:
+        - label: One artist
+          actions:
+            - copy: { from: albumartist, to: albumartists }
         - label: Collaboration
           suggest: { when: "rf_share_multi_artist_tracks:51.." }
           actions:
@@ -179,6 +189,8 @@ steps:
     with:
       query: "year:0"
       show: [original_year, year, label, catalognum]
+      # Search buttons for the artist and album, to look the date up (F-SEARCH-LINKS).
+      search_links: release
       custom: [year, month, day, original_year, original_month, original_day]
   # Checklist "Manage Dates/Years": an album without an original date takes the release
   # date; the release date is kept in `releasedate`, then DATE becomes the original date,

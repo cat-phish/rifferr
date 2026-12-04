@@ -88,6 +88,7 @@ def test_SEARCH_LINKS_3_builtin_artist_list_kept_unless_named() -> None:
         "Last.fm",
     ]
     assert all("{artist}" in link.url for link in builtin_link_lists()["artist"])
+    assert all("{query}" in link.url for link in builtin_link_lists()["release"])
     assert ChoiceSettings.model_validate({"search_links": {"artist": []}}).link_list("artist") == []
     assert ChoiceSettings().link_list("labels") is None
 
