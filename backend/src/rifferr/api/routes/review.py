@@ -407,7 +407,6 @@ async def decide(changeset_id: str, body: Decision, state: State) -> JobQueued:
             accepted=body.accepted if accept else None,
             by=DECIDER,
             note=body.note,
-            suffixes=body.suffixes,
         )
     except ValueError as exc:
         raise ApiError(400, "bad_request", str(exc)) from None
@@ -701,6 +700,7 @@ async def decide_import(decision_id: str, body: ImportDecisionBody, state: State
             candidate_id=body.candidate_id,
             by=DECIDER,
             note=body.note,
+            suffixes=body.suffixes,
         )
     except KeyError:
         raise not_found(f"import decision {decision_id}") from None
