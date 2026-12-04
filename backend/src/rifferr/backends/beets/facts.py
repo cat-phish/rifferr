@@ -36,6 +36,7 @@ BUILT_IN = (
     "items",
     "length",
     "joined_albumartist",
+    "known_albumartist",
     "multi_artist_tracks",
     "share_multi_artist_tracks",
 )

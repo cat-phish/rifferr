@@ -48,6 +48,12 @@ class ArtistNames:
             names=tuple(str(n) for n in names),  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]
         )
 
+    def is_known(self, text: str) -> bool:
+        """``text`` is exactly one of ``names``, ignoring case and outer spaces
+        (ALBUM-FACTS-8a)."""
+        wanted = text.strip().casefold()
+        return bool(wanted) and any(n.strip().casefold() == wanted for n in self.names)
+
     def _segments(self, text: str) -> list[tuple[str, bool]]:
         """``text`` as (piece, is_known_name) in order."""
         if self._known is None:
@@ -123,7 +129,7 @@ def album_facts(
     counts: Mapping[str, int] | None = None,
     folder: Mapping[str, int] | None = None,
 ) -> dict[str, FieldValue]:
-    """Every fact of ALBUM-FACTS-1, -2 and -8 to -10, and the folder facts
+    """Every fact of ALBUM-FACTS-1, -2, -8, -8a to -10, and the folder facts
     (C-FOLDER-FACTS), as integers."""
     total = len(items)
     length = 0.0
@@ -136,6 +142,7 @@ def album_facts(
         f"{PREFIX}items": total,
         f"{PREFIX}length": int(length),
         f"{PREFIX}joined_albumartist": int(names.has_joiner(_text(album.get("albumartist")))),
+        f"{PREFIX}known_albumartist": int(names.is_known(_text(album.get("albumartist")))),
         f"{PREFIX}multi_artist_tracks": multi,
         f"{PREFIX}share_multi_artist_tracks": _share(multi, total),
     }

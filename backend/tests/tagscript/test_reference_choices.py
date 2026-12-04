@@ -179,7 +179,7 @@ def test_TAGS_CHOOSE_13_album_kind_one_artist_remembers_the_name() -> None:
     offers One artist, and a remembered name isn't asked about again (author, 2026-12-03)."""
     params = step_params("album-kind")
     assert (params.known_name, params.known_name_option) == ("albumartist", "One artist")
-    assert "rf_count_albumartists:2.. rf_joined_albumartist:1" in (params.query or "")
+    assert "rf_count_albumartists:2.. rf_known_albumartist:0" in (params.query or "")
     backend = backend_for(
         "Merle Haggard and The Strangers", albumartists=["Merle Haggard", "The Strangers"]
     )

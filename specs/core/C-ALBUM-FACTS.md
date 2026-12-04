@@ -43,6 +43,9 @@ from its snapshots.
   (author, 2026-11-23).
 - ALBUM-FACTS-8: `rf_joined_albumartist` MUST be `1` when the album artist contains a joiner
   outside every known name, else `0`.
+- ALBUM-FACTS-8a: `rf_known_albumartist` MUST be `1` when the album artist is exactly one of
+  the artist-name rules' `names` (ignoring case and outer spaces), else `0`, so a step can
+  skip acts remembered as one artist whatever joins their names (author, 2026-12-03).
 - ALBUM-FACTS-9: A track MUST count as having several artists when at least two entries of its
   `artists` list occur in its `artist` text (MusicBrainz credits; featured artists no longer
   occur there once `ftintitle` moved them into the title), or, when `artists` has fewer than

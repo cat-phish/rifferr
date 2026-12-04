@@ -62,6 +62,15 @@ def test_ALBUM_FACTS_8_rules_file(beets_env: BeetsEnv, artist: str, joined: bool
     assert changes(beets_env, script, albumartist=artist) == expected
 
 
+@pytest.mark.parametrize(("artist", "known"), [("AC/DC", True), ("A & B", False)])
+def test_ALBUM_FACTS_8a_known_album_artist_on_beets(
+    beets_env: BeetsEnv, artist: str, known: bool
+) -> None:
+    script = 'actions:\n  - when: "rf_known_albumartist:1"\n    set: { comments: one act }\n'
+    expected = {"comments": "one act"} if known else {}
+    assert changes(beets_env, script, albumartist=artist) == expected
+
+
 def test_ALBUM_FACTS_7_rules_file_is_reread_when_it_changes(beets_env: BeetsEnv) -> None:
     (beets_env.beetsdir / "artist-names.yaml").write_text(RULES)
     backend = beets_env.backend(CONFIG)

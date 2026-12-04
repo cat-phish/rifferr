@@ -110,6 +110,21 @@ def test_ALBUM_FACTS_8_joined_album_artist(text: str, joined: bool) -> None:
     assert facts["rf_joined_albumartist"] == int(joined)
 
 
+@pytest.mark.parametrize(
+    ("text", "known"),
+    [
+        ("Simon & Garfunkel", True),
+        (" simon & garfunkel ", True),
+        ("Simon & Garfunkel & Friends", False),
+        ("A & B", False),
+        ("", False),
+    ],
+)
+def test_ALBUM_FACTS_8a_known_album_artist(text: str, known: bool) -> None:
+    facts = album_facts({"albumartist": text}, [], NAMES)
+    assert facts["rf_known_albumartist"] == int(known)
+
+
 def test_ALBUM_FACTS_7_no_rules_means_no_joiners() -> None:
     assert ArtistNames().has_joiner("A & B") is False
 

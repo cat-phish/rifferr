@@ -102,7 +102,7 @@ steps:
       query: >-
         ^albumkind::. albumtypes:soundtrack ,
         ^albumkind::. albumtypes:compilation ,
-        ^albumkind::. rf_count_albumartists:2.. rf_joined_albumartist:1
+        ^albumkind::. rf_count_albumartists:2.. rf_known_albumartist:0
       show: [albumartist, albumartists, albumtypes]
       # Search buttons on each card for the artist and album: the profile's `release` list
       # of choices.search_links (F-SEARCH-LINKS).
@@ -110,8 +110,8 @@ steps:
       # MusicBrainz may credit one act as several artists ("Merle Haggard and The
       # Strangers"), so artist-names never asked. "One artist" puts the album artist back
       # as the only albumartists entry and remembers the name in the artist-name rules, so
-      # the query above (`rf_joined_albumartist:1`) skips it from then on (author,
-      # 2026-12-03).
+      # the query above (`rf_known_albumartist:0`) skips it from then on, whatever joins
+      # the names (author, 2026-12-03).
       known_name: albumartist
       known_name_option: One artist
       options:
