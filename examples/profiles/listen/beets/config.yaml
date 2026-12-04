@@ -1,0 +1,89 @@
+%YAML 1.1
+---
+directory: /listen-library
+import:
+  log: /config/beets-listen/import.log
+  move: no
+  copy: no
+  # No review here: a weak match imports with the tags the files have.
+  quiet_fallback: asis
+lastgenre:
+  canonical: ""
+  count: 3
+  separator: "; "
+  source: artist
+library: /config/beets-listen/library.db
+match:
+  # Trial listening only: accept matches from 85 % similarity (beets' default 96 %).
+  strong_rec_thresh: 0.15
+  preferred:
+    countries:
+      - US
+      - GB|UK
+    media:
+      - CD
+      - Digital Media|File
+    original_year: true
+original_date: false
+paths:
+  comp: Compilations/$album%aunique{}/$track $title
+  default: $albumartist_sort/$album%aunique{} ($original_year)
+    [$format]/%ifgreater{$disctotal,1,Disc $disc/}$track. $title
+  singleton: Non-Album/$artist/$title
+plugins:
+  - musicbrainz
+  - chroma
+  - lastgenre
+  - discogs
+  - fetchart
+  - ftintitle
+  - fromfilename
+  - rewrite
+  - export
+  - unimported
+  - the
+  - replaygain
+unimported:
+  ignore_extensions:
+    - jpg
+    - png
+  ignore_subdirectories:
+    - NonMusic
+    - data
+    - temp
+the:
+  a: no
+  format: "{0}, {1}"
+discogs:
+  tokenfile: /config/beets/discogs_token.json
+
+# Rifferr fetches covers (covers.search, journaled and reviewable); fetchart only on demand
+# via `beet fetchart`. Its extra default sources (amazon, albumart) find nothing today.
+fetchart:
+  auto: no
+
+ftintitle:
+  auto: no
+  drop: no
+replaygain:
+  backend: ffmpeg
+  auto: no
+
+# Rifferr (C-FILE-TAGS, docs/getting-started.md): flexible attributes written to the files,
+# so other players see them. `multi: true` makes `subgenres` a list (FILE-TAGS-9).
+rifferr:
+  album_facts:
+    christmas_hits: >-
+      'title::(?i)\b(christmas|xmas|x-mas|noel|noël|navidad|weihnacht(en)?|kerstmis|yule(tide)?|santa claus|santa baby|saint nick|st\.? nick|sleigh|jingle bells?|mistletoe|reindeer|rudolph|frosty the snowman|nutcracker|silent night|o holy night|deck the halls?|wassail|carols|caroll?ing|nativity|little drummer boy|happy holidays|holiday season|season.?s greetings|winter wonderland|let it snow|twelve days|krampus|grinch|scrooge|chestnuts|tinsel|north pole|hanukk?ah|chanukk?ah)\b'
+      ,
+      'album::(?i)\b(christmas|xmas|x-mas|noel|noël|navidad|weihnacht(en)?|kerstmis|yule(tide)?|santa claus|santa baby|saint nick|st\.? nick|sleigh|jingle bells?|mistletoe|reindeer|rudolph|frosty the snowman|nutcracker|silent night|o holy night|deck the halls?|wassail|carols|caroll?ing|nativity|little drummer boy|happy holidays|holiday season|season.?s greetings|winter wonderland|let it snow|twelve days|krampus|grinch|scrooge|chestnuts|tinsel|north pole|hanukk?ah|chanukk?ah)\b'
+    halloween_hits: >-
+      'title::(?i)\b(hallowe.?en|samhain|all hallows|trick[- ]or[- ]treat(ing)?|jack[- ]o.?[- ]lanterns?|monster mash|d[ií]a de (los )?muertos|october 31(st)?|spook(y|iest))\b'
+      ,
+      'album::(?i)\b(hallowe.?en|samhain|all hallows|trick[- ]or[- ]treat(ing)?|jack[- ]o.?[- ]lanterns?|monster mash|d[ií]a de (los )?muertos|october 31(st)?|spook(y|iest))\b'
+  multi_separator: "; "
+  file_tags:
+    releasedate: RELEASEDATE
+    subgenres: { tag: SUBGENRE, multi: true }
+    albumkind: ALBUMKIND
+  artist_names: artist-names.yaml   # relative to this directory; "This is one artist" writes it

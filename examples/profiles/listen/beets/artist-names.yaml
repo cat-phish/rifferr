@@ -1,0 +1,5 @@
+# Artist-name rules for the artist-names step (rifferr.artist_names in config.yaml).
+# Matched without regard to case; the spaces are part of each joiner (author, 2026-11-25).
+joiners: [" & ", " and ", " / ", ", ", " x ", " with ", " vs ", " vs. ", " + ", "; ",
+  " - "]
+names: [AC/DC, Simon & Garfunkel, Florence + the Machine]

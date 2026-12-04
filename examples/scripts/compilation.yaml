@@ -3,7 +3,7 @@
 # (Compilation) appended if appropriate").
 #
 # Decided by the author (2026-11-13): albums whose beets `albumtypes` (MusicBrainz
-# secondary types) include compilation get " (Compilation)". The foobar-style workflow no
+# secondary types) include compilation get " (Compilation)". The main workflow no
 # longer runs this script: its album-kind choice sets " (Compilation)" or " (Anthology)"
 # (author, 2026-11-25), and since 2026-12-03 only anthologies get a suffix there. Kept as a
 # standalone script for other workflows.

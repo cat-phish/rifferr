@@ -1,0 +1,10 @@
+# Rifferr profile 'listen' (Unraid; container paths): albums to try out before keeping.
+# The author's own profile, kept as a reference example: nothing installs it.
+# Its own beets config and library, so trial albums never count as duplicates in 'main'.
+backend: beets
+beets:
+  beetsdir: /config/beets-listen
+vars:
+  inbox: /listen            # torrent client's listen folder; files stay for seeding
+  library: /listen-library  # the folder your player watches; beets' `directory`
+secrets: {}

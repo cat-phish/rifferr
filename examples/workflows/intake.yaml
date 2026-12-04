@@ -1,0 +1,36 @@
+name: intake
+description: Copy each finished download from the read-only inbox into the incoming folder.
+vars:
+  inbox: { description: The torrent client's download folder (read-only) }
+  incoming: { description: Where copies wait for the main import }
+input: "{{ vars.inbox }}"
+on:
+  watch:
+    path: "{{ vars.inbox }}"
+    settle: 1m
+    read_only: true
+steps:
+  - id: copy
+    uses: shell
+    with:
+      per: run
+      timeout: 2h
+      # Copy into a folder beside `incoming`, then rename, so main never sees a half copy.
+      # No `cp -a`: seeded files may be read-only, and beets must be able to write the copies.
+      run:
+        - sh
+        - -c
+        - |
+          set -eu
+          umask 002
+          src="$1"; dst="$2"; name=$(basename "$src")
+          part="$(dirname "$dst")/.incoming-partial"
+          mkdir -p "$part" "$dst"
+          if [ -e "$dst/$name" ]; then echo "already copied: $name"; exit 0; fi
+          rm -rf "$part/$name"
+          cp -r --preserve=timestamps "$src" "$part/$name"
+          mv "$part/$name" "$dst/$name"
+          echo "copied: $name"
+        - intake
+        - "{{ run.input }}"
+        - "{{ vars.incoming }}"

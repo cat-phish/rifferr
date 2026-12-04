@@ -2,28 +2,31 @@
 # Rifferr can express it so far. It grows milestone by milestone; docs/coverage.md
 # maps each checklist line to the step that does it, or the milestone that will.
 #
-# Copy it and release-suffixes.yaml (which it calls) into a profile's workflows/
-# folder and the scripts they use from examples/scripts/ into the profile's scripts/
-# folder, set `inbox`, `staging` and `library` in the profile's vars (beets' `directory` is
-# `library`, with staging outside it, so empty-staging may clean staging), and trust it (`rifferr trust`, which
-# trusts the called file too, each by its own hash). From then on every album folder that lands in
-# the inbox is imported once it has stopped changing. To import the whole inbox by hand:
-#   rifferr run foobar-style --profile main
+# New downloads reach it through the `intake` workflow, which copies each finished
+# download from the read-only torrent folder into `incoming`. This workflow imports from
+# `incoming`, so staging, incoming and the library share one mount and every move here is
+# a rename. Set `incoming`, `staging` and `library` in the profile's vars, and trust it
+# (`rifferr trust`, which trusts the called file too, each by its own hash). From then on
+# every album folder that lands in `incoming` is imported once it has stopped changing.
+# To import all of `incoming` by hand:
+#   rifferr run main --profile main
 # or one album:
-#   rifferr run foobar-style --profile main --input "/path/to/inbox/Artist - Album"
-name: foobar-style
+#   rifferr run main --profile main --input "/path/to/incoming/Artist - Album"
+name: main
 description: >-
-  Import new albums with beets, copy them out of the read-only inbox into a staging folder, move
-  featured artists into titles, fix release-type suffixes, choose album kinds, fix dates,
-  sort genres into broad buckets, find missing covers, add ReplayGain, then move each album
-  into the library after review.
+  Import new albums with beets from the incoming folder, move them into a staging folder,
+  move featured artists into titles, fix release-type suffixes, choose album kinds, fix
+  dates, sort genres into broad buckets, find missing covers, add ReplayGain, then move
+  each album into the library after review.
 vars:
-  inbox:
-    description: Folder with new albums to import (the checklist's "Stage 1, unsorted")
+  incoming:
+    description: >-
+      Copies of new downloads, made by the intake workflow (the checklist's "Stage 1,
+      unsorted"). Rifferr's own files: the torrent folder is never touched.
   staging:
     description: >-
       Folder imported albums move into right away, where they are tagged and wait for
-      review. The inbox only ever holds files nobody has touched.
+      review.
   library:
     description: The music library folder albums move into once reviewed
   # The album artist (and its sort name) of each album kind, so these albums sort into
@@ -40,46 +43,37 @@ vars:
   label_compilation:
     description: Album artist of compilations
     default: Compilation
-# Manual runs without --input import the whole inbox.
-input: "{{ vars.inbox }}"
+# Manual runs without --input import all of `incoming`.
+input: "{{ vars.incoming }}"
 on:
-  # Each top-level folder of the inbox is one run. Downloads can take a while to
-  # finish writing, so wait until a folder has been quiet for five minutes.
+  # Each top-level folder of `incoming` is one run. intake renames each finished copy in
+  # whole, but wait until a folder has been quiet for one minute anyway. No read_only:
+  # these are Rifferr's own copies.
   watch:
-    path: "{{ vars.inbox }}"
-    settle: 5m
-    # The torrent client seeds from the inbox, so mount it read-only (Docker `:ro`):
-    # nothing, beets plugins included, can change a seeded file. With `read_only`, the
-    # Triggers panel warns if the folder is writable after all (TRIGGERS-29).
-    read_only: true
-    # A test inbox refilled with the same sample can add `dedupe: in_progress`, so a
-    # folder seen before runs again (TRIGGERS-26). The default skips unchanged folders.
+    path: "{{ vars.incoming }}"
+    settle: 1m
 steps:
   - id: import
     uses: beets.import
     with:
       path: "{{ run.input }}"
+      source_field: source_folder
       # Strong matches import on their own; the rest wait in the review queue as import
       # decisions, holding only their own album, and their files stay as they are.
       mode: auto
-      # Import where the files are, but write no tags yet: the inbox keeps only
-      # untouched files. Tags are written once the album is in staging (`write-tags`).
-      # The profile's beets config needs `import: {copy: no, move: no}`.
+      # Import where the files are, but write no tags yet; they are written once the
+      # album is in staging (`write-tags`). The profile's beets config needs
+      # `import: {copy: no, move: no}`.
       options: { write: no }
-      # Keep each album's inbox folder name (BEETS-IMPORT-21): `to-staging` renames the
-      # folder, and the `vinyl` review below looks for "Vinyl" in the original name.
-      source_field: source_folder
-  # Copy each imported album out of the inbox into staging at once, with every other
+  # Move each imported album out of `incoming` into staging at once, with every other
   # file in its folder (`artifacts` defaults to all of them), so .nfo, .m3u, rip logs,
-  # cue sheets and scans all travel with the album (author, 2026-11-22). A copy, not a
-  # move: the inbox is read-only and keeps seeding (author, 2026-12-03). From here on
-  # beets works on the copy. Journaled and undoable, and needs no review: staging is not
-  # the library. With staging and the library in one mount, final-move is a rename.
+  # cue sheets and scans all travel with the album. Same mount, so the move is a rename.
+  # Journaled and undoable, and needs no review: staging is not the library.
   - id: to-staging
     uses: library.move
     apply: auto
     with:
-      mode: copy
+      mode: move
       directory: "{{ vars.staging }}"
       paths: &album-paths
         # Splits, collaborations, soundtracks and compilations (album-kind): under the
@@ -96,7 +90,19 @@ steps:
             %the{$albumartist}/%if{$original_year,($original_year) }$album
             [%if{%ifgreater{$bitdepth,16,1},24-bit }$format]/%ifgreater{$disctotal,1,Disc
             %unpad{$disc}/}$track. $title
-  # Now that the files are copies in staging, write the tags beets found into them.
+  # The album's folder in `incoming` is empty now (or holds only what beets couldn't
+  # import): remove the empty folders, and the album's folder itself. `incoming` itself
+  # stays: a watched folder is never removed (FILES-CLEANUP-18), so a manual run of all
+  # of `incoming` only empties it.
+  - id: empty-incoming
+    uses: files.cleanup
+    with:
+      path: "{{ run.input }}"
+      mode: delete
+      remove_root: true
+      # to-staging already removes the folder when it moved every file (FILES-CLEANUP-3a).
+      missing: skip
+  # Now that the files are in staging, write the tags beets found into them.
   - id: write-tags
     uses: beets.command
     with:
@@ -157,7 +163,6 @@ steps:
   # `albumartists`. If artist-names was skipped, Split and Collaboration still copy the
   # album artist there first, cut at the joiners, so the names aren't lost. Skip leaves
   # the album as it is (no kind, no suffix). Albums already given a kind aren't asked
-  # again.
   - id: album-kind
     uses: tags.choose
     with:
@@ -166,14 +171,7 @@ steps:
         ^albumkind::. albumtypes:compilation ,
         ^albumkind::. rf_count_albumartists:2.. rf_known_albumartist:0
       show: [albumartist, albumartists, albumtypes]
-      # Search buttons on each card for the artist and album: the profile's `release` list
-      # of choices.search_links (F-SEARCH-LINKS).
       search_links: release
-      # MusicBrainz may credit one act as several artists ("Merle Haggard and The
-      # Strangers"), so artist-names never asked. "One artist" puts the album artist back
-      # as the only albumartists entry and remembers the name in the artist-name rules, so
-      # the query above (`rf_known_albumartist:0`) skips it from then on, whatever joins
-      # the names (author, 2026-12-03).
       known_name: albumartist
       known_name_option: One artist
       options:
@@ -208,7 +206,6 @@ steps:
             - set:
                 albumkind: soundtrack
                 albumartist: "{{ vars.label_soundtrack }}"
-                albumartist_sort: "{{ vars.label_soundtrack }}"
         # Compilation vs anthology (author, 2026-11-25): a compilation collects tracks by
         # various artists (beets' `comp` flag) and sorts under the Compilation label like
         # splits; an anthology collects one artist's earlier releases, best-ofs, demos or
@@ -251,7 +248,6 @@ steps:
     with:
       query: "year:0"
       show: [original_year, year, label, catalognum]
-      # Search buttons for the artist and album, to look the date up (F-SEARCH-LINKS).
       search_links: release
       custom: [year, month, day, original_year, original_month, original_day]
   # Checklist "Manage Dates/Years": an album without an original date takes the release
@@ -283,9 +279,8 @@ steps:
       custom: [genres]
       learn: true
       # AI suggestions (F-AI-SUGGEST): an Ask AI button on each card, and on its own when
-      # the rules are unsure (the profile's `ai.suggest.mode`). The AI sees only these
-      # fields, the bucket labels with their descriptions, and the guidance notes; its
-      # suggestions are never preselected and never applied without you.
+      # the rules are unsure (the profile's `ai.suggest.mode`). Suggestions are never
+      # preselected and never applied without you.
       ai:
         context: [albumartist, album, year, label]
         guidance: rules/genre-guidance.md
@@ -316,14 +311,6 @@ steps:
           suggest: { when: "rf_halloween_hits:1.." }
           actions: [{ set: { genres: [Halloween] } }]
       custom: [genres]
-  # Checklist line 12, vinyl (C-FOLDER-FACTS, author 2026-11-13 and 2026-12-03): every album
-  # that may be a vinyl rip waits here. Vinyl is suggested from the rip notes next to the
-  # audio (the `vinyl_*` folder facts in examples/beets/vinyl-facts.yaml) or "Vinyl" in the
-  # original folder name (`source_folder`, set by the import) or the current path, never
-  # from beets' `media` alone, which often says Vinyl when the files aren't. An album
-  # with a CD rip log (`cd_log`) isn't asked about for its `media` alone. Vinyl adds
-  # " (Vinyl)" to the album name; 24-bit stays in the folder name only (B-046). Skip means
-  # not vinyl: nothing changes, `media` included.
   - id: vinyl
     uses: tags.choose
     with:
@@ -400,7 +387,7 @@ steps:
   # defaults to review): one decision per album, showing the old and new
   # folder and every file's old and new name. Moves are journaled and undoable; a file
   # is never overwritten, and an album whose destination is taken waits in the queue as
-  # a move conflict to retry once it's fixed.
+  # a move conflict to retry once it's fixed. Same mount as staging, so it is a rename.
   #
   # Names come from beets path formats, the equivalent of the author's foobar2000
   # pattern. `%the{}` needs the beets `the` plugin in the profile's beets config:
@@ -435,8 +422,7 @@ steps:
         - match: ["*.jpg", "*.jpeg", "*.png", "*.gif", "*.webp", "*.tif", "*.tiff", "*.bmp"]
           to: Art
         - "*"
-  # Remove the artist folders final-move left empty in staging (it removes the emptied
-  # album folders itself, LIBRARY-MOVE-11). Only empty
+  # Remove the artist and album folders final-move left empty in staging. Only empty
   # folders go (no `delete` patterns); an album still waiting in staging keeps its files,
   # and the staging folder itself stays.
   - id: empty-staging

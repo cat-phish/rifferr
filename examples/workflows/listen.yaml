@@ -1,0 +1,112 @@
+# Trial listening (profile "listen"): every album folder that lands in the listen inbox is
+# imported with no review at all, tagged as far as that's automatic, and copied into the
+# folder your player watches, with the genre "*Listen". The torrent client keeps seeding
+# the untouched files in the inbox. To keep an album, move it in the client to the main
+# import folder: the main workflow imports it with review, and `prune` here drops the
+# trial entry on the next listen run. The copy in the listen folder stays until you
+# delete it.
+name: listen
+description: >-
+  Import trial-listen albums without review, tag them as far as that's automatic, and copy
+  them with the genre *Listen into the folder the player watches.
+input: "{{ vars.inbox }}"
+on:
+  watch:
+    path: "{{ vars.inbox }}"
+    settle: 1m
+steps:
+  # Albums moved away from the listen inbox (promoted, or removed) leave the library.
+  - id: prune
+    uses: library.prune
+    apply: auto
+  # No import decisions: a strong match (85 %, set in this profile's beets config)
+  # imports with its tags, anything else as is. Nothing is written to the inbox files.
+  - id: import
+    uses: beets.import
+    with:
+      path: "{{ run.input }}"
+      mode: quiet
+      options: { write: no, quiet_fallback: asis }
+  # Copy out of the inbox first: every later step writes to the copy only.
+  - id: to-listen
+    uses: library.move
+    apply: auto
+    with:
+      mode: copy
+      directory: "{{ vars.library }}"
+      paths: &album-paths
+        # Splits, collaborations, soundtracks and compilations (album-kind): under the
+        # kind's label, with the year after the album name.
+        - query: "albumkind::^(split|collab|soundtrack|compilation)$"
+          format: >-
+            %the{$albumartist}/$album%if{$original_year, ($original_year)}
+            [%if{%ifgreater{$bitdepth,16,1},24-bit }$format]/%ifgreater{$disctotal,1,Disc
+            %unpad{$disc}/}$track. $title
+        # Everything else: sorted by original year inside the artist folder, e.g.
+        # "Beatles, The/(1969) Abbey Road [FLAC]/01. Come Together.flac".
+        - query: default
+          format: >-
+            %the{$albumartist}/%if{$original_year,($original_year) }$album
+            [%if{%ifgreater{$bitdepth,16,1},24-bit }$format]/%ifgreater{$disctotal,1,Disc
+            %unpad{$disc}/}$track. $title
+  - id: write-tags
+    uses: beets.command
+    with:
+      command: write
+  - id: featured-artists
+    uses: beets.command
+    with:
+      command: ftintitle
+  - id: release-types
+    uses: tags.script
+    apply: auto
+    with:
+      script: release-types.yaml
+  - id: kind-album-name
+    uses: tags.script
+    apply: auto
+    with:
+      script: kind-album-name.yaml
+  - id: dates
+    uses: tags.script
+    apply: auto
+    with:
+      script: dates.yaml
+  - id: subgenres
+    uses: tags.script
+    apply: auto
+    with:
+      script: subgenres.yaml
+  - id: listen-genre
+    uses: tags.script
+    apply: auto
+    with:
+      script: listen-genre.yaml
+  # A cover only when one is found with confidence; no cover is fine here.
+  - id: art
+    uses: covers.search
+    with:
+      choose: auto
+      on_none: skip
+  - id: art-size
+    uses: covers.resize
+    with:
+      max: 1200
+      original: "{stem}-hires{ext}"
+  - id: path-characters
+    uses: tags.script
+    apply: auto
+    with:
+      script: path-characters.yaml
+  - id: replaygain
+    uses: beets.command
+    with:
+      command: replaygain
+      args: ["-a"]
+  # Rename in place with the final tags (the copy above used the import's names).
+  - id: final-move
+    uses: library.move
+    apply: auto
+    with:
+      directory: "{{ vars.library }}"
+      paths: *album-paths

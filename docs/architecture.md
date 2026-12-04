@@ -14,7 +14,7 @@ Rifferr is a **local web app for building and running music-import workflows**, 
 
 Workflows are plain YAML files. They can be shared, versioned in git, and edited either in the UI or by hand.
 
-The author's own beets + foobar2000 checklist (`docs/original-checklist.md`) is the **reference workflow** and acceptance test. It must be fully expressible as `examples/workflows/foobar-style.yaml`. It must never be hardcoded into the engine.
+The author's own beets + foobar2000 checklist (`docs/original-checklist.md`) is the **reference workflow** and acceptance test. It must be fully expressible as `examples/workflows/main.yaml`. It must never be hardcoded into the engine.
 
 ### Design tenets
 1. **Nothing is hardcoded.** Folders, filenames, tag names, providers and genre vocabularies all come from profiles, workflow files or variables.
@@ -271,7 +271,7 @@ backend/
 frontend/
   src/ (React + TS), tests (Vitest), e2e (Playwright)
 schemas/            # generated JSON Schemas (workflow, ChangeSet, snapshot)
-examples/workflows/ # incl. foobar-style.yaml (reference workflow)
+examples/workflows/ # incl. main.yaml (reference workflow)
 examples/rules/     # sample genre rules + vocabularies
 specs/  docs/
 ```
@@ -299,7 +299,7 @@ specs/  docs/
 | M2 | Interactive import decisions in the UI; triggers (watch, schedule, webhook), lanes, dedup, notifications; queue dashboard | New music dropped in the inbox imports unattended. An ambiguous album waits in review, triggers a notification, and doesn't block the others. |
 | M3 | Cover search UI + `covers.search` | Pick art from at least 3 providers with weights |
 | M4 | `ai.tag` + chat | Genre step proposes vocabulary-valid values into review |
-| M5 | Reference workflow end-to-end, PyPI + Docker packaging | `examples/workflows/foobar-style.yaml` reproduces the original checklist |
+| M5 | Reference workflow end-to-end, PyPI + Docker packaging | `examples/workflows/main.yaml` reproduces the original checklist |
 
 ## 12. Open questions
 - Deeper *arr-ecosystem integration beyond the webhook trigger, as an `integrations` plugin type. For example: tell Lidarr to rescan after an import, read Lidarr's wanted list to flag incomplete albums, or update Navidrome/Jellyfin after a run.

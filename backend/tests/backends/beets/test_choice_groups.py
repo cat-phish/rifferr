@@ -23,7 +23,7 @@ EXAMPLE = EXAMPLES / "beets" / "holiday-facts.yaml"
 
 def _holiday_query() -> str:
     """The reference workflow's own `holiday-check` query, so this pins the example."""
-    doc: Any = YAML(typ="safe").load((EXAMPLES / "workflows" / "foobar-style.yaml").read_text())
+    doc: Any = YAML(typ="safe").load((EXAMPLES / "workflows" / "main.yaml").read_text())
     (step,) = [s for s in doc["steps"] if s["id"] == "holiday-check"]
     return str(step["with"]["query"])
 

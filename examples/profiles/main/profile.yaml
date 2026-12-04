@@ -1,0 +1,53 @@
+# Rifferr profile 'main' (Unraid; container paths). See docs: specs/core/C-PROFILE.md
+# The author's own profile, kept as a reference example: nothing installs it.
+backend: beets
+beets:
+  beetsdir: /config/beets
+vars:
+  # Absolute paths: `~` is not expanded in vars.
+  inbox: /import        # torrent client's import folder; files stay for seeding
+  staging: /music/staging     # imported albums wait here, tagged; outside beets' `directory`
+  library: /music/library       # albums move here after review; beets' `directory`
+  incoming: /music/incoming
+# secrets: { name: keyring:<service>/<name> | env:<VAR> | file:/path }
+secrets:
+  # From the stack's .env file (OPENAI_API_KEY=...), passed in by compose.
+  openai_key: env:OPENAI_API_KEY
+# timezone: Europe/Amsterdam   # default: system time zone
+# worker: { idle_timeout: 600 }  # seconds without a run; null = stay up
+ai:
+  timeout: 300s
+  suggest:
+    mode: unsure                   # off | unsure | always
+  providers:                       # the first enabled one is the default
+    - name: openai
+      type: openai-compatible
+      base_url: https://api.openai.com/v1
+      model: gpt-4.1-mini            # change to your model
+      api_key: openai_key          # a name from `secrets`, never the key itself
+choices:
+  search_links:
+    artist:
+      - name: Discogs
+        url: https://www.discogs.com/search/?q={artist}&type=artist
+      - name: RateYourMusic
+        url: https://rateyourmusic.com/search?searchterm={artist}&searchtype=a
+      - name: Last.fm
+        url: https://www.last.fm/search/artists?q={artist}
+    release:
+      - name: Discogs
+        url: https://www.discogs.com/search/?q={query}&type=release
+      - name: MusicBrainz
+        url: https://musicbrainz.org/search?query={query}&type=release
+      - name: RateYourMusic
+        url: https://rateyourmusic.com/search?searchterm={query}&searchtype=l
+      - name: Last.fm
+        url: https://www.last.fm/search/albums?q={query}
+covers:
+  search_links:
+    - name: Google Images
+      url: https://www.google.com/search?tbm=isch&q={query}
+    - name: Amazon
+      url: https://www.amazon.com/s?k={query}&i=popular
+scripts:
+  run_on_library: []

@@ -2,7 +2,7 @@
 
 > The author's beets + foobar2000 import checklist, filled in 2026-11-13.
 >
-> This file is the source for `examples/workflows/foobar-style.yaml` and for
+> This file is the source for `examples/workflows/main.yaml` and for
 > `docs/coverage.md`. Agents must not invent its contents.
 
 - [ ] Run beet import -q /music/New/Stage-1-Unsorted

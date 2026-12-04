@@ -1,21 +1,21 @@
-# Bring albums that are already in the library up to the tags foobar-style.yaml gives new
+# Bring albums that are already in the library up to the tags main.yaml gives new
 # imports, in place and in batches (F-IN-PLACE). For a library brought in with beets as it
 # is, without the import workflow (adopt-library.yaml; docs/getting-started.md, "Bring an
 # existing library in").
 #
 # Copy it into a profile's workflows/ folder with release-suffixes.yaml (which it calls) and
-# the scripts and rules foobar-style uses, and trust it. Start it by hand from its workflow
+# the scripts and rules main uses, and trust it. Start it by hand from its workflow
 # page: "Start run" shows how many albums the query matches. It never starts by itself.
 #
 # Each run takes up to `limit` albums, oldest added first. The last step marks every album
 # that got through with `rf_tidied`, and the default query skips marked albums, so the next
 # run takes the next batch. An album waiting in review in one run is skipped by the next
 # one (busy), and one an earlier run had is skipped too (skip_seen). Nothing moves:
-# albums keep their folders. Add library.move from foobar-style if you want them renamed
+# albums keep their folders. Add library.move from main if you want them renamed
 # to the profile's path formats too.
 name: in-place-tidy
 description: >-
-  Bring albums already in the library up to foobar-style's tags, in batches: release
+  Bring albums already in the library up to main's tags, in batches: release
   suffixes, artist names, album kinds, dates, genre buckets and covers, with review, without
   moving any files.
 vars:

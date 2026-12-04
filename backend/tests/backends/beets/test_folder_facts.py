@@ -98,7 +98,7 @@ EXAMPLES = Path(__file__).parents[4] / "examples"
 def vinyl_step() -> tuple[str, str]:
     from ruamel.yaml import YAML
 
-    doc = YAML(typ="safe").load((EXAMPLES / "workflows" / "foobar-style.yaml").read_text())
+    doc = YAML(typ="safe").load((EXAMPLES / "workflows" / "main.yaml").read_text())
     (step,) = [s for s in doc["steps"] if s["id"] == "vinyl"]
     return step["with"]["query"], step["with"]["options"][0]["suggest"]["when"]
 

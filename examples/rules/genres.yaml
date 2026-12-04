@@ -1,33 +1,220 @@
-# Genre buckets for the foobar-style workflow's genre-bucket step (S-TAGS-CHOOSE).
-# Each rule offers its label when the album's sub-genres match its query (a beets query);
-# rules matching more of an album's sub-genres come first. A query is split at spaces, so
-# write "." for a space inside a name ("drum.and.bass"), or quote the whole term. Sub-genres no rule matches are
-# offered as their top-level genre in beets lastgenre's genre tree (`fallback`).
-# Copy this file into the profile's rules/ folder and edit it: it is yours. With
-# `learn: true`, a bucket you type in review adds a rule here. A rule's optional
-# `description` shows in review and is sent to the AI with the bucket's label.
+# The author's own genre buckets (their library's Genres view, 2026-11-25) for the main
+# workflow's genre-bucket step (S-TAGS-CHOOSE). An example of one person's taste, not a
+# default: nothing installs it. Copy it into a profile's rules/ folder and make it yours.
+#
+# How it works: an album's `subgenres` (from beets/lastgenre or Discogs) are each matched
+# against every rule; a rule matching more of them ranks higher, ties keep the order below,
+# so specific buckets (Folk Punk, Post-Hardcore) come before broad ones (Folk, Punk, Rock).
+# Each query matches a whole sub-genre name (^...$, case-insensitive); "." stands for a
+# space or hyphen, because a query is split at spaces.
+# Sub-genres no rule matches are offered as their top-level genre (`fallback`), and with
+# `learn: true` a bucket you type in review adds a rule at the end of this file.
+#
+# Not mapped from sub-genres: "+Cross-Genre Collabs", a collaboration whose artists usually
+# come from two or more different buckets. Pick it by hand in review (custom value) until
+# Rifferr can see the artists' usual buckets (BACKLOG B-095).
+# Labels are the library's genres (2026-11-25), with the fullwidth slash "／" (U+FF0F) the
+# workflow's path-characters step uses, so "Alt／Indie" survives in tags, paths and players.
 target: genres
 rules:
-  - label: Rock
-    when: 'subgenres::(?i)rock|punk|grunge|shoegaze|emo'
-    actions: [{ set: { genres: [Rock] } }]
-  - label: Metal
-    when: 'subgenres::(?i)metal|doom|sludge|grindcore|metalcore'
-    actions: [{ set: { genres: [Metal] } }]
-  - label: Electronic
-    when: 'subgenres::(?i)electronic|house|techno|ambient|idm|drum.and.bass|dubstep|trance'
-    actions: [{ set: { genres: [Electronic] } }]
-  - label: Hip Hop
-    when: 'subgenres::(?i)hip.hop|rap|trap|grime'
-    actions: [{ set: { genres: [Hip Hop] } }]
-  - label: Jazz
-    when: 'subgenres::(?i)jazz|bebop|swing'
-    actions: [{ set: { genres: [Jazz] } }]
-  # A bucket no query picks: offered only when chosen by hand or suggested by the AI.
-  # Its description tells the AI (and you, in review) what belongs here.
-  - label: +Cross-Genre Collabs
-    description: A collaboration or split whose artists usually come from two or more buckets.
-    actions: [{ set: { genres: [+Cross-Genre Collabs] } }]
+- label: "Christmas"
+  when: 'subgenres::(?i)^(christmas|holiday|christmas.music|xmas)$'
+  actions: [set: {genres: ["Christmas"]}]
+- label: "Halloween"
+  when: 'subgenres::(?i)^(halloween)$'
+  actions: [set: {genres: ["Halloween"]}]
+- label: "Stand Up Comedy"
+  when: 'subgenres::(?i)^(comedy|stand.?up|stand.?up.comedy|spoken.comedy)$'
+  actions: [set: {genres: ["Stand Up Comedy"]}]
+- label: "Parody"
+  when: 'subgenres::(?i)^(parody|novelty|musical.comedy)$'
+  actions: [set: {genres: ["Parody"]}]
+- label: "Worship"
+  when: 'subgenres::(?i)^(worship|praise.(and|&).worship|ccm|contemporary.christian|gospel)$'
+  actions: [set: {genres: ["Worship"]}]
+- label: "Christian Rock"
+  when: 'subgenres::(?i)^(christian.rock|christian.metal|christian.punk|christian.hardcore)$'
+  actions: [set: {genres: ["Christian Rock"]}]
+- label: "Ambient and Study Beats"
+  when: 'subgenres::(?i)^(lo.?fi.hip.hop|chillhop|lo.?fi.beats|study.beats|lo.?fi|chill.beats|jazzhop|jazz.hop)$'
+  actions: [set: {genres: ["Ambient and Study Beats"]}]
+- label: "Witch House"
+  when: 'subgenres::(?i)^(witch.house)$'
+  actions: [set: {genres: ["Witch House"]}]
+- label: "Turntablism"
+  when: 'subgenres::(?i)^(turntablism|scratch)$'
+  actions: [set: {genres: ["Turntablism"]}]
+- label: "Powerviolence"
+  when: 'subgenres::(?i)^(powerviolence|power.violence|fastcore)$'
+  actions: [set: {genres: ["Powerviolence"]}]
+- label: "Grindcore"
+  when: 'subgenres::(?i)^(grindcore|goregrind|deathgrind|noisegrind|cybergrind)$'
+  actions: [set: {genres: ["Grindcore"]}]
+- label: "Metalcore"
+  when: 'subgenres::(?i)^(mathcore|metalcore|deathcore|melodic.metalcore|nu.metalcore)$'
+  actions: [set: {genres: ["Metalcore"]}]
+- label: "Nu Metal"
+  when: 'subgenres::(?i)^(nu.metal|rap.metal)$'
+  actions: [set: {genres: ["Nu Metal"]}]
+- label: "Screamo"
+  when: 'subgenres::(?i)^(screamo|skramz|emoviolence)$'
+  actions: [set: {genres: ["Screamo"]}]
+- label: "Emotive Hardcore"
+  when: 'subgenres::(?i)^(emotive.hardcore|emocore)$'
+  actions: [set: {genres: ["Emotive Hardcore"]}]
+- label: "Midwest Emo"
+  when: 'subgenres::(?i)^(midwest.emo|emo.revival|twinkle.daddies)$'
+  actions: [set: {genres: ["Midwest Emo"]}]
+- label: "Emo"
+  when: 'subgenres::(?i)^(emo|emo.pop|emo.rock)$'
+  actions: [set: {genres: ["Emo"]}]
+- label: "Post-Hardcore"
+  when: 'subgenres::(?i)^(post.hardcore|swancore)$'
+  actions: [set: {genres: ["Post-Hardcore"]}]
+- label: "Hardcore"
+  when: 'subgenres::(?i)^(hardcore|hardcore.punk|melodic.hardcore|beatdown|youth.crew|crossover.thrash|d.?beat|crust|crust.punk)$'
+  actions: [set: {genres: ["Hardcore"]}]
+- label: "Folk Punk"
+  when: 'subgenres::(?i)^(folk.punk|anti.?folk|gypsy.punk|celtic.punk)$'
+  actions: [set: {genres: ["Folk Punk"]}]
+- label: "Pop Punk"
+  when: 'subgenres::(?i)^(pop.punk|easycore|skate.punk)$'
+  actions: [set: {genres: ["Pop Punk"]}]
+- label: "Riot Grrrl"
+  when: 'subgenres::(?i)^(riot.grrrl|riot.grrl)$'
+  actions: [set: {genres: ["Riot Grrrl"]}]
+- label: "Psychobilly"
+  when: 'subgenres::(?i)^(psychobilly|horror.punk|deathrock)$'
+  actions: [set: {genres: ["Psychobilly"]}]
+- label: "Proto-Punk"
+  when: 'subgenres::(?i)^(proto.punk)$'
+  actions: [set: {genres: ["Proto-Punk"]}]
+- label: "Post-Punk"
+  when: 'subgenres::(?i)^(post.punk|post.punk.revival|coldwave|minimal.wave|darkwave)$'
+  actions: [set: {genres: ["Post-Punk"]}]
+- label: "Goth Rock"
+  when: 'subgenres::(?i)^(goth|goth.rock|gothic.rock|gothic)$'
+  actions: [set: {genres: ["Goth Rock"]}]
+- label: "Punk"
+  when: 'subgenres::(?i)^(punk|punk.rock|oi|street.punk|anarcho.punk|hardcore.punk.rock|ska.punk|queercore|77.punk)$'
+  actions: [set: {genres: ["Punk"]}]
+- label: "Ska (1st Wave)"
+  when: 'subgenres::(?i)^(ska|first.wave.ska|1st.wave.ska|rocksteady|jamaican.ska)$'
+  actions: [set: {genres: ["Ska (1st Wave)"]}]
+- label: "Ska (2nd Wave／2-Tone)"
+  when: 'subgenres::(?i)^(2.tone|two.tone|2.tone.ska|second.wave.ska|ska.revival)$'
+  actions: [set: {genres: ["Ska (2nd Wave／2-Tone)"]}]
+- label: "Ska (3rd Wave)"
+  when: 'subgenres::(?i)^(third.wave.ska|3rd.wave.ska|ska.punk.revival|skacore)$'
+  actions: [set: {genres: ["Ska (3rd Wave)"]}]
+- label: "Rockabilly"
+  when: 'subgenres::(?i)^(rockabilly|rock.(and|&|n).roll|rock.and.roll|neo.?rockabilly)$'
+  actions: [set: {genres: ["Rockabilly"]}]
+- label: "Math Rock"
+  when: 'subgenres::(?i)^(math.rock|midwest.math)$'
+  actions: [set: {genres: ["Math Rock"]}]
+- label: "Shoegaze"
+  when: 'subgenres::(?i)^(shoegaze|shoegazing|nu.gaze|blackgaze|dream.pop)$'
+  actions: [set: {genres: ["Shoegaze"]}]
+- label: "Psych Rock"
+  when: 'subgenres::(?i)^(space.rock|psychedelic|psychedelic.rock|psych|psych.rock|neo.psychedelia|acid.rock|stoner.rock|desert.rock)$'
+  actions: [set: {genres: ["Psych Rock"]}]
+- label: "Garage Rock／Punk"
+  when: 'subgenres::(?i)^(garage|garage.rock|garage.punk|garage.rock.revival|surf|surf.rock)$'
+  actions: [set: {genres: ["Garage Rock／Punk"]}]
+- label: "Electronic"
+  when: 'subgenres::(?i)^(electronic.rock|synth.rock|dance.punk|electropunk|new.rave|electronic|electronica|edm|house|deep.house|techno|trance|idm|drum.(and|&|n).bass|dnb|jungle|dubstep|breakbeat|garage.house|uk.garage|electro|downtempo|trip.hop|chillwave|vaporwave|synthwave|hardstyle|happy.hardcore|gabber|footwork|glitch|bass.music|dance|eurodance|big.beat)$'
+  actions: [set: {genres: ["Electronic"]}]
+- label: "Industrial"
+  when: 'subgenres::(?i)^(industrial|industrial.rock|industrial.metal|ebm|aggrotech|electro.industrial)$'
+  actions: [set: {genres: ["Industrial"]}]
+- label: "Noise"
+  when: 'subgenres::(?i)^(noise|noise.rock|harsh.noise|power.electronics|no.wave)$'
+  actions: [set: {genres: ["Noise"]}]
+- label: "Avant-Garde"
+  when: 'subgenres::(?i)^(avant.?garde|experimental|experimental.rock|art.rock|avant.prog|free.improvisation|musique.concrete)$'
+  actions: [set: {genres: ["Avant-Garde"]}]
+- label: "Folk Rock"
+  when: 'subgenres::(?i)^(folk.rock|indie.folk|americana|alt.country|alternative.country|country.rock)$'
+  actions: [set: {genres: ["Folk Rock"]}]
+- label: "Neofolk"
+  when: 'subgenres::(?i)^(neofolk|neo.folk|dark.folk|apocalyptic.folk|martial.industrial)$'
+  actions: [set: {genres: ["Neofolk"]}]
+- label: "Folk"
+  when: 'subgenres::(?i)^(folk|singer.songwriter|acoustic|traditional.folk|contemporary.folk|bluegrass|celtic)$'
+  actions: [set: {genres: ["Folk"]}]
+- label: "Jam Band"
+  when: 'subgenres::(?i)^(jam.band|jam)$'
+  actions: [set: {genres: ["Jam Band"]}]
+- label: "Grunge"
+  when: 'subgenres::(?i)^(grunge|post.grunge)$'
+  actions: [set: {genres: ["Grunge"]}]
+- label: "Soft Rock"
+  when: 'subgenres::(?i)^(soft.rock|yacht.rock|adult.contemporary)$'
+  actions: [set: {genres: ["Soft Rock"]}]
+- label: "Classic Rock"
+  when: 'subgenres::(?i)^(classic.rock|hard.rock|blues.rock|southern.rock|arena.rock|progressive.rock|prog.rock|glam.rock|aor)$'
+  actions: [set: {genres: ["Classic Rock"]}]
+- label: "New Wave"
+  when: 'subgenres::(?i)^(new.wave|synth.?pop|synthpop|new.romantic)$'
+  actions: [set: {genres: ["New Wave"]}]
+- label: "Alt／Indie"
+  when: 'subgenres::(?i)^(alt|alternative|alternative.rock|alt.rock|college.rock|post.rock|britpop|power.pop|indie|indie.rock|indie.pop|lo.fi.indie|slowcore|sadcore|bedroom.pop|twee.pop|jangle.pop|chamber.pop|art.pop)$'
+  actions: [set: {genres: ["Alt／Indie"]}]
+- label: "Metal"
+  when: 'subgenres::(?i)^(metal|heavy.metal|black.metal|death.metal|doom.metal|doom|sludge|sludge.metal|thrash.metal|thrash|speed.metal|power.metal|stoner.metal|post.metal|progressive.metal|djent|groove.metal|nwobhm|melodic.death.metal|symphonic.metal|folk.metal)$'
+  actions: [set: {genres: ["Metal"]}]
+- label: "J-Pop"
+  when: 'subgenres::(?i)^(j.pop|jpop|city.pop|shibuya.kei|anime|j.rock|k.pop|kpop)$'
+  actions: [set: {genres: ["J-Pop"]}]
+- label: "Hip-Hop"
+  when: 'subgenres::(?i)^(hip.hop|hip.hop.rap|rap|trap|grime|boom.bap|gangsta.rap|conscious.hip.hop|underground.hip.hop|east.coast.hip.hop|west.coast.hip.hop|southern.hip.hop|drill|cloud.rap|horrorcore|abstract.hip.hop)$'
+  actions: [set: {genres: ["Hip-Hop"]}]
+- label: "R&B"
+  when: 'subgenres::(?i)^(r.?(&|and|n).?b|rnb|rhythm.(and|&|n).blues|contemporary.r.?(&|and).?b|neo.soul|new.jack.swing)$'
+  actions: [set: {genres: ["R&B"]}]
+- label: "Soul"
+  when: 'subgenres::(?i)^(soul|motown|northern.soul|southern.soul|funk.soul)$'
+  actions: [set: {genres: ["Soul"]}]
+- label: "Funk"
+  when: 'subgenres::(?i)^(funk|p.funk|g.funk|disco|boogie)$'
+  actions: [set: {genres: ["Funk"]}]
+- label: "Reggae"
+  when: 'subgenres::(?i)^(reggae|dub|roots.reggae|dancehall|lovers.rock|reggae.fusion)$'
+  actions: [set: {genres: ["Reggae"]}]
+- label: "Calypso"
+  when: 'subgenres::(?i)^(calypso|soca)$'
+  actions: [set: {genres: ["Calypso"]}]
+- label: "Blues"
+  when: 'subgenres::(?i)^(blues|delta.blues|chicago.blues|electric.blues|country.blues)$'
+  actions: [set: {genres: ["Blues"]}]
+- label: "Jazz"
+  when: 'subgenres::(?i)^(jazz|bebop|swing|big.band|cool.jazz|hard.bop|free.jazz|jazz.fusion|fusion|smooth.jazz|vocal.jazz|latin.jazz)$'
+  actions: [set: {genres: ["Jazz"]}]
+- label: "Orchestral"
+  when: 'subgenres::(?i)^(orchestral|soundtrack|score|film.score|film.soundtrack|video.game.music|cinematic|post.classical|neoclassical)$'
+  actions: [set: {genres: ["Orchestral"]}]
+- label: "Classical"
+  when: 'subgenres::(?i)^(classical|baroque|romantic|opera|chamber.music|contemporary.classical|modern.classical|minimalism|choral|symphony)$'
+  actions: [set: {genres: ["Classical"]}]
+- label: "New Age"
+  when: 'subgenres::(?i)^(new.age|meditation|healing|relaxation)$'
+  actions: [set: {genres: ["New Age"]}]
+- label: "Ambient"
+  when: 'subgenres::(?i)^(ambient|dark.ambient|drone|space.ambient|field.recordings)$'
+  actions: [set: {genres: ["Ambient"]}]
+- label: "Country"
+  when: 'subgenres::(?i)^(country|outlaw.country|honky.tonk|bakersfield.sound|nashville.sound|country.pop|western.swing|folk,.world,.(&.)?country|traditional.country)$'
+  actions: [set: {genres: ["Country"]}]
+- label: "Pop"
+  when: 'subgenres::(?i)^(pop|dance.pop|electropop|teen.pop|pop.rock|bubblegum.pop|europop|power.ballad)$'
+  actions: [set: {genres: ["Pop"]}]
+- label: "World"
+  when: 'subgenres::(?i)^(world|world.music|latin|afrobeat|afropop|bossa.nova|samba|flamenco|klezmer|celtic.world|cumbia|salsa|k.?indie|highlife|fado|tango)$'
+  actions: [set: {genres: ["World"]}]
+- label: "Rock"
+  when: 'subgenres::(?i)^(rock|rock.music|heartland.rock|roots.rock|pub.rock)$'
+  actions: [set: {genres: ["Rock"]}]
 fallback:
   template: "%genre_root{{{ value }}}"
-  actions: [{ set: { genres: ["{{ choice }}"] } }]
+  actions: [set: {genres: ["{{ choice }}"]}]

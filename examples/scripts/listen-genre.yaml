@@ -1,0 +1,5 @@
+# Trial-listen albums all get the genre "*Listen", so they sort first in a player's genre
+# list. The genres beets found stay in `subgenres` (subgenres.yaml runs first).
+scope: album
+actions:
+  - set: { genre: "*Listen", genres: ["*Listen"] }

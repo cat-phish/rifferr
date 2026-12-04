@@ -1,5 +1,5 @@
 # Release-type tagging, shared by every import workflow of a profile that wants it.
-# foobar-style.yaml calls it with a `uses: workflow` step (S-SUBWORKFLOW), so the same
+# main.yaml calls it with a `uses: workflow` step (S-SUBWORKFLOW), so the same
 # rules apply however an album came in, and changing them here changes them everywhere.
 # It can also run on its own, e.g. on albums already in the library. Trust it on its
 # own (`rifferr trust`): trusting a workflow that calls it doesn't trust it.

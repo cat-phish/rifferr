@@ -12,7 +12,7 @@ Rifferr is a local web app for building and running **user-defined music-import 
 It is a general, extensible tool. One person's workflow is an *example*, never the design.
 
 - **Architecture:** `docs/architecture.md`. Read it before starting any non-trivial task.
-- **Reference workflow:** `docs/original-checklist.md`, the author's beets + foobar2000 process. It must eventually be expressible as `examples/workflows/foobar-style.yaml`, which serves as the end-to-end acceptance test.
+- **Reference workflow:** `docs/original-checklist.md`, the author's beets + foobar2000 process. It must eventually be expressible as `examples/workflows/main.yaml`, which serves as the end-to-end acceptance test. `main` and `examples/workflows/listen.yaml` (unattended trial imports) are the author's real Unraid profiles, kept in `examples/profiles/{main,listen}/`: they are the primary test workflows, and examples only, never defaults.
 
 ## Non-negotiables
 

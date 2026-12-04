@@ -166,7 +166,7 @@ def test_LIBRARY_MOVE_2_step_paths_override_profile_paths(env: Env) -> None:
     assert env.rel(plan)[0] == "Abbey Road/Come Together.flac"
 
 
-EXAMPLE = Path(__file__).parents[4] / "examples" / "workflows" / "foobar-style.yaml"
+EXAMPLE = Path(__file__).parents[4] / "examples" / "workflows" / "main.yaml"
 
 
 def test_LIBRARY_MOVE_3_reference_workflow_paths_match_the_pattern(env: Env) -> None:

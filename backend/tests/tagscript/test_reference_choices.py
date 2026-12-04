@@ -1,5 +1,5 @@
-"""The reference workflow's ``tags.choose`` steps (examples/workflows/foobar-style.yaml,
-examples/rules/genres.yaml): what each album-kind option does, and that choosing it twice
+"""The reference workflow's ``tags.choose`` steps (examples/workflows/main.yaml,
+tests/fixtures/rules/genres.yaml): what each album-kind option does, and that choosing it twice
 changes nothing more (S-TAGS-CHOOSE, AGENTS.md idempotence rule)."""
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ LABELS = {
 
 
 def step_params(step_id: str) -> TagsChooseParams:
-    doc: Any = YAML(typ="safe").load((EXAMPLES / "workflows" / "foobar-style.yaml").read_text())
+    doc: Any = YAML(typ="safe").load((EXAMPLES / "workflows" / "main.yaml").read_text())
     (step,) = [s for s in doc["steps"] if s["id"] == step_id]
     text = YAML(typ="safe")
     del text
@@ -205,7 +205,7 @@ def test_TAGS_CHOOSE_2_compilation_for_various_artists_anthology_for_one(
 
 
 def test_TAGS_CHOOSE_9_genre_rules_file_parses_and_ranks() -> None:
-    rules = load_rules(EXAMPLES / "rules" / "genres.yaml")
+    rules = load_rules(Path(__file__).parents[1] / "fixtures" / "rules" / "genres.yaml")
     assert rules.target == "genres"
     backend = FakeBackend.from_fixture(
         {
