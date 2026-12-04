@@ -160,6 +160,9 @@ steps:
         ^albumkind::. albumtypes:compilation ,
         ^albumkind::. rf_count_albumartists:2..
       show: [albumartist, albumartists, albumtypes]
+      # Search buttons on each card, the same `artist` list genre-bucket uses
+      # (choices.search_links, F-SEARCH-LINKS).
+      search_links: artist
       options:
         - label: Collaboration
           suggest: { when: "rf_share_multi_artist_tracks:51.." }
@@ -194,15 +197,17 @@ steps:
         # various artists (beets' `comp` flag) and sorts under the Compilation label like
         # splits; an anthology collects one artist's earlier releases, best-ofs, demos or
         # tapes and stays under its album artist. MusicBrainz calls both "compilation"
-        # (`albumtypes`), so `comp` tells them apart. Either one ends the album name with
-        # its suffix, " (Compilation)" or " (Anthology)", replacing the other.
+        # (`albumtypes`), so `comp` tells them apart. An anthology's name ends with
+        # " (Anthology)", as it sits among the artist's albums; a compilation's name gets no
+        # suffix, as its album artist already sorts it under Compilation (author,
+        # 2026-12-03). Either choice removes the other's suffix (and an old
+        # " (Compilation)").
         - label: Compilation
           suggest: { when: "comp:1" }
           actions:
             - &drop-collection-suffix
               replace: { fields: [album], regex: '\s*\((?:Compilation|Anthology)\)$', with: "" }
             - set:
-                album: "$album (Compilation)"
                 albumkind: compilation
                 albumartist: "{{ vars.label_compilation }}"
                 albumartist_sort: "{{ vars.label_compilation }}"

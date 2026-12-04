@@ -116,7 +116,6 @@ def chosen(backend: FakeBackend, label: str) -> dict[str, Any]:
             [],
             "Compilation",
             {
-                "album": "X (Compilation)",
                 "albumkind": "compilation",
                 "albumartist": "Compilation",
                 "albumartist_sort": "Compilation",
@@ -150,6 +149,13 @@ def test_TAGS_CHOOSE_5_anthology_replaces_the_compilation_suffix() -> None:
         "Modern Girlfriends", album="Tapes (Compilation)", albumtypes=["album", "compilation"]
     )
     assert chosen(backend, "Anthology") == {"album": "Tapes (Anthology)", "albumkind": "anthology"}
+
+
+def test_TAGS_CHOOSE_5_compilation_drops_an_old_suffix() -> None:
+    backend = backend_for("Various Artists", album="Hits (Compilation)", albumtypes=["compilation"])
+    assert chosen(backend, "Compilation")["album"] == "Hits"
+    backend = backend_for("Various Artists", album="Hits (Anthology)", albumtypes=["compilation"])
+    assert chosen(backend, "Compilation")["album"] == "Hits"
 
 
 def test_TAGS_CHOOSE_13_artist_names_remembers_one_artist_or_splits_several() -> None:
