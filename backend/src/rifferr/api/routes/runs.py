@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any, cast
@@ -12,6 +13,8 @@ from rifferr.api import sse
 from rifferr.api.errors import ERROR_RESPONSES, ApiError, not_found
 from rifferr.api.models import (
     Accepted,
+    CancelAllBody,
+    CancelAllResult,
     LaneHold,
     LaneOut,
     PipelineFailed,
@@ -263,6 +266,23 @@ async def get_run(run_id: str, state: State) -> RunDetail:
         undoable=undoable,
         lanes=lanes,
     )
+
+
+@router.post(
+    "/runs/cancel-all",
+    status_code=202,
+    response_model=CancelAllResult,
+    responses=ERROR_RESPONSES,
+)
+async def cancel_all(body: CancelAllBody, state: State) -> CancelAllResult:
+    """Cancel every queued, running or waiting run of a profile, or of one workflow
+    (API-7a). Finished runs are left alone."""
+    get_profile(state, body.profile)
+    ids = state.db.unfinished_runs(body.profile, body.workflow)
+    for run_id in ids:
+        with contextlib.suppress(KeyError):  # finished meanwhile
+            await state.supervisor.cancel(run_id)
+    return CancelAllResult(cancelled=ids)
 
 
 @router.post(

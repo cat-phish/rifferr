@@ -465,6 +465,19 @@ class AppDB:
         ).fetchall()
         return [_job(r) for r in rows]
 
+    def unfinished_runs(self, profile: str, workflow: str | None = None) -> list[str]:
+        """Run ids of ``profile`` (one workflow's when given) that are queued, running or
+        waiting for review (API-7a)."""
+        sql = (
+            "SELECT run_id FROM jobs WHERE kind = 'run' AND profile = ?"
+            " AND state IN ('queued', 'running', 'waiting_review')"
+        )
+        args: list[Any] = [profile]
+        if workflow is not None:
+            sql, args = sql + " AND workflow = ?", [*args, workflow]
+        rows = self._conn.execute(sql + " ORDER BY created_at, id", args).fetchall()
+        return [str(r["run_id"]) for r in rows]
+
     def job_for_run(self, run_id: str) -> Job | None:
         row = self._conn.execute(
             "SELECT * FROM jobs WHERE run_id = ? AND kind = 'run'", (run_id,)
@@ -1810,6 +1823,28 @@ class AppTriggers:
             (profile, workflow, trigger),
         ).fetchone()
         return row["run_id"] if row else None
+
+    # -- paused workflows (TRIGGERS-28) ---------------------------------------------
+
+    def is_paused(self, profile: str, workflow: str) -> bool:
+        row = self._conn.execute(
+            "SELECT 1 FROM paused_workflows WHERE profile = ? AND workflow = ?",
+            (profile, workflow),
+        ).fetchone()
+        return row is not None
+
+    def set_paused(self, profile: str, workflow: str, paused: bool) -> None:
+        if paused:
+            self._conn.execute(
+                "INSERT OR IGNORE INTO paused_workflows (profile, workflow, paused_at)"
+                " VALUES (?, ?, ?)",
+                (profile, workflow, _now()),
+            )
+        else:
+            self._conn.execute(
+                "DELETE FROM paused_workflows WHERE profile = ? AND workflow = ?",
+                (profile, workflow),
+            )
 
     def last_fired(self, profile: str, workflow: str, trigger: str) -> Job | None:
         row = self._conn.execute(

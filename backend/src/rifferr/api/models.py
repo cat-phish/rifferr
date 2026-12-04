@@ -425,6 +425,28 @@ class Accepted(_Model):
     status: Literal["cancel_requested"] = "cancel_requested"
 
 
+class CancelAllBody(_Model):
+    """Which unfinished runs to cancel (API-7a)."""
+
+    profile: str
+    workflow: str | None = Field(default=None, description="Only this workflow's runs")
+
+
+class CancelAllResult(_Model):
+    cancelled: list[str] = Field(description="Run ids asked to cancel")
+
+
+class PauseBody(_Model):
+    """Pause or resume a workflow's triggers (TRIGGERS-28)."""
+
+    paused: bool
+
+
+class PauseResult(_Model):
+    workflow: str
+    paused: bool
+
+
 class ScriptError(_Model):
     """A problem in a script file, with its YAML location (TAGSCRIPT-2)."""
 

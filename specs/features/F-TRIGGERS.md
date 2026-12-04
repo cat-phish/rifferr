@@ -63,6 +63,14 @@ Origin check; trust), F-WORKER (job queue), F-API (routes, events), F-CLI (`riff
 - TRIGGERS-22: Dedup records live in the app DB per profile, workflow (by name) and input path, and MUST survive restarts.
 - TRIGGERS-26: `on.watch` and `on.webhook` MUST accept `dedupe: fingerprint | in_progress`, default `fingerprint` (TRIGGERS-19 .. -21 as written). With `in_progress`, a finished run never blocks a new one, whether it succeeded, failed, was cancelled or its import was undone: the trigger is skipped only with `reason: in_progress` while a run of the same workflow for the same input path is queued, running or waiting for review, whatever its fingerprint, so one folder never has two runs at once (TRIGGERS-23). Fingerprints are still recorded. The static safety report MUST list `dedupe: in_progress` as a `rerun` note on `on.watch` / `on.webhook` ("an album that reappears in the inbox is imported again"). The setting belongs to the inbox: today an inbox is a workflow's watch trigger, and per-inbox settings (B-075) take it over unchanged. A re-imported album that beets finds already in the library is handled by beets' duplicate handling (IMPORT-UI-3; `%aunique{}` in the path format appends a disambiguator to the folder name), not by Rifferr renaming folders (approved by the author 2026-11-21).
 - TRIGGERS-27: A watch or webhook trigger MUST be skipped with `reason: in_progress` when a run of the same workflow is queued, running or waiting for review for the same folder (whatever its fingerprint), a folder that contains it or one inside it, in every `dedupe` mode and even when forced, so one folder never has two runs at once. This extends SEC-82 from webhooks to every trigger (author, 2026-11-21).
+- TRIGGERS-28: A workflow's triggers MAY be paused and resumed
+  (`POST /api/profiles/{profile}/workflows/{workflow}/pause {paused: bool}` →
+  `{workflow, paused}`), kept in the app DB across restarts. While paused, none of its
+  triggers fires: each is listed `disabled` with detail `paused` (TRIGGERS-4), and a
+  webhook call is treated as for a disarmed trigger. Runs already started go on, and manual
+  runs still start. Resuming re-arms it like a start, so a watch trigger's start-up scan
+  (TRIGGERS-11) picks up the folders that arrived meanwhile, deduplicated as usual. The
+  workflow page's Triggers panel MUST have a Pause / Resume button (author, 2026-12-03).
 
 ### Concurrency and events
 - TRIGGERS-23: At most one run per profile MUST be running at a time; triggered runs queue in submission order behind it (the F-WORKER job queue). A second trigger for an input that is already queued is skipped by dedup rather than queued twice.

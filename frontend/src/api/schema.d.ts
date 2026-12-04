@@ -1475,6 +1475,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/profiles/{profile}/workflows/{workflow}/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pause Workflow
+         * @description Pause or resume the workflow's triggers (TRIGGERS-28): while paused, nothing it
+         *     watches, schedules or receives starts a run; manual runs still do. Resuming re-arms
+         *     it, and its watch then picks up what arrived meanwhile (TRIGGERS-11).
+         */
+        post: operations["pause_workflow_api_profiles__profile__workflows__workflow__pause_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/prunes/{decision_id}/decision": {
         parameters: {
             query?: never;
@@ -1581,6 +1603,27 @@ export interface paths {
          * @description Validate and queue a run (API-5). Trust is decided by the supervisor from the hash.
          */
         post: operations["create_run_api_runs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runs/cancel-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel All
+         * @description Cancel every queued, running or waiting run of a profile, or of one workflow
+         *     (API-7a). Finished runs are left alone.
+         */
+        post: operations["cancel_all_api_runs_cancel_all_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2328,6 +2371,27 @@ export interface components {
             trusted: boolean;
             /** Yaml */
             yaml: string;
+        };
+        /**
+         * CancelAllBody
+         * @description Which unfinished runs to cancel (API-7a).
+         */
+        CancelAllBody: {
+            /** Profile */
+            profile: string;
+            /**
+             * Workflow
+             * @description Only this workflow's runs
+             */
+            workflow?: string | null;
+        };
+        /** CancelAllResult */
+        CancelAllResult: {
+            /**
+             * Cancelled
+             * @description Run ids asked to cancel
+             */
+            cancelled: string[];
         };
         /**
          * ChangeProblem
@@ -4703,6 +4767,21 @@ export interface components {
             format: string;
             /** Query */
             query: string;
+        };
+        /**
+         * PauseBody
+         * @description Pause or resume a workflow's triggers (TRIGGERS-28).
+         */
+        PauseBody: {
+            /** Paused */
+            paused: boolean;
+        };
+        /** PauseResult */
+        PauseResult: {
+            /** Paused */
+            paused: boolean;
+            /** Workflow */
+            workflow: string;
         };
         /**
          * PipelineFailed
@@ -11045,6 +11124,69 @@ export interface operations {
             };
         };
     };
+    pause_workflow_api_profiles__profile__workflows__workflow__pause_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                profile: string;
+                workflow: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PauseBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PauseResult"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     decide_prune_api_prunes__decision_id__decision_post: {
         parameters: {
             query?: never;
@@ -11317,6 +11459,66 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunCreated"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    cancel_all_api_runs_cancel_all_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CancelAllBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CancelAllResult"];
                 };
             };
             /** @description Bad Request */

@@ -141,3 +141,29 @@ test("TRIGGERS_24 runs list shows what started each run", async () => {
   expect(within(first).getByText("Artist - Album")).toBeInTheDocument();
   expect(within(second).getByText("manual")).toBeInTheDocument();
 });
+
+test("TRIGGERS_28 pause and resume from the triggers panel", async () => {
+  let paused = false;
+  const { calls } = mockApi({
+    "GET /api/profiles": () => PROFILES,
+    "GET /api/workflows/new-music": () => workflow(),
+    "GET /api/profiles/main/triggers": () => [
+      paused
+        ? trigger({ kind: "watch", state: "disabled", detail: "paused" })
+        : trigger({ kind: "watch" }),
+    ],
+    "POST /api/profiles/main/workflows/new-music/pause": () => {
+      paused = !paused;
+      return { workflow: "new-music", paused };
+    },
+  });
+  renderApp("/workflows/new-music?profile=main&tab=details");
+  const button = await screen.findByTestId("trigger-pause");
+  expect(button).toHaveTextContent("Pause");
+  fireEvent.click(button);
+  await waitFor(() => {
+    expect(screen.getByTestId("trigger-pause")).toHaveTextContent("Resume");
+  });
+  const posted = calls.filter((c) => c.method === "POST");
+  expect(posted.map((c) => c.body)).toEqual([{ paused: true }]);
+});

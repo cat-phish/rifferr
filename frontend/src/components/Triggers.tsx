@@ -53,13 +53,47 @@ export function Triggers({ profile, workflow }: { profile: string; workflow: str
       await queryClient.invalidateQueries({ queryKey: ["triggers", profile] });
     },
   });
+  const pause = useMutation({
+    mutationFn: async (paused: boolean) =>
+      ok(
+        await api.POST("/api/profiles/{profile}/workflows/{workflow}/pause", {
+          params: { path: { profile, workflow } },
+          body: { paused },
+        }),
+      ),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["triggers", profile] });
+    },
+  });
   const mine = (triggers.data ?? []).filter((t) => t.workflow === workflow);
   if (mine.length === 0) return null;
+  // TRIGGERS-28: paused shows as disabled with detail "paused" on every trigger
+  const paused = mine.every((t) => t.state === "disabled" && t.detail === "paused");
 
   return (
     <Paper withBorder p="md" data-testid="triggers">
       <Stack>
-        <Title order={3}>Triggers</Title>
+        <Group justify="space-between">
+          <Title order={3}>Triggers</Title>
+          <Button
+            size="xs"
+            variant="light"
+            color={paused ? "green" : "yellow"}
+            loading={pause.isPending}
+            data-testid="trigger-pause"
+            title={
+              paused
+                ? "Arm the triggers again; a watch picks up what arrived meanwhile"
+                : "Start no runs from these triggers; manual runs still work"
+            }
+            onClick={() => {
+              pause.mutate(!paused);
+            }}
+          >
+            {paused ? "Resume" : "Pause"}
+          </Button>
+        </Group>
+        {pause.error && <Alert color="red">{pause.error.message}</Alert>}
         <Table>
           <Table.Tbody>
             {mine.map((t) => (

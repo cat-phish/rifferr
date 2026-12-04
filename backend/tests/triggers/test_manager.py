@@ -141,6 +141,24 @@ async def test_TRIGGERS_2_untrusted_workflow_is_not_armed(env: Env) -> None:
     assert env.manager.list("main")[0].state == "armed"
 
 
+async def test_TRIGGERS_28_paused_workflow_fires_nothing_until_resumed(env: Env) -> None:
+    from rifferr.appdb import AppTriggers
+
+    env.write("w", watch_wf())
+    store = AppTriggers(env.db)
+    store.set_paused("main", "w", True)
+    await env.manager.start()
+    (info,) = env.manager.list("main")
+    assert (info.state, info.detail) == ("disabled", "paused")
+    env.album("A")  # arrives while paused
+    await asyncio.sleep(1.5)
+    assert env.runs == []
+    store.set_paused("main", "w", False)
+    await env.manager.reconcile()
+    assert env.manager.list("main")[0].state == "armed"
+    await wait_for(lambda: len(env.runs) == 1)  # the start-up scan finds it
+
+
 async def test_TRIGGERS_1_edit_rearms_and_resets_trust(env: Env) -> None:
     env.write("w", watch_wf())
     await env.manager.start()

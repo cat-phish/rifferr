@@ -137,6 +137,8 @@ class Armed:
     """Monotonic time to re-arm at (a missing watch path, TRIGGERS-3)."""
     tracker: SettleTracker | None = None
     """The watch trigger's settling candidates (the inbox, F-DASHBOARD DASHBOARD-1)."""
+    paused: bool = False
+    """The user paused its triggers (TRIGGERS-28)."""
 
 
 #: Inputs listed per watched folder (DASHBOARD-2).
@@ -301,11 +303,20 @@ class TriggerManager:
                 old = self.armed.get(key)
                 retry_at = old.retry_at if old is not None else None
                 due = retry_at is not None and self.monotonic() >= retry_at
-                if old and old.sha256 == sha and old.trusted == trusted and not due:
+                paused = self.store.is_paused(profile_name, name)
+                if (
+                    old
+                    and old.sha256 == sha
+                    and old.trusted == trusted
+                    and old.paused == paused
+                    and not due
+                ):
                     continue
                 if old is not None:
                     await self._disarm(old)
-                armed = Armed(profile_name, name, path, sha, text, calls, trusted=trusted)
+                armed = Armed(
+                    profile_name, name, path, sha, text, calls, trusted=trusted, paused=paused
+                )
                 if ambiguous:
                     armed.error = f"'{name}' matches {', '.join(p.name for p in paths)}"
                 self.armed[key] = armed
@@ -367,6 +378,10 @@ class TriggerManager:
         if not armed.trusted:  # TRIGGERS-2
             for k in kinds:
                 armed.triggers[k] = TriggerInfo(armed.name, k, "disabled", "untrusted")
+            return
+        if armed.paused:  # TRIGGERS-28: nothing fires; resuming re-arms (start-up scan)
+            for k in kinds:
+                armed.triggers[k] = TriggerInfo(armed.name, k, "disabled", "paused")
             return
         try:
             ctx = InterpolationContext(

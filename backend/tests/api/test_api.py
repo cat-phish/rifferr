@@ -242,6 +242,40 @@ async def test_API_7_cancel_returns_202(api: Api) -> None:
     assert r.status_code == 404
 
 
+async def test_API_7a_cancel_all_unfinished_runs(api: Api) -> None:
+    api.add_workflow("slow", SLOW)
+    api.add_workflow("echo", ECHO)
+    done = await api.start("echo")
+    await api.wait_finished(done)
+    first = await api.start("slow")
+    second = await api.start("slow")
+    r = await api.client.post("/api/runs/cancel-all", json={"profile": "main", "workflow": "echo"})
+    assert (r.status_code, r.json()) == (202, {"cancelled": []})  # only finished echo runs
+    r = await api.client.post("/api/runs/cancel-all", json={"profile": "main"})
+    assert r.status_code == 202
+    assert sorted(r.json()["cancelled"]) == sorted([first, second])
+    for run_id in (first, second):
+        assert (await api.wait_finished(run_id))["state"] == "cancelled"
+    assert (await api.client.get(f"/api/runs/{done}")).json()["state"] == "succeeded"
+    r = await api.client.post("/api/runs/cancel-all", json={"profile": "nope"})
+    assert r.status_code == 404
+
+
+async def test_TRIGGERS_28_pause_route(api: Api) -> None:
+    from rifferr.appdb import AppTriggers
+
+    api.add_workflow("echo", ECHO)
+    url = "/api/profiles/main/workflows/echo/pause"
+    r = await api.client.post(url, json={"paused": True})
+    assert (r.status_code, r.json()) == (200, {"workflow": "echo", "paused": True})
+    assert AppTriggers(api.state.db).is_paused("main", "echo")
+    r = await api.client.post(url, json={"paused": False})
+    assert r.json()["paused"] is False
+    assert not AppTriggers(api.state.db).is_paused("main", "echo")
+    r = await api.client.post("/api/profiles/main/workflows/nope/pause", json={"paused": True})
+    assert r.status_code == 404
+
+
 async def _until_running(api: Api, run_id: str) -> None:
     while (await api.client.get(f"/api/runs/{run_id}")).json()["state"] != "running":
         await asyncio.sleep(0.05)

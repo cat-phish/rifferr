@@ -9,8 +9,14 @@ from typing import Annotated
 from fastapi import APIRouter, Body, Response
 
 from rifferr.api.errors import ERROR_RESPONSES, ApiError
-from rifferr.api.models import TriggerStateOut, WebhookSecret, WebhookSecretRequest
-from rifferr.api.routes.workflows import get_profile
+from rifferr.api.models import (
+    PauseBody,
+    PauseResult,
+    TriggerStateOut,
+    WebhookSecret,
+    WebhookSecretRequest,
+)
+from rifferr.api.routes.workflows import find_workflow, get_profile
 from rifferr.api.state import State
 from rifferr.appdb import AppTriggers
 from rifferr.core.workflow.models import NAME_PATTERN
@@ -19,6 +25,19 @@ from rifferr.triggers.secrets import new_secret
 NO_BODY = WebhookSecretRequest()
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/profiles/{profile}", tags=["triggers"])
+
+
+@router.post("/workflows/{workflow}/pause", response_model=PauseResult, responses=ERROR_RESPONSES)
+async def pause_workflow(profile: str, workflow: str, body: PauseBody, state: State) -> PauseResult:
+    """Pause or resume the workflow's triggers (TRIGGERS-28): while paused, nothing it
+    watches, schedules or receives starts a run; manual runs still do. Resuming re-arms
+    it, and its watch then picks up what arrived meanwhile (TRIGGERS-11)."""
+    get_profile(state, profile)
+    find_workflow(state, profile, workflow)
+    AppTriggers(state.db).set_paused(profile, workflow, body.paused)
+    if state.triggers is not None:
+        await state.triggers.reconcile()
+    return PauseResult(workflow=workflow, paused=body.paused)
 
 
 @router.get("/triggers", response_model=list[TriggerStateOut], responses=ERROR_RESPONSES)

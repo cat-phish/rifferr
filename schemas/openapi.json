@@ -878,6 +878,51 @@
         "title": "CalledWorkflow",
         "type": "object"
       },
+      "CancelAllBody": {
+        "additionalProperties": false,
+        "description": "Which unfinished runs to cancel (API-7a).",
+        "properties": {
+          "profile": {
+            "title": "Profile",
+            "type": "string"
+          },
+          "workflow": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only this workflow's runs",
+            "title": "Workflow"
+          }
+        },
+        "required": [
+          "profile"
+        ],
+        "title": "CancelAllBody",
+        "type": "object"
+      },
+      "CancelAllResult": {
+        "additionalProperties": false,
+        "properties": {
+          "cancelled": {
+            "description": "Run ids asked to cancel",
+            "items": {
+              "type": "string"
+            },
+            "title": "Cancelled",
+            "type": "array"
+          }
+        },
+        "required": [
+          "cancelled"
+        ],
+        "title": "CancelAllResult",
+        "type": "object"
+      },
       "ChangeProblem": {
         "additionalProperties": false,
         "description": "Why a backend refuses a field change (``LibraryBackend.check``, CHANGESET-2).",
@@ -6709,6 +6754,40 @@
           "format"
         ],
         "title": "PathFormat",
+        "type": "object"
+      },
+      "PauseBody": {
+        "additionalProperties": false,
+        "description": "Pause or resume a workflow's triggers (TRIGGERS-28).",
+        "properties": {
+          "paused": {
+            "title": "Paused",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "paused"
+        ],
+        "title": "PauseBody",
+        "type": "object"
+      },
+      "PauseResult": {
+        "additionalProperties": false,
+        "properties": {
+          "paused": {
+            "title": "Paused",
+            "type": "boolean"
+          },
+          "workflow": {
+            "title": "Workflow",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workflow",
+          "paused"
+        ],
+        "title": "PauseResult",
         "type": "object"
       },
       "PipelineFailed": {
@@ -17229,6 +17308,98 @@
         ]
       }
     },
+    "/api/profiles/{profile}/workflows/{workflow}/pause": {
+      "post": {
+        "description": "Pause or resume the workflow's triggers (TRIGGERS-28): while paused, nothing it\nwatches, schedules or receives starts a run; manual runs still do. Resuming re-arms\nit, and its watch then picks up what arrived meanwhile (TRIGGERS-11).",
+        "operationId": "pause_workflow_api_profiles__profile__workflows__workflow__pause_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profile",
+            "required": true,
+            "schema": {
+              "title": "Profile",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "workflow",
+            "required": true,
+            "schema": {
+              "title": "Workflow",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PauseBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PauseResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Pause Workflow",
+        "tags": [
+          "triggers"
+        ]
+      }
+    },
     "/api/prunes/{decision_id}/decision": {
       "post": {
         "description": "Answer a prune decision, once (LIBRARY-PRUNE-3). ``accept`` queues a worker job that\ndrops the albums' library entries (files are never touched; the result arrives as\n``job.finished`` and ``prune.resolved``); ``reject`` keeps them and lets the run go on.",
@@ -17698,6 +17869,78 @@
           }
         },
         "summary": "Create Run",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/runs/cancel-all": {
+      "post": {
+        "description": "Cancel every queued, running or waiting run of a profile, or of one workflow\n(API-7a). Finished runs are left alone.",
+        "operationId": "cancel_all_api_runs_cancel_all_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelAllBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CancelAllResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Cancel All",
         "tags": [
           "runs"
         ]

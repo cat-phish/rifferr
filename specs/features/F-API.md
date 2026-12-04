@@ -21,6 +21,11 @@ M1 additions (API-18) are specified in [S-TAGSCRIPT](../steps/S-TAGSCRIPT.md) (a
 - API-5: `POST /api/runs` with `{profile, workflow, vars?}` MUST read the workflow file as bytes (F-SECURITY), validate it against the step registry and the profile's vars (without backend capabilities: the server never loads beets; the worker re-validates in full), submit it through `WorkerSupervisor.submit_run` (which stores the text and decides trust) and return `201` with the run id. Validation failures MUST return `422 validation_failed` with the errors and create no run.
 - API-6: `GET /api/runs?profile=&limit=` and `GET /api/runs/{id}` MUST return run summaries and detail (state, trusted, steps with status, timestamps, workflow name and hash). Step statuses MUST be derived from the run's persisted events over the step list of the stored workflow text, so a queued run shows its steps as `pending`.
 - API-7: `POST /api/runs/{id}/cancel` MUST request cancellation and return `202`.
+- API-7a: `POST /api/runs/cancel-all {profile, workflow?}` MUST request cancellation of every
+  queued, running or waiting run of the profile (only that workflow's when given), as API-7
+  does one by one, and return `202 {cancelled: [run ids]}`; finished runs are left alone.
+  The Runs page MUST offer "Cancel all unfinished (N)" when N > 0, for its workflow filter,
+  behind a confirmation naming N (author, 2026-12-03).
 - API-8: `GET /api/runs/{id}/events` MUST be an SSE stream: it first replays persisted events after `Last-Event-ID` (or from the start), then streams live events; each SSE message's `id` is the event `seq`, `event` is the event type, `data` is the event JSON. The server MUST subscribe before replaying and drop duplicates by `seq`, so no event is lost or repeated. The stream MUST close after sending `run.finished` (immediately for a finished run); clients close their EventSource when they receive it. Idle streams MUST send a `: keepalive` comment every 15 seconds.
 - API-9: `GET /api/events` MUST be an SSE stream of run-level events (`run.started`, `run.finished`) across all runs for the dashboard.
 - API-10: Every request and response body MUST be a Pydantic model so the OpenAPI document fully describes it; `GET /openapi.json` MUST be available to the frontend build.
