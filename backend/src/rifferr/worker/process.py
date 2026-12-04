@@ -655,7 +655,7 @@ class Worker:
         """The rules verdict on a duplicate decision (EDITION-COMPARE-6); never raises."""
         try:
             decision.edition = editions.verdict(
-                decision, self.profile.root, self.profile.editions.rules
+                decision, self.profile.root, self.profile.editions.rules, self.backend
             )
         except Exception as exc:
             log.warning("edition verdict for %s failed: %s", decision.path, exc)

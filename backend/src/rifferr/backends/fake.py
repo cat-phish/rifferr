@@ -838,6 +838,9 @@ class FakeBackend:
         """``thresholds``, which tests may change (UI-REFRESH-6)."""
         return self.thresholds
 
+    def folder_fact_specs(self) -> dict[str, FolderFact]:
+        return dict(self.folder_facts)
+
     def lookup_problem(self) -> str | None:
         """``lookup_problem_text``, which tests set (BEETS-IMPORT-19)."""
         return self.lookup_problem_text

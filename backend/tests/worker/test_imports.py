@@ -482,6 +482,16 @@ EDITION_RULES = Path(__file__).parents[3] / "examples" / "rules" / "editions.yam
 
 
 def with_edition_rules(h: ImportHarness, rules: str | None) -> None:
+    from ruamel.yaml import YAML
+
+    from rifferr.core.folder_facts import FolderFact
+
+    vinyl = YAML(typ="safe").load(
+        (EDITION_RULES.parents[1] / "beets" / "vinyl-facts.yaml").read_text()
+    )
+    h.backend.folder_facts = {
+        n: FolderFact.model_validate(s) for n, s in vinyl["rifferr"]["folder_facts"].items()
+    }
     root = h.worker.profile.root
     (root / "rules").mkdir(parents=True, exist_ok=True)
     (root / "rules" / "editions.yaml").write_text(rules or EDITION_RULES.read_text())
@@ -494,7 +504,7 @@ async def test_EDITION_COMPARE_6_duplicate_decision_carries_the_rules_verdict(
 ) -> None:
     with_edition_rules(h, None)
     h.backend.add_album({"album": "D", "albumartist": "Old", "items": [{"title": "d"}]})
-    folder = h.inbox / "D [Vinyl 24-96]"
+    folder = h.inbox / "D [24-96]"
     folder.mkdir()
     (folder / "lineage.txt").write_text("Rega RP3 turntable, Ortofon 2M cartridge")
     dup = {"album": "D", "_duplicate": True, "_folder": str(folder), "items": [{"title": "d"}]}
@@ -503,10 +513,7 @@ async def test_EDITION_COMPARE_6_duplicate_decision_carries_the_rules_verdict(
     assert edition is not None
     new, old = edition.copies
     assert (new.copy_id, new.label, new.suffix) == ("new", "Vinyl", " (Vinyl)")
-    assert (
-        "cartridge" in new.distinguishing[0].evidence
-        or "turntable" in new.distinguishing[0].evidence
-    )
+    assert new.distinguishing[0].evidence == "vinyl_txt: 1"  # EDITION-COMPARE-2a
     assert old.notes == ["folder not found"]  # the fake album has no files on disk
     assert edition.sure
 
@@ -522,6 +529,16 @@ async def test_EDITION_COMPARE_6_no_rules_no_verdict_and_bad_rules_are_an_error(
     h.worker._attach_edition(decision := h.decision())  # pyright: ignore[reportPrivateUsage]
     assert decision.edition is not None
     assert "unknown condition kind 'nope'" in (decision.edition.error or "")
+
+
+async def test_EDITION_COMPARE_2a_unknown_folder_fact_is_a_rules_error(h: ImportHarness) -> None:
+    with_edition_rules(h, "signals: [{name: x, label: X, when: {fact: nope_txt}}]")
+    h.backend.add_album({"album": "D", "albumartist": "Old", "items": [{"title": "d"}]})
+    dup = {"album": "D", "_duplicate": True, "items": [{"title": "d"}]}
+    await h.waiting_import(wf(import_step(options="{duplicate_action: ask}"), AFTER), dup)
+    edition = h.decision().edition
+    assert edition is not None
+    assert "fact nope_txt is not in the beets config" in (edition.error or "")
 
 
 async def test_EDITION_COMPARE_6_applied_match_turned_duplicate_gets_a_verdict(

@@ -140,3 +140,9 @@ def test_FOLDER_FACTS_7_reference_vinyl_review(
     query, when = vinyl_step()
     assert backend.matches(query, with_facts(backend, snap, query)) is asked
     assert backend.matches(when, with_facts(backend, snap, when)) is suggested
+
+
+def test_EDITION_COMPARE_2a_backend_lists_folder_fact_specs(beets_env: BeetsEnv) -> None:
+    specs = beets_env.backend(CONFIG).folder_fact_specs()
+    assert list(specs) == ["vinyl_txt"]
+    assert specs["vinyl_txt"].glob == "*.txt"

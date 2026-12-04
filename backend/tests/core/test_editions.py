@@ -16,6 +16,7 @@ from rifferr.core.editions import (
     EditionRules,
     EditionRulesError,
     compare,
+    fact_names,
 )
 
 EXAMPLE = Path(__file__).parents[3] / "examples" / "rules" / "editions.yaml"
@@ -42,11 +43,8 @@ def copy(
     return EditionFacts(copy=cid, label=cid, folder=folder, fields=fields, items=items, **kw)
 
 
-GRACE_NOTES = {"lineage.txt": "Audio-Technica AT-VM95E cartridge, Parks Budgie phono preamp"}
-
-
 def test_EDITION_COMPARE_1_pure_and_repeatable() -> None:
-    copies = [copy("new", folder="GBH [Vinyl 24-96]", logs=GRACE_NOTES), copy("3414")]
+    copies = [copy("new", folder="GBH [Vinyl 24-96]", facts={"vinyl_txt": 1}), copy("3414")]
     assert compare(copies, example()) == compare(copies, example())
 
 
@@ -132,6 +130,17 @@ def test_EDITION_COMPARE_2_differs_among_three_copies() -> None:
     assert v.copies[1].distinguishing == []
 
 
+def test_EDITION_COMPARE_2a_fact_condition_counts_one_or_more() -> None:
+    r = rules({"name": "v", "label": "Vinyl", "when": {"fact": "vinyl_txt"}})
+    v = compare([copy("new", facts={"vinyl_txt": 2}), copy("old", facts={"vinyl_txt": 0})], r)
+    assert [h.evidence for h in v.copies[0].distinguishing] == ["vinyl_txt: 2"]
+    assert v.copies[1].distinguishing == []
+
+
+def test_EDITION_COMPARE_2a_fact_names_are_collected() -> None:
+    assert fact_names(example()) == {"vinyl_txt", "vinyl_log", "vinyl_nfo"}
+
+
 def test_EDITION_COMPARE_2_relative_kinds_need_another_copy() -> None:
     v = compare(
         [copy("new", tracks=20)], rules({"name": "s", "label": "S", "when": {"more_tracks": 1}})
@@ -141,7 +150,7 @@ def test_EDITION_COMPARE_2_relative_kinds_need_another_copy() -> None:
 
 def test_EDITION_COMPARE_3_highest_priority_label_and_suffix() -> None:
     new = copy(
-        "new", folder="GBH - Perfume And Piss (2010) [Vinyl 24-96] Remaster", logs=GRACE_NOTES
+        "new", folder="GBH - Perfume And Piss (2010) [Vinyl 24-96] Remaster", facts={"vinyl_txt": 1}
     )
     v = compare([new, copy("3414")], example())
     assert [h.signal for h in v.copies[0].distinguishing] == ["vinyl", "remaster"]

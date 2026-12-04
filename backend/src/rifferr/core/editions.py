@@ -31,7 +31,7 @@ _FROZEN = ConfigDict(frozen=True, extra="forbid")
 # ``copy`` would shadow BaseModel.copy, so the attribute is ``copy_id``; JSON says "copy".
 _COPY = ConfigDict(frozen=True, extra="forbid", validate_by_name=True, serialize_by_alias=True)
 _REGEX_KINDS = ("folder", "files", "log")
-_FIELD_KINDS = ("higher", "differs")
+_FIELD_KINDS = ("higher", "differs", "fact")
 _KINDS = (*_REGEX_KINDS, *_FIELD_KINDS, "field", "more_tracks", "any", "all")
 
 
@@ -62,7 +62,9 @@ def _check(cond: Any, where: str) -> None:
         if not isinstance(arg, int) or isinstance(arg, bool) or arg < 1:
             raise ValueError(f"{where}: more_tracks needs a whole number of 1 or more")
     elif not isinstance(arg, str) or not arg:
-        raise ValueError(f"{where}: {kind} needs a field name")
+        raise ValueError(
+            f"{where}: {kind} needs a {'folder fact' if kind == 'fact' else 'field'} name"
+        )
 
 
 def _regex(value: Any, where: str) -> None:
@@ -124,6 +126,23 @@ class EditionRules(BaseModel):
             raise EditionRulesError(f"{source}: {_problems(exc)}") from None
 
 
+def fact_names(rules: EditionRules) -> set[str]:
+    """The folder facts the rules' ``fact:`` conditions name (EDITION-COMPARE-2a)."""
+    found: set[str] = set()
+
+    def walk(cond: Mapping[str, Any]) -> None:
+        ((kind, arg),) = cond.items()
+        if kind == "fact":
+            found.add(arg)
+        elif kind in ("any", "all"):
+            for sub in arg:
+                walk(sub)
+
+    for sig in rules.signals:
+        walk(sig.when)
+    return found
+
+
 def _problems(exc: ValidationError) -> str:
     return "; ".join(
         f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" if e["loc"] else e["msg"]
@@ -143,6 +162,9 @@ class EditionFacts(BaseModel):
     items: list[dict[str, FieldValue]] = Field(default_factory=list[dict[str, FieldValue]])
     files: list[str] = Field(default_factory=list[str])
     logs: dict[str, str] = Field(default_factory=dict[str, str])
+    facts: dict[str, int] = Field(
+        default_factory=dict[str, int], description="Folder fact counts (C-FOLDER-FACTS)"
+    )
     notes: list[str] = Field(default_factory=list[str])
 
 
@@ -240,6 +262,9 @@ def _fires(cond: Mapping[str, Any], me: EditionFacts, others: Sequence[EditionFa
             if m := re.search(arg, text):
                 return f'{name}: "{m.group(0)}"'
         return None
+    if kind == "fact":
+        n = me.facts.get(arg, 0)
+        return f"{arg}: {n}" if n >= 1 else None
     if kind == "field":
         found: list[str] = []
         for name, rx in arg.items():

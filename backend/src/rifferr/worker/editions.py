@@ -9,11 +9,13 @@ from __future__ import annotations
 import fnmatch
 import os
 import posixpath
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from ruamel.yaml import YAML, YAMLError
 
-from rifferr.backends.localfs import list_files, read_head
+from rifferr.backends.base import LibraryBackend
+from rifferr.backends.localfs import folder_fact_counts, list_files, read_head
 from rifferr.core.editions import (
     FOLDER_NOT_FOUND,
     MAX_LOG_BYTES,
@@ -24,6 +26,7 @@ from rifferr.core.editions import (
     EditionRulesError,
     EditionVerdict,
     compare,
+    fact_names,
 )
 from rifferr.core.folder_facts import MAX_DEPTH, album_folder, decode
 from rifferr.core.imports import ImportDecision
@@ -66,10 +69,15 @@ def folder_contents(
     return files, logs, notes
 
 
-def _album_facts(album: AlbumSnapshot, rules: EditionRules) -> EditionFacts:
-    folder = album_folder(i.path for i in album.items)
+Counts = Callable[[Sequence[str]], dict[str, int]]
+
+
+def _album_facts(album: AlbumSnapshot, rules: EditionRules, counts: Counts) -> EditionFacts:
+    paths = [i.path for i in album.items]
+    folder = album_folder(paths)
     files, logs, notes = folder_contents(folder, rules)
     return EditionFacts(
+        facts=counts(paths),
         copy=album.id,
         label=label(album),
         folder=posixpath.basename(folder) if folder else None,
@@ -81,7 +89,7 @@ def _album_facts(album: AlbumSnapshot, rules: EditionRules) -> EditionFacts:
     )
 
 
-def _new_facts(decision: ImportDecision, rules: EditionRules) -> EditionFacts:
+def _new_facts(decision: ImportDecision, rules: EditionRules, counts: Counts) -> EditionFacts:
     files, logs, notes = folder_contents(decision.path, rules)
     fields: dict[str, FieldValue] = {}
     if decision.candidates:  # the match the duplicate was found for
@@ -103,6 +111,7 @@ def _new_facts(decision: ImportDecision, rules: EditionRules) -> EditionFacts:
         fields["album"] = items[0]["album"]
     name = posixpath.basename(decision.path.rstrip("/")) or decision.path
     return EditionFacts(
+        facts=counts([i.path for i in decision.items]),
         copy=NEW,
         label=name,
         folder=name,
@@ -115,7 +124,10 @@ def _new_facts(decision: ImportDecision, rules: EditionRules) -> EditionFacts:
 
 
 def verdict(
-    decision: ImportDecision, profile_dir: Path, rules_path: str | None
+    decision: ImportDecision,
+    profile_dir: Path,
+    rules_path: str | None,
+    backend: LibraryBackend,
 ) -> EditionVerdict | None:
     """The rules verdict for a duplicate decision; None without rules. A rules problem is
     the verdict's ``error``, never a failed decision (EDITION-COMPARE-6)."""
@@ -125,5 +137,23 @@ def verdict(
         rules = load_rules(profile_dir, rules_path)
     except EditionRulesError as exc:
         return EditionVerdict(error=str(exc))
-    copies = [_new_facts(decision, rules), *(_album_facts(a, rules) for a in decision.duplicates)]
+    # EDITION-COMPARE-2a: `fact:` counts the beets config's folder facts, one word list
+    specs = backend.folder_fact_specs()
+    wanted = fact_names(rules)
+    unknown = sorted(wanted - specs.keys())
+    if unknown:
+        return EditionVerdict(
+            error=f"{rules_path}: fact {', '.join(unknown)} is not in the beets config's "
+            "rifferr.folder_facts"
+        )
+    used = {n: specs[n] for n in wanted}
+    notes: list[str] = []
+
+    def counts(paths: Sequence[str]) -> dict[str, int]:
+        return folder_fact_counts(used, paths, notes.append) if used else {}
+
+    copies = [
+        _new_facts(decision, rules, counts),
+        *(_album_facts(a, rules, counts) for a in decision.duplicates),
+    ]
     return compare(copies, rules)

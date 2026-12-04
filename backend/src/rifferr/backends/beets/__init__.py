@@ -74,6 +74,7 @@ from rifferr.core.changeset import (
     same_value,
 )
 from rifferr.core.facts import ArtistNames, album_facts
+from rifferr.core.folder_facts import FolderFact
 from rifferr.core.ids import new_ulid
 from rifferr.core.imports import ImportAction, ImportApplyError, ImportQuestion, MatchThresholds
 from rifferr.core.library import DuplicateGroup, DuplicateScope, LibraryStats, PathDriftResult
@@ -476,6 +477,9 @@ class BeetsBackend:
         """``Album.item_keys`` and every flexible attribute (beets' ``Album.store``)."""
         fixed = frozenset(Album._fields)  # pyright: ignore[reportPrivateUsage]
         return SharedFields(exclude=fixed - frozenset(Album.item_keys))
+
+    def folder_fact_specs(self) -> dict[str, FolderFact]:
+        return album_fact_config.folder_facts()
 
     def album_facts(self, album: AlbumSnapshot) -> dict[str, FieldValue]:
         """C-ALBUM-FACTS: built-in facts over the snapshot's (working) values, and the

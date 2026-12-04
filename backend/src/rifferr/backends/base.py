@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from rifferr.core.changeset import ApplyResult, ChangeProblem, ChangeSet, FileEffect, FileMode
 from rifferr.core.facts import ArtistNames
+from rifferr.core.folder_facts import FolderFact
 from rifferr.core.imports import ImportAction, ImportQuestion, MatchThresholds
 from rifferr.core.library import DuplicateGroup, DuplicateScope, LibraryStats, PathDriftResult
 from rifferr.core.moves import ArtifactRule, MovePlan, PathFormat
@@ -341,6 +342,11 @@ class LibraryBackend(Protocol):
         """Look album folder ``path`` up again (IMPORT-UI-9): its current fingerprint and
         items, and candidates by ``ids``, by ``artist``/``album``, or from a plain lookup
         when neither is given. Raises ``ImportApplyError`` when it can't."""
+        ...
+
+    def folder_fact_specs(self) -> Mapping[str, FolderFact]:
+        """The profile's folder facts by name (C-FOLDER-FACTS), for counting them in a
+        folder that isn't in the library yet (F-EDITION-COMPARE ``fact:``)."""
         ...
 
     def lookup_problem(self) -> str | None:

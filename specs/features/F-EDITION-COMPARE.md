@@ -40,6 +40,12 @@ live in a rules file. The engine only knows the generic condition kinds below.
   - `any: [...]` and `all: [...]` to combine conditions.
   An unknown condition kind, a bad regex or a duplicate signal name MUST be a load error naming
   the file and the signal. Regexes are Python `re`, matched with `search`.
+- EDITION-COMPARE-2a: A condition `fact: <name>` MUST fire when the folder fact `<name>`
+  (C-FOLDER-FACTS, the beets config's `rifferr.folder_facts`) counts 1 or more in the copy's
+  folder, counted the same way for a folder not yet imported. The evidence is
+  `<name>: <count>`. A `fact:` naming a folder fact the beets config doesn't define MUST be
+  a rules error naming the fact (EDITION-COMPARE-6). This keeps one word list for the vinyl
+  review and the comparison (author, 2026-12-03).
 - EDITION-COMPARE-3: A signal *distinguishes* a copy when it fires for that copy and for no
   other copy in the comparison. Each copy's suggested label MUST be the label of its
   highest-priority distinguishing signal. If two signals tie on priority, the earlier one in
@@ -158,7 +164,9 @@ signals:
     priority: 30
     when:
       any:
-        - log: '(?i)turntable|cartridge|\bphono[ -]?pre(amp)?\b|tonearm|armwand|moving (magnet|coil)|stylus|needle ?drop'
+        - fact: vinyl_txt        # folder facts in the beets config (EDITION-COMPARE-2a)
+        - fact: vinyl_log
+        - fact: vinyl_nfo
         - folder: '(?i)\bvinyl\b'
   - name: deluxe
     label: Deluxe Edition
@@ -224,7 +232,9 @@ automatically.
 2. ~~Default for `ai.editions.mode`?~~ **Answered (author, 2026-12-03):** `off`.
 3. ~~Offer the old album a suffix?~~ **Answered (author, 2026-12-03):** yes, prefilled when
    it is the copy that differs, and only proposed, for review (EDITION-COMPARE-11).
-4. C-FOLDER-FACTS (Draft) already plans reading rip logs into `rf_<name>` album facts for
+4. ~~Reuse folder facts?~~ **Answered (author, 2026-12-03):** yes, through the `fact:`
+   condition (EDITION-COMPARE-2a); `log:` stays for words no folder fact covers.
+   Was: C-FOLDER-FACTS (Draft) already plans reading rip logs into `rf_<name>` album facts for
    vinyl (B-045). Should this spec reuse those facts (conditions `field: {rf_vinyl_log: …}`)
    instead of its own `files` and `log` condition kinds, so there is one file reader? That
    needs C-FOLDER-FACTS approved first, plus a way to compute folder facts for a folder that
