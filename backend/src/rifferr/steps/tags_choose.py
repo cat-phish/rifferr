@@ -546,7 +546,9 @@ class TagsChooseStep:
                 target=rules.target,
                 unmatched=unmatched,
             )
-        shown: dict[str, FieldValue] = {f: album.fields.get(f) for f in params.show}
+        # shown fields may name album facts (rf_items, rf_length, ...)
+        facts = with_facts(backend, album, " ".join(params.show)).fields
+        shown: dict[str, FieldValue] = {f: facts.get(f) for f in params.show}
         ai_input: ChoiceSuggestInput | None = None
         ai: ChoiceAI | None = None
         if params.ai is not None and ctx.ai_configured:

@@ -169,6 +169,13 @@ async def test_TAGS_CHOOSE_4_review_shows_fields_and_custom_inputs(h: ChooseHarn
     assert kinds == {"albumartist": ("text", "A & B"), "albumartists": ("list", ["A", "B"])}
 
 
+async def test_TAGS_CHOOSE_4_show_includes_album_facts(h: ChooseHarness) -> None:
+    split_album(h)
+    shown = KIND.replace("show: [albumartist]", "show: [albumartist, rf_items]")
+    review = await waiting(h, wf(shown % "", AFTER))
+    assert review.shown == {"albumartist": "A & B", "rf_items": 2}
+
+
 # -- TAGS-CHOOSE-5, -6: decisions ----------------------------------------------------
 
 

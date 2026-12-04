@@ -31,7 +31,7 @@ waits (non-negotiable 6).
   review is claimed meanwhile, so it can't be decided twice. Only a run that is gone or has
   finished refuses the decision (author, 2026-12-03: "run … is running; the choice can't be
   decided yet" on a big import).
-- TAGS-CHOOSE-4: A choice review MUST show the album, the `show` fields, each option's label
+- TAGS-CHOOSE-4: A choice review MUST show the album, the `show` fields (album facts too, e.g. `rf_items`), each option's label
   with a preview of its field changes, the suggestion preselected, and for `custom` an input
   per field typed by the backend's field type (lists as tag inputs). A custom field that is
   the `options_from` rules file's target MUST suggest the values its rules set, in file

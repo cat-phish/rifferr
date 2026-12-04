@@ -28,14 +28,34 @@ steps:
     apply: auto
     with:
       script: discogs-format.yaml
-  # Few, short tracks and not marked EP or single: proposed as a Single (at most 3 tracks,
-  # under 20 minutes; B-092) or else an EP (B-044), for review. Runs first, so an
-  # accepted Single or EP gets its " (Single)" / " (EP)" suffix from release-types below.
+  # Few, short tracks and not marked EP or single: asked as Single, EP or Album, with a
+  # Single suggested (at most 3 tracks, under 20 minutes; B-092) or else an EP (B-044).
+  # The card shows the track count and total length (seconds) and search links, and
+  # takes any other albumtype. Runs first, so a chosen Single or EP gets its
+  # " (Single)" / " (EP)" suffix from release-types below. Rejecting lets the album go on.
   - id: likely-type
-    uses: tags.script
-    apply: review
+    uses: tags.choose
     with:
-      script: likely-type.yaml
+      query: >-
+        rf_items:..{{ vars.ep_max_tracks }} rf_length:..{{ vars.ep_max_seconds }}
+        ^albumtype:ep ^albumtype:single
+      show: [rf_items, rf_length, albumtype]
+      search_links: release
+      on_reject: continue
+      custom: [albumtype]
+      options:
+        - label: Single
+          suggest:
+            when: rf_items:..{{ vars.single_max_tracks }} rf_length:..{{ vars.single_max_seconds }}
+          actions:
+            - set: { albumtype: single }
+        - label: EP
+          suggest: { when: "rf_items:1.." }
+          actions:
+            - set: { albumtype: ep }
+        - label: Album
+          actions:
+            - set: { albumtype: album }
   # Albums most of whose tracks look live ("(Live)" in the titles, "Live at" or
   # "Unplugged" in the album name), not marked live by MusicBrainz: proposed as Live, for
   # review. Needs the live_tracks album fact (examples/beets/live-facts.yaml) in the
