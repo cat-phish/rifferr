@@ -146,3 +146,19 @@ def test_EDITION_COMPARE_2a_backend_lists_folder_fact_specs(beets_env: BeetsEnv)
     specs = beets_env.backend(CONFIG).folder_fact_specs()
     assert list(specs) == ["vinyl_txt"]
     assert specs["vinyl_txt"].glob == "*.txt"
+
+
+def test_EDITION_COMPARE_4_backend_edition_facts_for_a_library_album(beets_env: BeetsEnv) -> None:
+    from rifferr.core.editions import EditionRules
+
+    backend = beets_env.backend(CONFIG)
+    seed_on_disk(backend, beets_env.root / "music" / "Grace", {"lineage.txt": "Rega turntable"})
+    (album,) = backend.query(Selection())
+    rules = EditionRules.model_validate(
+        {"signals": [{"name": "v", "label": "Vinyl", "when": {"fact": "vinyl_txt"}}]}
+    )
+    facts = backend.edition_facts(album, rules)
+    assert facts.folder == "Grace"
+    assert facts.facts == {"vinyl_txt": 1}
+    assert facts.logs == {"lineage.txt": "Rega turntable"}
+    assert "Disc 1/01.flac" in facts.files

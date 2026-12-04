@@ -1168,7 +1168,8 @@ class Engine:
     ) -> list[ChangeSet]:
         run = state.run
         step_type = self.registry.step_type(spec.uses)
-        force_review = bool(getattr(step_type, "force_review", False))
+        # AI-sourced ChangeSets always wait for review (non-negotiable 4)
+        force_review = bool(getattr(step_type, "force_review", False)) or ai_input is not None
         source = ChangeSource(kind=_source_kind(step_type), name=spec.uses)
 
         def make(targets: Any, rationale: str | None) -> ChangeSet:

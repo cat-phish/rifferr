@@ -9553,7 +9553,7 @@ export interface operations {
     library_duplicates_api_profiles__profile__library_duplicates_get: {
         parameters: {
             query?: {
-                by?: "album" | "mb_albumid" | "item";
+                by?: "album" | "mb_albumid" | "item" | "loose";
                 query?: string;
                 limit?: number;
             };

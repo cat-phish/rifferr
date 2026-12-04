@@ -1,0 +1,42 @@
+# Duplicate copies already in the library (S-LIBRARY-EDITIONS): finds albums the library
+# holds more than once, tells the copies apart by the edition rules (vinyl rip, deluxe
+# edition, remaster, ...) and proposes an album title suffix for each copy that differs,
+# e.g. "Perfume and Piss (Vinyl)". Every rename waits in the review queue.
+#
+# No trigger: start it from the UI (New run), like in-place-tidy (author, 2026-12-03).
+# Needs the profile's `editions: { rules: rules/editions.yaml }` (copy
+# examples/rules/editions.yaml and editions-guidance.md into the profile's rules/ folder),
+# and for the `fact:` conditions the folder facts in the beets config
+# (examples/beets/vinyl-facts.yaml).
+#
+# Albums whose folder moves with their tags get the new name once a `library.move` step
+# (or the Library hub's move) runs; this workflow only changes tags (EDITION-COMPARE-12).
+name: editions-check
+description: >-
+  Find albums the library holds more than once, tell the copies apart (vinyl, deluxe,
+  remaster) and propose a title suffix for each, for review. Also lists possible
+  duplicates nothing tells apart.
+vars:
+  query:
+    description: Albums to look at (a beets query); default the whole library
+    default: ""
+steps:
+  - id: editions
+    uses: library.editions
+    with:
+      query: "{{ vars.query }}"
+      # loose: titles that differ only in punctuation, an "(EP)" ending or extra words
+      # ("City Baby's Revenge" ~ "City Babys Revenge"), or one MusicBrainz release group;
+      # the endings to ignore are the rules file's `loose.ignore`.
+      match: loose
+      # off: the rules only. unsure: ask the AI for groups the rules can't tell apart.
+      ai: "off"
+  - id: tell
+    uses: notify
+    with:
+      per: run
+      title: "Edition check: {{ steps.editions.proposed }} rename(s) to review"
+      body: >-
+        {{ steps.editions.groups }} duplicate group(s);
+        {{ steps.editions.possible_duplicates }} possible duplicate(s) nothing tells apart
+        (see the run log); {{ steps.editions.unsure }} unsure.

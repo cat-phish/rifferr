@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Iterable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import timedelta
 from pathlib import Path
@@ -105,6 +105,9 @@ class StepType(Protocol):
 
     Optional attribute ``accepts_when: bool`` (default True): False for steps that
     aren't about albums; ``when:`` is then a validation error.
+
+    Optional attribute ``auto_problem``: a function of the step's raw ``with:`` mapping
+    returning why ``apply: auto`` is invalid for it, or None (S-LIBRARY-EDITIONS).
 
     Optional attribute ``selects: bool`` (default False): a run-level step that picks
     existing library albums (``StepResult.selected``). Each becomes a lane, and the run
@@ -556,6 +559,17 @@ class StepContext:
         self._snapshots.add(albums)
         return albums
 
+    def library_albums(self, album_ids: Sequence[str]) -> list[AlbumSnapshot]:
+        """Library albums by id, which this step may then propose on, as with ``albums()``.
+        For a ``selects`` step that picks albums and proposes on them in one go
+        (S-LIBRARY-EDITIONS): list them in ``StepResult.selected`` too, so their lanes
+        wait for the review."""
+        if not album_ids:
+            return []
+        albums = self.backend.query(Selection(album_ids=tuple(album_ids)))
+        self._snapshots.add(albums)
+        return albums
+
     def propose(
         self,
         proposal: ChangeSetProposal,
@@ -774,6 +788,7 @@ class StepTypeRegistry:
             force_review=bool(getattr(t, "force_review", False)),
             accepts_when=bool(getattr(t, "accepts_when", True)),
             selects=bool(getattr(t, "selects", False)),
+            auto_problem=getattr(t, "auto_problem", None),
         )
 
     def names(self) -> list[str]:

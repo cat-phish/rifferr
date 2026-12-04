@@ -15163,7 +15163,8 @@
               "enum": [
                 "album",
                 "mb_albumid",
-                "item"
+                "item",
+                "loose"
               ],
               "title": "By",
               "type": "string"

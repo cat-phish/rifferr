@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 _FORBID = ConfigDict(extra="forbid")
 _FROZEN = ConfigDict(frozen=True, extra="forbid")
 
-DuplicateScope = Literal["album", "mb_albumid", "item"]
+DuplicateScope = Literal["album", "mb_albumid", "item", "loose"]
 
 
 class FormatCount(BaseModel):

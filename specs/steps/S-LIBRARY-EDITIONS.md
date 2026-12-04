@@ -1,5 +1,5 @@
 # S-LIBRARY-EDITIONS: `library.editions` step: find duplicate albums and propose distinguishing titles
-Status: Approved
+Status: Implemented
 Milestone: M5
 
 ## Context
@@ -31,9 +31,14 @@ watching while it runs (non-negotiable 6); the proposals wait in the review queu
   apostrophes before that so "Baby's" equals "Babys". Groups are connected: if A matches B
   and B matches C, all three are one group. The ignore regexes are the user's (non-negotiable
   1), in the rules file's `loose:` section.
-- LIBRARY-EDITIONS-8: A loose group where no signal tells the copies apart MUST be reported
-  as a *possible duplicate*, with its albums and paths, in the step's log and summary
-  (`possible_duplicates`). The step proposes nothing for such a group.
+- LIBRARY-EDITIONS-8: Only a group whose albums share one non-empty `mb_releasegroupid`, or
+  whose titles are equal once normalized (LIBRARY-EDITIONS-7), is compared and may get
+  renames. A group matched only by the token rule or `ratio` (titles differ, e.g. an EP and
+  a compilation holding it) MUST be reported as a *possible duplicate* ("titles differ"),
+  never renamed (author, 2026-12-03). A compared group where no signal tells the copies apart
+  MUST also be reported as a possible duplicate. Possible duplicates go with their albums and
+  paths in the step's log and summary (`possible_duplicates`); the step proposes nothing for
+  them.
 - LIBRARY-EDITIONS-2: For each group it MUST gather facts (EDITION-COMPARE-4) and run
   `compare` (EDITION-COMPARE-1) with the step's `rules` (default: the profile's
   `editions.rules`). The first album by id is the subject; the order doesn't change the
@@ -97,6 +102,17 @@ how many renames and possible duplicates wait.
 Everything about signals and labels is the rules file's (F-EDITION-COMPARE). The step only
 picks the groups and proposes.
 
+How it fits the engine (2026-12-03):
+- The step is a `selects` step, like `library.select`: the albums it proposes on become the
+  run's lanes, so the run waits in review for them. It loads those albums with the new
+  public `StepContext.library_albums(ids)` (non-negotiable 7: no private hook).
+- `apply: auto` with `ai` on is refused at validation through a new optional step-type
+  attribute, `auto_problem(with) -> str | None`.
+- The engine now holds every ChangeSet proposed with `ai_input` for review, whatever the
+  step's `apply` (non-negotiable 4), so AI renames never auto-apply.
+- Facts come from the new `LibraryBackend.edition_facts(album, rules)`; the step reads no
+  files itself.
+
 ## Security & safety
 - Read-only except for the ChangeSets, which go through the engine and the journal.
 - AI-sourced ChangeSets are always reviewed.
@@ -113,9 +129,9 @@ picks the groups and proposes.
    This draft proposes it again. That matters less now that runs are manual (2026-12-03).
 
 ## Tasks
-- [ ] Loose grouping in `core/editions.py` with tests on the four pairs above; the
+- [x] Loose grouping in `core/editions.py` with tests on the four pairs above; the
       `loose` scope in `find_duplicates` (beets and fake backends).
-- [ ] `steps/library_editions.py` and its entry point; tests per behavior against
+- [x] `steps/library_editions.py` and its entry point; tests per behavior against
       `FakeBackend.find_duplicates`.
-- [ ] `examples/workflows/editions-check.yaml`; `rifferr validate` passes.
-- [ ] Regenerate the step schema.
+- [x] `examples/workflows/editions-check.yaml`; `rifferr validate` passes.
+- [x] Regenerate the step schema.

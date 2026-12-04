@@ -16,6 +16,7 @@ from beets.library import Album, Item, Library
 
 from rifferr.backends.base import QueryError
 from rifferr.backends.beets.snapshots import ALBUM_PREFIX, ITEM_PREFIX
+from rifferr.core.editions import LooseAlbum, LooseMatch, loose_groups, normalize_title
 from rifferr.core.library import (
     DriftedAlbum,
     DuplicateEntry,
@@ -161,7 +162,12 @@ def library_stats(lib: Library, *, recent_limit: int = 15, plugins: list[str]) -
 
 
 def find_duplicates(
-    lib: Library, *, by: DuplicateScope, parts: list[str], limit: int
+    lib: Library,
+    *,
+    by: DuplicateScope,
+    parts: list[str],
+    limit: int,
+    loose: LooseMatch | None = None,
 ) -> list[DuplicateGroup]:
     """Read-only duplicate scan by album artist+title, mb_albumid, or track (LIBRARY-HUB-5)."""
     try:
@@ -171,14 +177,33 @@ def find_duplicates(
         albums = list(lib.albums(parts))
     except dbcore.InvalidQueryError as exc:
         raise QueryError(str(exc)) from exc
-    return _album_duplicates(lib, albums, by=by, limit=limit)
+    return _album_duplicates(lib, albums, by=by, limit=limit, loose=loose or LooseMatch())
 
 
 def _album_duplicates(
-    lib: Library, albums: list[Album], *, by: DuplicateScope, limit: int
+    lib: Library, albums: list[Album], *, by: DuplicateScope, limit: int, loose: LooseMatch
 ) -> list[DuplicateGroup]:
     buckets: dict[str, list[Album]] = {}
-    for album in albums:
+    if by == "loose":  # LIBRARY-EDITIONS-7
+        rows = [
+            LooseAlbum(
+                id=str(a.id),
+                albumartist=_text(a.get("albumartist")),
+                album=_text(a.get("album")),
+                mb_releasegroupid=_text(a.get("mb_releasegroupid")).strip(),
+            )
+            for a in albums
+            if a.id is not None
+        ]
+        by_id = {str(a.id): a for a in albums}
+        for ids in loose_groups(rows, loose):
+            first = by_id[ids[0]]
+            aa = _text(first.get("albumartist")).strip().lower()
+            key = f"{aa} - {normalize_title(_text(first.get('album')), loose)}"
+            while key in buckets:  # two groups normalizing alike can't share a key
+                key += " +"
+            buckets[key] = [by_id[i] for i in ids]
+    for album in albums if by != "loose" else []:
         if by == "mb_albumid":
             key = _text(album.get("mb_albumid")).strip()
             if not key:

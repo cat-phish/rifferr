@@ -15,6 +15,7 @@ from typing import Final, Literal, Protocol, runtime_checkable
 from pydantic import BaseModel, ConfigDict, Field
 
 from rifferr.core.changeset import ApplyResult, ChangeProblem, ChangeSet, FileEffect, FileMode
+from rifferr.core.editions import EditionFacts, EditionRules, LooseMatch
 from rifferr.core.facts import ArtistNames
 from rifferr.core.folder_facts import FolderFact
 from rifferr.core.imports import ImportAction, ImportQuestion, MatchThresholds
@@ -214,9 +215,16 @@ class LibraryBackend(Protocol):
         ...
 
     def find_duplicates(
-        self, *, by: DuplicateScope = "album", query: str = "", limit: int = 200
+        self,
+        *,
+        by: DuplicateScope = "album",
+        query: str = "",
+        limit: int = 200,
+        loose: LooseMatch | None = None,
     ) -> list[DuplicateGroup]:
-        """Duplicate groups in the library, read-only (LIBRARY-HUB-5)."""
+        """Duplicate groups in the library, read-only (LIBRARY-HUB-5). ``by="loose"``:
+        albums grouped by ``rifferr.core.editions.loose_groups`` with ``loose`` (default
+        settings when None; S-LIBRARY-EDITIONS LIBRARY-EDITIONS-7)."""
         ...
 
     def preview_path_drift(self, *, query: str = "", limit: int = 200) -> PathDriftResult:
@@ -342,6 +350,11 @@ class LibraryBackend(Protocol):
         """Look album folder ``path`` up again (IMPORT-UI-9): its current fingerprint and
         items, and candidates by ``ids``, by ``artist``/``album``, or from a plain lookup
         when neither is given. Raises ``ImportApplyError`` when it can't."""
+        ...
+
+    def edition_facts(self, album: AlbumSnapshot, rules: EditionRules) -> EditionFacts:
+        """One library album as a copy for edition compare, read-only and bounded
+        (F-EDITION-COMPARE EDITION-COMPARE-4)."""
         ...
 
     def folder_fact_specs(self) -> Mapping[str, FolderFact]:

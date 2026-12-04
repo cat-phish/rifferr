@@ -527,6 +527,75 @@
               "type": "string"
             },
             "uses": {
+              "const": "library.editions",
+              "title": "Uses"
+            },
+            "when": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Backend condition (a beets query).",
+              "title": "When"
+            },
+            "with": {
+              "$ref": "#/$defs/With_library_editions"
+            }
+          },
+          "required": [
+            "id",
+            "uses"
+          ],
+          "title": "Step: library.editions",
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "One entry of ``steps:`` (WORKFLOW-2, WORKFLOW-3).",
+          "properties": {
+            "apply": {
+              "default": "review",
+              "description": "Whether this step's ChangeSets apply automatically or wait for review. Ignored by steps that don't produce ChangeSets.",
+              "enum": [
+                "auto",
+                "review"
+              ],
+              "title": "Apply",
+              "type": "string"
+            },
+            "id": {
+              "pattern": "^[a-z][a-z0-9_-]*$",
+              "title": "Id",
+              "type": "string"
+            },
+            "name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Name"
+            },
+            "on_error": {
+              "default": "stop",
+              "enum": [
+                "stop",
+                "skip",
+                "continue"
+              ],
+              "title": "On Error",
+              "type": "string"
+            },
+            "uses": {
               "const": "library.move",
               "title": "Uses"
             },
@@ -1971,6 +2040,61 @@
         "path"
       ],
       "title": "CleanupParams",
+      "type": "object"
+    },
+    "With_library_editions": {
+      "additionalProperties": false,
+      "properties": {
+        "ai": {
+          "default": "off",
+          "description": "Ask the edition.compare AI task for unsure groups or every group; its renames always wait for review",
+          "enum": [
+            "off",
+            "unsure",
+            "always"
+          ],
+          "title": "Ai",
+          "type": "string"
+        },
+        "limit": {
+          "default": 200,
+          "description": "Groups at most",
+          "maximum": 5000,
+          "minimum": 1,
+          "title": "Limit",
+          "type": "integer"
+        },
+        "match": {
+          "default": "loose",
+          "description": "exact: same album artist and album; loose: titles that differ only in punctuation, ignored endings or extra words, or one release group",
+          "enum": [
+            "exact",
+            "loose"
+          ],
+          "title": "Match",
+          "type": "string"
+        },
+        "query": {
+          "default": "",
+          "description": "A beets query narrowing the albums; default all",
+          "title": "Query",
+          "type": "string"
+        },
+        "rules": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Edition rules file, relative to the profile folder; default the profile's editions.rules",
+          "title": "Rules"
+        }
+      },
+      "title": "EditionsParams",
       "type": "object"
     },
     "With_library_move": {

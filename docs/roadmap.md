@@ -226,7 +226,9 @@ frontend, Docker image with PUID/PGID).
 - [x] C-FOLDER-FACTS: Drafted 2026-11-23 (checklist line 12: vinyl from rip logs, anthology
   choice). Approved and Implemented 2026-12-03 (vinyl suffix " (Vinyl)", 24-bit folder-only).
 - [ ] F-EDITION-COMPARE, S-LIBRARY-EDITIONS: Approved 2026-12-03 (tell duplicate copies apart,
-  propose title suffixes; manual library check workflow).
+  propose title suffixes; manual library check workflow). S-LIBRARY-EDITIONS Implemented
+  2026-12-03 (`examples/workflows/editions-check.yaml`); F-EDITION-COMPARE built except its
+  Playwright test and the Settings control for `ai.editions.mode`.
 - [ ] F-PACKAGING: Drafted 2026-11-23; author answered the Docker questions 2026-11-30 (ghcr.io, Debian slim, `--await-password`, amd64, `v*` tags). PyPI name still open.
 - [x] F-IN-PLACE: Drafted 2026-11-30 (author: run the import workflow's scripts and steps on
   an existing library, in batches, with review). Approved and Implemented 2026-11-30

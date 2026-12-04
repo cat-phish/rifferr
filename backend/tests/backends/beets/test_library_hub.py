@@ -232,6 +232,45 @@ def test_LIBRARY_HUB_5_find_duplicates_by_album_mbid_and_item(beets_env: BeetsEn
     assert len(by_item[0].entries) == 2
 
 
+def test_LIBRARY_EDITIONS_7_find_duplicates_loose(beets_env: BeetsEnv) -> None:
+    from rifferr.core.editions import LooseMatch
+
+    backend = beets_env.backend()
+
+    def album(artist: str, title: str, rg: str = "") -> dict[str, object]:
+        return {
+            "albumartist": artist,
+            "album": title,
+            "mb_releasegroupid": rg,
+            "items": [{"title": "t", "artist": artist, "track": 1, "format": "FLAC"}],
+        }
+
+    seed(
+        backend,
+        [
+            album("GBH", "City Baby's Revenge"),
+            album("GBH", "City Babys Revenge"),
+            album("GBH", "Midnight Madness", "rg-1"),
+            album("GBH", "Midnight Madness and Beyond", "rg-1"),
+            album("Subhumans", "Time Flies + Rats"),
+            album("The Subhumans", "Time Flies + Rats"),
+            album("GBH", "Perfume and Piss (EP)"),
+            album("GBH", "Perfume and Piss"),
+        ],
+    )
+    ro = BeetsBackend(beets_env.beetsdir.resolve(), read_only=True)
+    loose = LooseMatch(ignore=[r"\s*[(\[]ep[)\]]\s*$"])
+    groups = ro.find_duplicates(by="loose", loose=loose)
+    titles = sorted(sorted(e.label for e in g.entries) for g in groups)
+    assert titles == [
+        ["GBH - City Baby's Revenge", "GBH - City Babys Revenge"],
+        ["GBH - Midnight Madness", "GBH - Midnight Madness and Beyond"],
+        ["GBH - Perfume and Piss", "GBH - Perfume and Piss (EP)"],
+    ]
+    assert len({g.key for g in groups}) == 3
+    assert len(ro.find_duplicates(by="loose", query="albumartist:Subhumans")) == 0
+
+
 def test_LIBRARY_HUB_6_preview_path_drift(beets_env: BeetsEnv) -> None:
     backend = beets_env.backend()
     seed(

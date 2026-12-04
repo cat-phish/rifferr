@@ -64,6 +64,7 @@ from rifferr.backends.beets.snapshots import (
     stored_field,
 )
 from rifferr.backends.coerce import coerce_value
+from rifferr.backends.edition_facts import album_edition_facts
 from rifferr.beets_config import ConfigTrusted
 from rifferr.core.changeset import (
     ApplyResult,
@@ -73,6 +74,7 @@ from rifferr.core.changeset import (
     FileMode,
     same_value,
 )
+from rifferr.core.editions import EditionFacts, EditionRules, LooseMatch
 from rifferr.core.facts import ArtistNames, album_facts
 from rifferr.core.folder_facts import FolderFact
 from rifferr.core.ids import new_ulid
@@ -342,7 +344,12 @@ class BeetsBackend:
             )
 
     def find_duplicates(
-        self, *, by: DuplicateScope = "album", query: str = "", limit: int = 200
+        self,
+        *,
+        by: DuplicateScope = "album",
+        query: str = "",
+        limit: int = 200,
+        loose: LooseMatch | None = None,
     ) -> list[DuplicateGroup]:
         parts = _split(query)
         if self._empty_readonly():
@@ -350,7 +357,9 @@ class BeetsBackend:
                 _parse(parts, Item if by == "item" else Album)
             return []
         with self.library() as lib:
-            return library_ops.find_duplicates(lib, by=by, parts=parts, limit=limit)
+            return library_ops.find_duplicates(
+                lib, by=by, parts=parts, limit=limit, loose=loose or LooseMatch()
+            )
 
     def preview_path_drift(self, *, query: str = "", limit: int = 200) -> PathDriftResult:
         parts = _split(query)
@@ -477,6 +486,9 @@ class BeetsBackend:
         """``Album.item_keys`` and every flexible attribute (beets' ``Album.store``)."""
         fixed = frozenset(Album._fields)  # pyright: ignore[reportPrivateUsage]
         return SharedFields(exclude=fixed - frozenset(Album.item_keys))
+
+    def edition_facts(self, album: AlbumSnapshot, rules: EditionRules) -> EditionFacts:
+        return album_edition_facts(album, rules, self.folder_fact_specs())
 
     def folder_fact_specs(self) -> dict[str, FolderFact]:
         return album_fact_config.folder_facts()

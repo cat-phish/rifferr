@@ -6,9 +6,9 @@ exporter use ``StaticStepRegistry``.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol
 
 from pydantic import BaseModel
 
@@ -26,6 +26,9 @@ class StepTypeInfo:
     """False: the step isn't about albums, and ``when:`` is invalid (FILES-CLEANUP-2)."""
     selects: bool = False
     """Picks existing library albums as the run's lanes (F-IN-PLACE)."""
+    auto_problem: Callable[[Mapping[str, Any]], str | None] | None = None
+    """Given the raw ``with:``, why ``apply: auto`` is invalid here, or None
+    (S-LIBRARY-EDITIONS LIBRARY-EDITIONS-4: not with AI)."""
 
 
 class StepRegistry(Protocol):

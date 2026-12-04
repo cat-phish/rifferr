@@ -180,6 +180,13 @@ def _check_steps(
                     "'apply: auto' is not allowed for it",
                 )
             )
+        problem = (
+            info.auto_problem(step.with_)
+            if info.auto_problem is not None and step.apply == "auto"
+            else None
+        )
+        if problem:
+            errors.append(d.error(("steps", i, "apply"), problem))
         if caps is not None:
             for cap in caps.missing(info.requires):
                 errors.append(

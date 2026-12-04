@@ -13,6 +13,14 @@ suffix: " ({label})"
 # Files beside the audio whose text the `log` conditions read (at most 20, 64 KiB each).
 logs: ["*.log", "*.txt", "*.nfo"]
 guidance: editions-guidance.md   # for the AI (Ask AI); optional
+# Grouping for the editions-check workflow (S-LIBRARY-EDITIONS): titles are compared after
+# removing these endings, so "29:29 Split Vision (EP)" ~ "29:29 Split Vision".
+loose:
+  ignore:
+    - '\s*[(\[](ep|e\.p\.|single|lp)[)\]]\s*$'
+    - '\s+(ep|e\.p\.)\s*$'
+  min_tokens: 2        # a title whose words are all in another's, with at least 2 words
+  ratio: null          # e.g. 0.9: also titles this similar (difflib); off by default
 signals:
   # The vinyl suffix as the author names it (C-FOLDER-FACTS, 2026-12-03). The rip-note
   # words are the folder facts in the profile's beets config (examples/beets/vinyl-facts.yaml),

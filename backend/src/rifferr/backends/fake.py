@@ -68,6 +68,7 @@ from rifferr.backends.base import (
     TemplateError,
 )
 from rifferr.backends.coerce import FALSE_WORDS, TRUE_WORDS, coerce_value
+from rifferr.backends.edition_facts import album_edition_facts
 from rifferr.core.changeset import (
     ApplyResult,
     ChangeProblem,
@@ -81,6 +82,7 @@ from rifferr.core.changeset import (
     find_conflicts,
 )
 from rifferr.core.covers import ART_FIELD, SHA256
+from rifferr.core.editions import EditionFacts, EditionRules, LooseAlbum, LooseMatch, loose_groups
 from rifferr.core.facts import ArtistNames, album_facts
 from rifferr.core.folder_facts import FolderFact, album_folder, count
 from rifferr.core.imports import (
@@ -536,12 +538,30 @@ class FakeBackend:
         )
 
     def find_duplicates(
-        self, *, by: DuplicateScope = "album", query: str = "", limit: int = 200
+        self,
+        *,
+        by: DuplicateScope = "album",
+        query: str = "",
+        limit: int = 200,
+        loose: LooseMatch | None = None,
     ) -> list[DuplicateGroup]:
         self._need("query")
         scope = "item" if by == "item" else "album"
         albums = self.query(Selection(query=query, scope=scope))
         groups: dict[str, list[DuplicateEntry]] = {}
+        loose_key: dict[str, str] = {}
+        if by == "loose":  # LIBRARY-EDITIONS-7
+            rows = [
+                LooseAlbum(
+                    id=a.id,
+                    albumartist=str(a.fields.get("albumartist") or ""),
+                    album=str(a.fields.get("album") or ""),
+                    mb_releasegroupid=str(a.fields.get("mb_releasegroupid") or "").strip(),
+                )
+                for a in albums
+            ]
+            for ids in loose_groups(rows, loose or LooseMatch()):
+                loose_key |= dict.fromkeys(ids, f"loose {ids[0]}")
         if by == "item":
             for a in albums:
                 for i in a.items:
@@ -568,7 +588,11 @@ class FakeBackend:
                     )
         else:
             for a in albums:
-                if by == "mb_albumid":
+                if by == "loose":
+                    key = loose_key.get(a.id, "")
+                    if not key:
+                        continue
+                elif by == "mb_albumid":
                     key = str(a.fields.get("mb_albumid") or "").strip()
                     if not key:
                         continue
@@ -837,6 +861,9 @@ class FakeBackend:
     def match_thresholds(self) -> MatchThresholds | None:
         """``thresholds``, which tests may change (UI-REFRESH-6)."""
         return self.thresholds
+
+    def edition_facts(self, album: AlbumSnapshot, rules: EditionRules) -> EditionFacts:
+        return album_edition_facts(album, rules, self.folder_facts)
 
     def folder_fact_specs(self) -> dict[str, FolderFact]:
         return dict(self.folder_facts)

@@ -15,8 +15,10 @@ from rifferr.core.editions import (
     EditionFacts,
     EditionRules,
     EditionRulesError,
+    LooseAlbum,
     compare,
     fact_names,
+    loose_groups,
 )
 
 EXAMPLE = Path(__file__).parents[3] / "examples" / "rules" / "editions.yaml"
@@ -246,3 +248,64 @@ def test_EDITION_COMPARE_1_property_repeatable_and_suffix_once(
         for n, (c, v) in enumerate(zip(copies, first.copies, strict=True))
     ]
     assert all(v.suffix is None for v in compare(renamed, r).copies)
+
+
+# --- S-LIBRARY-EDITIONS loose groups ---------------------------------------------------
+
+LOOSE = EditionRules.from_mapping(
+    {
+        "loose": {
+            "ignore": [r"\s*[(\[](ep|e\.p\.|single|lp)[)\]]\s*$", r"\s+(ep|e\.p\.)\s*$"],
+        }
+    },
+    "r.yaml",
+).loose
+
+
+def group(*titles: str, artist: str = "GBH", **kw: str) -> list[list[str]]:
+    albums = [
+        LooseAlbum(id=str(n), albumartist=artist, album=t, mb_releasegroupid=kw.get(str(n), ""))
+        for n, t in enumerate(titles)
+    ]
+    return loose_groups(albums, LOOSE)
+
+
+@pytest.mark.parametrize(
+    ("a", "b"),
+    [
+        ("City Baby's Revenge", "City Babys Revenge"),
+        ("29:29 Split Vision (EP)", "29:29 Split Vision"),
+        ("Demolition War E.P. (EP)", "Demolition War 1-3"),
+        ("Time Flies + Rats", "Time Flies... But Aeroplanes Crash / Rats"),
+        ("Perfume And Piss", "perfume and piss"),
+    ],
+)
+def test_LIBRARY_EDITIONS_7_authors_loose_pairs(a: str, b: str) -> None:
+    assert group(a, b) == [["0", "1"]]
+
+
+def test_LIBRARY_EDITIONS_7_other_artists_and_short_titles_stay_apart() -> None:
+    albums = [
+        LooseAlbum(id="1", albumartist="Subhumans", album="Time Flies + Rats"),
+        LooseAlbum(id="2", albumartist="The Subhumans", album="Time Flies + Rats"),
+    ]
+    assert loose_groups(albums, LOOSE) == []
+    assert group("Live", "Live at Leeds") == []  # one token is below min_tokens
+
+
+def test_LIBRARY_EDITIONS_7_release_group_ratio_and_connected_groups() -> None:
+    assert group("A", "B", **{"0": "rg1", "1": "rg1"}) == [["0", "1"]]
+    assert group("Grace Notes", "Grace Note") == []
+    ratio = LOOSE.model_copy(update={"ratio": 0.9})
+    albums = [
+        LooseAlbum(id=str(n), albumartist="X", album=t)
+        for n, t in enumerate(["Grace Notes", "Grace Note"])
+    ]
+    assert loose_groups(albums, ratio) == [["0", "1"]]
+    # A~B (tokens) and B~C (tokens), A and C unlike: one group
+    assert group("Rats Time", "Rats Time Flies Crash", "Flies Crash") == [["0", "1", "2"]]
+
+
+def test_LIBRARY_EDITIONS_7_bad_ignore_regex_is_a_load_error() -> None:
+    with pytest.raises(EditionRulesError, match="ignore"):
+        EditionRules.from_mapping({"loose": {"ignore": ["("]}}, "r.yaml")

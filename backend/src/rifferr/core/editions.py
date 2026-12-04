@@ -9,8 +9,10 @@ condition kinds below are built in (EDITION-COMPARE-2).
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections import Counter
 from collections.abc import Mapping, Sequence
+from difflib import SequenceMatcher
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
@@ -92,6 +94,26 @@ class EditionSignal(BaseModel):
         return value
 
 
+class LooseMatch(BaseModel):
+    """``loose:`` in the rules file: how titles are compared to group copies whose
+    titles differ (S-LIBRARY-EDITIONS LIBRARY-EDITIONS-7)."""
+
+    model_config = _FROZEN
+
+    ignore: list[str] = Field(
+        default_factory=list[str], description="Regexes removed from titles before comparing"
+    )
+    min_tokens: int = Field(default=2, ge=1)
+    ratio: float | None = Field(default=None, gt=0, le=1)
+
+    @field_validator("ignore")
+    @classmethod
+    def _regexes(cls, value: list[str]) -> list[str]:
+        for n, rx in enumerate(value):
+            _regex(rx, f"ignore[{n}]")
+        return value
+
+
 class EditionRules(BaseModel):
     """``editions.rules`` (EDITION-COMPARE-2)."""
 
@@ -100,6 +122,7 @@ class EditionRules(BaseModel):
     suffix: str = " ({label})"
     logs: list[str] = Field(default_factory=lambda: ["*.log", "*.txt", "*.nfo"])
     guidance: str | None = None
+    loose: LooseMatch = Field(default_factory=LooseMatch)
     signals: list[EditionSignal] = Field(default_factory=list[EditionSignal])
 
     @classmethod
@@ -451,3 +474,69 @@ def ai_input(
 def with_ai(verdict: EditionVerdict, ai: list[EditionAI], request: ChangeSetAI) -> EditionVerdict:
     """The verdict with an AI answer next to the rules' (EDITION-COMPARE-7)."""
     return verdict.model_copy(update={"ai": ai, "ai_error": None, "ai_request": request})
+
+
+# --- loose groups (S-LIBRARY-EDITIONS LIBRARY-EDITIONS-7) --------------------------------
+
+
+def normalize_title(title: str, loose: LooseMatch) -> str:
+    """Case-folded (NFKC), ``ignore`` matches removed, apostrophes dropped, every other
+    character that isn't a letter or digit a space."""
+    text = unicodedata.normalize("NFKC", title).casefold()
+    for rx in loose.ignore:
+        text = re.sub(rx, "", text, flags=re.IGNORECASE)
+    text = re.sub(r"['\u2019\u02bc`]", "", text)
+    return " ".join("".join(ch if ch.isalnum() else " " for ch in text).split())
+
+
+class LooseAlbum(BaseModel):
+    """What loose matching sees of one album."""
+
+    model_config = _FROZEN
+
+    id: str
+    albumartist: str
+    album: str
+    mb_releasegroupid: str = ""
+
+
+def _same(a: str, b: str, ta: set[str], tb: set[str], loose: LooseMatch) -> bool:
+    if a == b:
+        return True
+    small, big = (ta, tb) if len(ta) <= len(tb) else (tb, ta)
+    if len(small) >= loose.min_tokens and small <= big:
+        return True
+    return loose.ratio is not None and SequenceMatcher(None, a, b).ratio() >= loose.ratio
+
+
+def loose_groups(albums: Sequence[LooseAlbum], loose: LooseMatch) -> list[list[str]]:
+    """Connected groups of two or more albums by the same album artist (case-folded) whose
+    titles match loosely or that share a release group; each group's ids in input order,
+    groups in order of their first album."""
+    parent = list(range(len(albums)))
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    by_artist: dict[str, list[int]] = {}
+    for n, a in enumerate(albums):
+        if a.albumartist.strip() and a.album.strip():
+            by_artist.setdefault(a.albumartist.strip().casefold(), []).append(n)
+    for members in by_artist.values():
+        titles = {n: normalize_title(albums[n].album, loose) for n in members}
+        tokens = {n: set(titles[n].split()) for n in members}
+        for x, i in enumerate(members):
+            for j in members[x + 1 :]:
+                rg_i, rg_j = albums[i].mb_releasegroupid, albums[j].mb_releasegroupid
+                if (rg_i and rg_i == rg_j) or _same(
+                    titles[i], titles[j], tokens[i], tokens[j], loose
+                ):
+                    parent[find(j)] = find(i)
+    groups: dict[int, list[str]] = {}
+    for n, a in enumerate(albums):
+        if a.albumartist.strip() and a.album.strip():
+            groups.setdefault(find(n), []).append(a.id)
+    return [g for g in groups.values() if len(g) > 1]

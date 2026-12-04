@@ -7,8 +7,9 @@ from pathlib import Path
 
 import pytest
 
+from rifferr.backends.edition_facts import folder_contents
 from rifferr.core.editions import MAX_LOG_BYTES, MAX_LOG_FILES, EditionRules, EditionRulesError
-from rifferr.worker.editions import folder_contents, load_rules
+from rifferr.edition_rules import load_rules
 
 RULES = EditionRules()
 
@@ -46,6 +47,6 @@ def test_EDITION_COMPARE_4_missing_folder_notes_it(tmp_path: Path) -> None:
 
 def test_EDITION_COMPARE_2_rules_file_stays_in_the_profile(tmp_path: Path) -> None:
     with pytest.raises(EditionRulesError, match="leaves the profile folder"):
-        load_rules(tmp_path, "../elsewhere.yaml")
+        load_rules(tmp_path, "../elsewhere.yaml", ())
     with pytest.raises(EditionRulesError, match=r"missing\.yaml"):
-        load_rules(tmp_path, "missing.yaml")
+        load_rules(tmp_path, "missing.yaml", ())
