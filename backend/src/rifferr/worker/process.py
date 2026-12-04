@@ -128,7 +128,13 @@ from rifferr.tagscript.models import TagScript
 from rifferr.worker import editions
 from rifferr.worker.ai import WorkerAI
 from rifferr.worker.cleanup import busy_folders, watched_folders
-from rifferr.worker.gates import cancel_pending_items, gate_albums, reject_gate_lanes, settle
+from rifferr.worker.gates import (
+    cancel_pending_items,
+    close_choice,
+    gate_albums,
+    reject_gate_lanes,
+    settle,
+)
 from rifferr.worker.import_undo import recover_removals, undo_import
 from rifferr.worker.protocol import HEARTBEAT_INTERVAL, WorkerCommand, WorkerMessage, encode
 from rifferr.workflow_calls import stored_calls
@@ -1081,6 +1087,24 @@ class Worker:
         decided_by = by if isinstance(by, str) else None
         note = payload.get("note")
         note = note if isinstance(note, str) and note.strip() else None
+        decision = payload.get("decision")
+        if decision in ("skip", "reject"):  # queued while the run was busy (TAGS-CHOOSE-3a)
+
+            def emit_run(type: str, step: str | None, d: dict[str, JsonValue]) -> None:
+                self._changeset_emitter(review.run_id, step)(type, d)
+
+            close_choice(
+                self.db,
+                review,
+                "skip" if decision == "skip" else "reject",
+                by=decided_by,
+                note=note,
+                at=datetime.now(UTC),
+                emit=emit_run,
+            )
+            self._finish_job(job, "succeeded")
+            settle(self.db, review.run_id, emit_run)
+            return
         option = payload.get("option")
         raw_values = payload.get("values")
         values = cast(dict[str, Any], raw_values) if isinstance(raw_values, dict) else None

@@ -264,6 +264,43 @@ async def test_TAGS_CHOOSE_6_reject_with_continue_goes_on(h: ChooseHarness) -> N
     assert h.logs()[-1] == "after choose"
 
 
+def busy(h: ChooseHarness, state: str = "running") -> None:
+    """The run's job as it is while other albums still run (the worker is the test's)."""
+    h.db._conn.execute("UPDATE jobs SET state = ? WHERE run_id = ?", (state, RUN))  # pyright: ignore[reportPrivateUsage]
+
+
+@pytest.mark.parametrize(
+    ("decision", "albumartist"), [("choose", "Split"), ("skip", "A & B"), ("reject", "A & B")]
+)
+async def test_TAGS_CHOOSE_3a_decided_while_the_run_is_busy_is_queued(
+    h: ChooseHarness, decision: str, albumartist: str
+) -> None:
+    split_album(h)
+    review = await waiting(h, kind())
+    busy(h)
+    option = "o1" if decision == "choose" else None
+    job = await h.supervisor.decide_choice(review.id, decision, option=option, by="ui")  # type: ignore[arg-type]
+    assert job is not None  # queued, not refused
+    await h.until(lambda: h.db.job(job).state == "succeeded")  # type: ignore[union-attr]
+    stored = h.reviews.get(review.id)
+    assert stored is not None
+    assert stored.state == {"choose": "chosen", "skip": "skipped", "reject": "rejected"}[decision]
+    assert h.fields("S")["albumartist"] == albumartist
+    assert h.state() == "running"  # the busy run wasn't touched
+    busy(h, "waiting_review")  # the run pauses: its lane is released
+    await h.supervisor.settle_run(RUN, "main")
+    await h.until(lambda: h.state() in ("succeeded", "cancelled"))
+    assert ("after choose" in h.logs()) == (decision != "reject")
+
+
+async def test_TAGS_CHOOSE_3a_a_finished_run_refuses(h: ChooseHarness) -> None:
+    split_album(h)
+    review = await waiting(h, kind())
+    busy(h, "failed")
+    with pytest.raises(ValueError, match="can't be decided"):
+        await h.supervisor.decide_choice(review.id, "skip")
+
+
 async def test_TAGS_CHOOSE_3_cancelling_the_run_cancels_its_reviews(h: ChooseHarness) -> None:
     split_album(h)
     review = await waiting(h, kind())

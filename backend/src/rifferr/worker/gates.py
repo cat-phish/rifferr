@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Literal, cast
 
 from pydantic import JsonValue
@@ -25,6 +26,7 @@ from rifferr.appdb import (
     AppPruneDecisions,
     AppReviewGates,
 )
+from rifferr.core.choices import ChoiceReview
 from rifferr.core.review import REJECTED_AT_REVIEW, ReviewGate
 from rifferr.engine.lanes import FINAL_LANE_STATES, Lane, failed_step, lane_json
 
@@ -227,6 +229,45 @@ def _target_message(failures: object, album: str | None) -> str | None:
     ]
     own = [m for target, m in messages if target == album]
     return own[-1] if own else messages[0][1] if len(messages) == 1 else None
+
+
+def close_choice(
+    db: AppDB,
+    review: ChoiceReview,
+    decision: Literal["skip", "reject"],
+    *,
+    by: str | None,
+    note: str | None,
+    at: datetime,
+    emit: EmitRun,
+) -> None:
+    """Skip or reject a claimed choice review (TAGS-CHOOSE-6): the album goes on unchanged,
+    or, rejected with ``on_reject: stop``, its waiting lane ends; the hold is resolved.
+    The caller settles the run. Runs in the server while the run waits, and in the worker
+    when the choice was queued while the run was still busy (TAGS-CHOOSE-3a)."""
+    run_id = review.run_id
+    review.state = "skipped" if decision == "skip" else "rejected"
+    review.decided_by = by
+    review.decided_at = at
+    review.note = note
+    AppChoiceReviews(db).release(review)
+    lanes = AppLanes(db)
+    if decision == "reject" and review.on_reject == "stop":
+        moved = lanes.set_state(run_id, [review.album_id], "rejected", only_from=("waiting",))
+        for key in moved:
+            data = {"key": key, "state": "rejected", "reason": "rejected at a choice review"}
+            emit("lane.finished", review.step_id, dict(data))
+    emit(
+        "choice.resolved",
+        review.step_id,
+        {
+            "review_id": review.id,
+            "album_id": review.album_id,
+            "decision": decision,
+            "decided_by": by,
+        },
+    )
+    lanes.resolve_hold(run_id, review.id)
 
 
 def settle(db: AppDB, run_id: str, emit: EmitRun) -> Settled:

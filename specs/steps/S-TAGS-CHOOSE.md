@@ -25,6 +25,12 @@ waits (non-negotiable 6).
   With none, nothing is preselected.
 - TAGS-CHOOSE-3: The step MUST open one choice review per album on that album's lane and send
   `review.requested`; other albums continue.
+- TAGS-CHOOSE-3a: A choice MAY be decided while its run is still queued or running (other
+  albums still busy): choose, skip and reject are then queued as a `choice_apply` job, which
+  the profile's worker runs once the run pauses, since it runs one job at a time; the
+  review is claimed meanwhile, so it can't be decided twice. Only a run that is gone or has
+  finished refuses the decision (author, 2026-12-03: "run … is running; the choice can't be
+  decided yet" on a big import).
 - TAGS-CHOOSE-4: A choice review MUST show the album, the `show` fields, each option's label
   with a preview of its field changes, the suggestion preselected, and for `custom` an input
   per field typed by the backend's field type (lists as tag inputs). A custom field that is

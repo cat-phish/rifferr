@@ -53,6 +53,7 @@ from rifferr.trust import workflow_hash
 from rifferr.worker.gates import (
     cancel_lanes,
     cancel_pending_items,
+    close_choice,
     reject_gate_lanes,
     retry_lanes,
     send_lane_back,
@@ -951,38 +952,40 @@ class WorkerSupervisor:
             await self._wake(claimed.profile)
             return queued.id
         run_id = claimed.run_id
-        claimed.state = "skipped" if decision == "skip" else "rejected"
-        claimed.decided_by = by
-        claimed.decided_at = self._clock()
-        claimed.note = note
-        store.release(claimed)
-        lanes = AppLanes(self.db)
-        if decision == "reject" and claimed.on_reject == "stop":
-            moved = lanes.set_state(run_id, [claimed.album_id], "rejected", only_from=("waiting",))
-            for key in moved:
-                data = {"key": key, "state": "rejected", "reason": "rejected at a choice review"}
-                self._emit_run(run_id, "lane.finished", claimed.step_id, dict(data))
-        self._emit_run(
-            run_id,
-            "choice.resolved",
-            claimed.step_id,
-            {
-                "review_id": review_id,
-                "album_id": claimed.album_id,
-                "decision": decision,
-                "decided_by": by,
-            },
+        assert decision in ("skip", "reject")
+        job = self.db.job_for_run(run_id)
+        if job is None or job.state != "waiting_review":
+            # TAGS-CHOOSE-3a: the run still holds its lanes in memory, so the skip or reject
+            # waits in the worker's queue until the run pauses, like a choose.
+            queued = self.db.submit_job(
+                claimed.profile,
+                "choice_apply",
+                {"review_id": review_id, "decision": decision, "note": note, "by": by},
+                run_id,
+            )
+            store.set_claim(review_id, queued.id)
+            await self._wake(claimed.profile)
+            return queued.id
+        close_choice(
+            self.db,
+            claimed,
+            decision,
+            by=by,
+            note=note,
+            at=self._clock(),
+            emit=lambda t, step, d: self._emit_run(run_id, t, step, d),
         )
-        lanes.resolve_hold(run_id, review_id)
         if settle_run:
             await self.settle_run(run_id, claimed.profile)
         return None
 
     def choice_decidable(self, review: ChoiceReview) -> None:
-        """Raise ``ValueError`` while ``review``'s run isn't suspended yet: the step that
-        opened it may still be running (TAGS-CHOOSE-3)."""
+        """Raise ``ValueError`` when ``review``'s run is gone or finished. While the run is
+        still busy the decision is accepted and queued: the worker runs one job at a time,
+        so it applies once the run pauses (TAGS-CHOOSE-3a)."""
         job = self.db.job_for_run(review.run_id)
-        if review.state == "pending" and (job is None or job.state != "waiting_review"):
+        live = ("queued", "running", "waiting_review")
+        if review.state == "pending" and (job is None or job.state not in live):
             state = job.state if job is not None else "missing"
             raise ValueError(f"run {review.run_id} is {state}; the choice can't be decided yet")
 
