@@ -36,6 +36,15 @@ decision still waits on (unattended first: a pending album must survive the nigh
 - FILES-CLEANUP-3: `path` MUST be absolute after interpolation, exist and be a directory, or
   the step fails (no target). It MUST NOT be `/`, the user's home directory, or a folder that
   is or contains one of the backend's library directories (FILES-CLEANUP-12).
+- FILES-CLEANUP-3a (added 2026-12-04): The step MUST accept `missing`
+  (`fail` | `skip`, default `fail`). With `skip`, a `path` that doesn't exist after
+  interpolation MUST NOT fail the step: the pass succeeds with every count output 0, logs "already
+  gone: <path>", deletes nothing and holds nothing. Every other FILES-CLEANUP-3 check still
+  applies: a path that isn't absolute, or exists but isn't a directory (a file, a symlink),
+  still fails. Why: a `library.move` in `move` mode already removes the source folders it
+  empties (S-LIBRARY-MOVE), so a cleanup of the same folder afterwards finds nothing when
+  the move took every file (author, 2026-12-04: "path is not a folder" failed lanes after
+  `to-staging`). The default stays `fail`, so a mistyped path still fails loudly.
 - FILES-CLEANUP-4: The step MUST walk `path` without following symbolic links. A symlink is
   listed as a leftover and may be deleted (the link, never its target) when a pattern matches
   it. Nothing outside `path` may be read or changed; a path that resolves outside it (`..`,
@@ -134,6 +143,7 @@ class CleanupParams(BaseModel):
     keep: list[str] = []
     empty_dirs: bool = True
     remove_root: bool = False
+    missing: Literal["fail", "skip"] = "fail"   # FILES-CLEANUP-3a
     trash: str | None = None
     review: bool = False
     allow_audio: bool = False
@@ -241,3 +251,4 @@ Resolved (author, 2026-11-14):
 - [x] Trash layout, marker and `files.trash_keep` purge (FILES-CLEANUP-15, -16)
 - [x] Use it in `examples/workflows/foobar-style.yaml`; update `docs/coverage.md` row 4
 - [x] Watched folders are never removed; foobar-style uses `remove_root: true` (FILES-CLEANUP-18, B-055)
+- [x] `missing: skip`: an already-removed folder is nothing to clean (FILES-CLEANUP-3a)

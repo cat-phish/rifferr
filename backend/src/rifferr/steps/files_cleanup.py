@@ -9,6 +9,7 @@ workflows, and ``review: true`` asks a person first.
 
 from __future__ import annotations
 
+import os
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Final, Literal, Self, cast
@@ -55,6 +56,10 @@ class CleanupParams(BaseModel):
     )
     empty_dirs: bool = Field(default=True, description="Remove folders left empty")
     remove_root: bool = Field(default=False, description="Also remove path when it ends empty")
+    missing: Literal["fail", "skip"] = Field(
+        default="fail",
+        description="skip: a path that no longer exists is nothing to clean (FILES-CLEANUP-3a)",
+    )
     trash: str | None = Field(
         default=None, description="Move files to this folder instead of deleting them"
     )
@@ -111,8 +116,15 @@ class FilesCleanupStep:
                 "files.cleanup in delete mode runs only in trusted workflows; "
                 "trust the workflow, or use mode: report"
             )
+        path = Path(params.path)
+        if params.missing == "skip" and path.is_absolute() and not os.path.lexists(path):
+            ctx.log(f"already gone: {path}")  # FILES-CLEANUP-3a
+            outputs = counts(Plan(root=path))
+            if params.mode == "delete":
+                outputs |= outcome_counts(Outcome())
+            return StepResult(outputs=outputs)
         try:
-            root = check_root(Path(params.path), ctx.backend.library_dirs(), Path.home())
+            root = check_root(path, ctx.backend.library_dirs(), Path.home())
             trash = check_trash(Path(params.trash), root) if params.trash else None
         except CleanupError as exc:
             raise StepFailure(str(exc)) from None

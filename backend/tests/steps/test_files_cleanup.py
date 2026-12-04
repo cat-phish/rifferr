@@ -328,3 +328,30 @@ async def test_FILES_CLEANUP_14_apply_removes_only_reviewed_unchanged_entries(
     assert inbox.joinpath("Album", "Scans", "front.jpg").exists()
     assert inbox.joinpath("Album", "new.nfo").exists()
     assert (outcome.deleted, outcome.changed) == (1, 1)
+
+
+# -- FILES-CLEANUP-3a: missing: skip ----------------------------------------------------
+
+
+async def test_FILES_CLEANUP_3a_skip_a_folder_already_gone(h: Harness, inbox: Path) -> None:
+    gone = inbox / "Moved Away"
+    run = start(h, step(gone, mode="delete", delete=["*.nfo"], remove_root=True, missing="skip"))
+    await h.engine.execute(run)
+    assert run.state is RunState.succeeded
+    outputs = run.steps[0].outputs
+    assert (outputs["left"], outputs["deleted"], outputs["dirs_removed"]) == (0, 0, 0)
+    assert inbox.joinpath("Album", "info.nfo").exists()
+
+
+async def test_FILES_CLEANUP_3a_missing_folder_fails_by_default(h: Harness, inbox: Path) -> None:
+    run = start(h, step(inbox / "Moved Away", mode="delete", delete=["*.nfo"]))
+    await h.engine.execute(run)
+    assert run.state is RunState.failed
+
+
+async def test_FILES_CLEANUP_3a_skip_still_refuses_a_file(h: Harness, inbox: Path) -> None:
+    a_file = inbox / "Album" / "info.nfo"
+    run = start(h, step(a_file, mode="delete", delete=["*.nfo"], missing="skip"))
+    await h.engine.execute(run)
+    assert run.state is RunState.failed
+    assert a_file.exists()

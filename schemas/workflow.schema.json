@@ -1969,6 +1969,16 @@
           "title": "Keep",
           "type": "array"
         },
+        "missing": {
+          "default": "fail",
+          "description": "skip: a path that no longer exists is nothing to clean (FILES-CLEANUP-3a)",
+          "enum": [
+            "fail",
+            "skip"
+          ],
+          "title": "Missing",
+          "type": "string"
+        },
         "mode": {
           "default": "report",
           "description": "report: list only; delete: delete what delete names",
