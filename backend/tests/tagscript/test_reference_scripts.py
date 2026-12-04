@@ -188,6 +188,34 @@ LIKELY_TYPE: list[tuple[dict[str, Any], int, float, dict[str, Any]]] = [
 ]
 
 
+#: discogs-format.yaml: (album fields, expected changes) (B-167).
+DISCOGS_FORMAT: list[tuple[dict[str, Any], dict[str, Any]]] = [
+    ({"albumtype": '7", 45 RPM'}, {"discogs_format": '7", 45 RPM', "albumtype": ""}),
+    (
+        {"albumtype": '7", 45 RPM, Single'},
+        {"discogs_format": '7", 45 RPM, Single', "albumtype": "single"},
+    ),
+    (
+        {"albumtype": '12", Maxi-Single'},
+        {"discogs_format": '12", Maxi-Single', "albumtype": "single"},
+    ),
+    (
+        {"albumtype": "LP, Album, Reissue"},
+        {"discogs_format": "LP, Album, Reissue", "albumtype": "album"},
+    ),
+    ({"albumtype": "Mini-Album"}, {"discogs_format": "Mini-Album", "albumtype": "ep"}),
+    ({"albumtype": '12", EP'}, {"discogs_format": '12", EP', "albumtype": "ep"}),
+    (
+        {"albumtype": "LP, Compilation"},
+        {"discogs_format": "LP, Compilation", "albumtype": "album", "albumtypes": ["compilation"]},
+    ),
+    ({"albumtype": "album"}, {}),
+    ({"albumtype": "Single"}, {}),
+    ({"albumtype": "ep"}, {}),
+    ({}, {}),
+]
+
+
 def all_changes(backend: LibraryBackend, script: TagScript) -> dict[tuple[str, str], Any]:
     (album,) = backend.query(Selection())
     result = run_script(script, album, backend)
@@ -240,6 +268,13 @@ def test_TAGSCRIPT_7_dates_script(fields: dict[str, Any], expected: dict[str, An
     assert got == unpadded
 
 
+@pytest.mark.parametrize(("fields", "expected"), DISCOGS_FORMAT)
+def test_TAGSCRIPT_3_discogs_format_script(
+    fields: dict[str, Any], expected: dict[str, Any]
+) -> None:
+    assert changes(fake({"album": "A", **fields}), load("discogs-format.yaml")) == expected
+
+
 def tracks(n: int, seconds: float) -> list[dict[str, Any]]:
     return [{"title": f"t{i}", "track": i, "length": seconds} for i in range(1, n + 1)]
 
@@ -285,7 +320,9 @@ names = st.builds(
 albums = st.fixed_dictionaries(
     {"album": names},
     optional={
-        "albumtype": st.sampled_from(["album", "ep", "single", "compilation", "other"]),
+        "albumtype": st.sampled_from(
+            ["album", "ep", "single", "compilation", "other", '7", 45 RPM, Single', "LP, Album"]
+        ),
         "albumtypes": st.lists(
             st.sampled_from(["album", "ep", "single", "compilation", "live"]), max_size=3
         ),
@@ -329,6 +366,7 @@ def test_TAGSCRIPT_19_dates_script_is_idempotent(fields: dict[str, Any]) -> None
             "path-characters.yaml",
             "likely-type.yaml",
             "likely-live.yaml",
+            "discogs-format.yaml",
         ]
     ),
 )

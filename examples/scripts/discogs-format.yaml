@@ -1,0 +1,47 @@
+# Discogs format text in `albumtype` (B-167, author 2026-12-03). For a release matched on
+# Discogs, beets' discogs plugin fills `albumtype` with the Discogs format descriptions,
+# e.g. `7", 45 RPM`, `LP, Album, Reissue` or `12", Maxi-Single`, where a MusicBrainz match
+# gives one release type (album, single, ep, ...). Rules that test `albumtype` (likely-type,
+# release-types) then see an album that isn't typed.
+#
+# Any other value is treated as Discogs format text:
+# - it is kept in the flexible attribute `discogs_format`, so nothing is lost;
+# - Compilation adds `compilation` to `albumtypes`;
+# - `albumtype` becomes single (Single, Maxi-Single), ep (EP, Mini-Album) or album
+#   (Album, LP), in that order, and is emptied when none of those words is there, so
+#   likely-type can propose one for review.
+# Words count only as whole descriptions, so "Mini-Album" is not "Album".
+# Conditions are beets queries: `field::regex`, `^` negates. The character classes avoid
+# backslashes, which the query string's shell-style splitting would eat, and commas,
+# which beets reads as "or".
+scope: album
+idempotence: fail
+actions:
+  - name: keep-discogs-format
+    when: >-
+      albumtype::. ^'albumtype::(?i)^(album|single|ep|broadcast|other|compilation)$'
+    copy: { from: albumtype, to: discogs_format }
+  - name: compilation-from-discogs
+    when: >-
+      albumtype::. ^'albumtype::(?i)^(album|single|ep|broadcast|other|compilation)$'
+      'albumtype::(?i)(^|[^a-z-])compilation([^a-z-]|$)'
+    append_unique: { field: albumtypes, values: [compilation] }
+  - name: single-from-discogs
+    when: >-
+      albumtype::. ^'albumtype::(?i)^(album|single|ep|broadcast|other|compilation)$'
+      'albumtype::(?i)(^|[^a-z-])(maxi-)?single([^a-z-]|$)'
+    set: { albumtype: single }
+  - name: ep-from-discogs
+    when: >-
+      albumtype::. ^'albumtype::(?i)^(album|single|ep|broadcast|other|compilation)$'
+      'albumtype::(?i)(^|[^a-z-])(ep|mini-album)([^a-z-]|$)'
+    set: { albumtype: ep }
+  - name: album-from-discogs
+    when: >-
+      albumtype::. ^'albumtype::(?i)^(album|single|ep|broadcast|other|compilation)$'
+      'albumtype::(?i)(^|[^a-z-])(album|lp)([^a-z-]|$)'
+    set: { albumtype: album }
+  - name: clear-discogs-format
+    when: >-
+      albumtype::. ^'albumtype::(?i)^(album|single|ep|broadcast|other|compilation)$'
+    set: { albumtype: "" }

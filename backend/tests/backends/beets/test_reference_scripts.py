@@ -11,6 +11,7 @@ from tests.backends.beets.conftest import BeetsEnv, seed
 from tests.tagscript.test_reference_scripts import (
     COMPILATIONS,
     DATES,
+    DISCOGS_FORMAT,
     LIKELY_TYPE,
     PATH_CHARACTERS,
     RELEASE_TYPES,
@@ -71,3 +72,15 @@ def test_ALBUM_FACTS_1_likely_type_script_on_beets(
     backend = beets_env.backend()
     seed(backend, [{"albumartist": "Band", "album": "A", **fields, "items": tracks(n, seconds)}])
     assert changes(backend, load("likely-type.yaml")) == expected
+
+
+@pytest.mark.parametrize(("fields", "expected"), DISCOGS_FORMAT)
+def test_TAGSCRIPT_3_discogs_format_script_on_beets(
+    beets_env: BeetsEnv, fields: dict[str, Any], expected: dict[str, Any]
+) -> None:
+    backend = beets_env.backend()
+    seed(
+        backend,
+        [{"albumartist": "Band", "album": "A", **fields, "items": [{"title": "t", "track": 1}]}],
+    )
+    assert changes(backend, load("discogs-format.yaml")) == expected
