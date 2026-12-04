@@ -122,3 +122,44 @@ async def test_UNDO_STEP_8_import_decisions_are_logged_but_not_undoable(api: Api
     r = await api.client.post("/api/decisions/undo", json={"ids": [entry]})
     assert r.status_code == 409
     assert "Undo this run" in r.json()["error"]["message"]
+
+
+async def test_UNDO_STEP_11_bulk_reopen_queues_each_album_and_lists_the_rest(api: Api) -> None:
+    run = run_with(api, Lane("album-1", "X - One", "done", None, steps=DONE))
+    AppLanes(api.state.db).save(
+        run,
+        [
+            Lane("album-2", "X - Two", "waiting", None, steps={"a": "succeeded", "p": "waiting"}),
+            Lane("album-3", "X - Three", "failed", None, steps=DONE),
+        ],
+    )
+    albums = [{"run_id": run, "album_id": a} for a in ("album-1", "album-2", "album-3", "nope")]
+    r = await api.client.post("/api/reopen/check", json={"albums": albums})
+    assert r.status_code == 200
+    assert r.json()["steps"] == ["p"]  # album-2 never reached q
+    assert [b["album_id"] for b in r.json()["blocked"]] == ["album-3", "nope"]
+    r = await api.client.post("/api/reopen", json={"albums": albums, "start_over": True})
+    assert r.status_code == 202
+    assert len(r.json()["jobs"]) == 2
+    assert {s["album_id"]: s["reason"] for s in r.json()["skipped"]} == {
+        "album-3": "the album is failed (retry it instead)",
+        "nope": "not found",
+    }
+    jobs = [api.state.db.job(j) for j in r.json()["jobs"]]
+    assert {(j.payload["album"], j.payload["to_step"]) for j in jobs if j} == {
+        ("album-1", "p"),
+        ("album-2", "p"),
+    }
+
+
+async def test_UNDO_STEP_11_to_step_skips_albums_that_never_reached_it(api: Api) -> None:
+    run = run_with(api, Lane("album-1", "X - One", "done", None, steps=DONE))
+    AppLanes(api.state.db).save(
+        run, [Lane("album-2", "X - Two", "waiting", None, steps={"a": "succeeded", "p": "waiting"})]
+    )
+    albums = [{"run_id": run, "album_id": a} for a in ("album-1", "album-2")]
+    r = await api.client.post("/api/reopen", json={"albums": albums, "to_step": "q"})
+    assert len(r.json()["jobs"]) == 1
+    assert r.json()["skipped"][0]["album_id"] == "album-2"
+    r = await api.client.post("/api/reopen", json={"albums": albums})
+    assert r.status_code == 400

@@ -3,7 +3,7 @@ import { RouterProvider, createMemoryRouter } from "react-router";
 import { expect, test } from "vitest";
 import { Providers, newQueryClient } from "../providers";
 import { mockApi, renderApp } from "../test-utils";
-import { UndoAlbumMenu } from "./UndoAlbum";
+import { BulkUndoMenu, UndoAlbumMenu } from "./UndoAlbum";
 
 const PROFILES = [{ name: "main", error: null, beets: null }];
 const REOPEN = "/api/runs/r1/lanes/a1/reopen";
@@ -88,11 +88,73 @@ test("UNDO_STEP_7 header undoes the latest undoable decision", async () => {
   });
   renderApp("/settings?profile=main");
   const button = await screen.findByTestId("undo-last");
-  expect(button.textContent).toContain("Undo Collaboration");
+  await waitFor(() => {
+    expect(button.textContent).toContain("Undo Collaboration");
+  });
   fireEvent.click(button);
   await waitFor(() => {
     expect(calls.filter((c) => c.path === "/api/decisions/undo").map((c) => c.body)).toEqual([
       { ids: ["d1", "d0"] },
     ]);
   });
+});
+
+test("UNDO_STEP_12 bulk menu (UNDO_STEP_11) offers common steps and lists albums not sent back", async () => {
+  const { calls } = mockApi({
+    "POST /api/reopen/check": () => ({
+      steps: ["kind", "genre"],
+      blocked: [{ run_id: "r1", album_id: "a3", label: "C", reason: "the run is running" }],
+    }),
+    "POST /api/reopen": () => ({
+      status: 202,
+      body: {
+        jobs: ["j1"],
+        skipped: [{ run_id: "r1", album_id: "a2", label: "B", reason: "changed state" }],
+      },
+    }),
+  });
+  const router = createMemoryRouter(
+    [
+      {
+        path: "*",
+        element: (
+          <BulkUndoMenu
+            albums={["A", "B", "C"].map((l, n) => ({
+              run_id: "r1",
+              album_id: `a${String(n + 1)}`,
+              label: l,
+            }))}
+          />
+        ),
+      },
+    ],
+    { initialEntries: ["/?profile=main"] },
+  );
+  render(
+    <Providers client={newQueryClient()} env="test">
+      <RouterProvider router={router} />
+    </Providers>,
+  );
+  fireEvent.click(screen.getByTestId("undo-bulk"));
+  expect((await screen.findByTestId("undo-bulk-blocked")).textContent).toContain("1 can't go back");
+  expect(screen.getByTestId("undo-bulk-start-over").textContent).toBe("Start these 2 albums over");
+  fireEvent.click(screen.getByTestId("undo-bulk-from-genre"));
+  fireEvent.click(await screen.findByTestId("undo-bulk-confirm"));
+  expect((await screen.findByTestId("undo-bulk-skipped")).textContent).toContain(
+    "B: changed state",
+  );
+  expect(calls.find((c) => c.path === "/api/reopen")?.body).toMatchObject({
+    start_over: false,
+    to_step: "genre",
+  });
+});
+
+test("UNDO_STEP_15 the header button shows, disabled, before any decision", async () => {
+  mockApi({ "GET /api/profiles": () => PROFILES, "GET /api/decisions": () => [] });
+  renderApp("/settings?profile=main");
+  const button = await screen.findByTestId("undo-last");
+  await waitFor(() => {
+    expect(button.textContent).toContain("Nothing to undo yet");
+  });
+  expect(button).toBeDisabled();
 });

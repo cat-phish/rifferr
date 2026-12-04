@@ -205,7 +205,9 @@ def reopen_lane(
         if not db.reopen(run_id, to_step, payload, workflow_hash):
             store.save(run_id, [before])
             raise ReopenError(f"run {run_id} changed state; try again")
-    elif job is None or job.state != "waiting_review":
+    # "queued": an earlier reopen of this run queued it; reopen jobs go first, so it
+    # hasn't started and releases this lane with the others when it resumes (LANES-8).
+    elif job is None or job.state not in ("waiting_review", "queued"):
         store.save(run_id, [before])
         state = job.state if job else "gone"
         raise ReopenError(f"run {run_id} is {state}; reopen it once it waits or has finished")

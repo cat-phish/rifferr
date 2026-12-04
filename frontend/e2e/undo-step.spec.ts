@@ -1,7 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { trustWorkflow } from "./trust";
 
-test("UNDO_STEP_9 undo a choice from the header, then start the album over", async ({ page }) => {
+test("UNDO_STEP_9 UNDO_STEP_14 undo a choice from the header, start the album over, send a stage back", async ({
+  page,
+}) => {
   await page.goto(`/auth/exchange?token=${process.env.RIFFERR_E2E_TOKEN ?? ""}`);
   await page
     .getByRole("navigation")
@@ -45,6 +47,20 @@ test("UNDO_STEP_9 undo a choice from the header, then start the album over", asy
   await card.getByTestId("undo-album").click();
   await page.getByTestId("undo-start-over").click();
   await page.getByTestId("undo-album-confirm").click();
+  await page.getByRole("tab", { name: /kind/ }).click({ timeout: 30_000 });
+  await expect(card.getByTestId("choice-shown")).toContainText("A & B", { timeout: 30_000 });
+
+  // UNDO-STEP-14: choose again, then send everything at the dates stage back from the
+  // Pipeline tab; the kind card comes back once more.
+  await card.getByRole("button", { name: "Apply" }).click();
+  await page.getByRole("tab", { name: /dates/ }).click({ timeout: 30_000 });
+  await expect(card.getByTestId("choice-custom")).toBeVisible({ timeout: 30_000 });
+  const stage = page.getByTestId("stage-undo");
+  await expect(stage).toContainText("Send all 1 back", { timeout: 15_000 });
+  await stage.getByTestId("undo-bulk").click();
+  await page.getByTestId("undo-bulk-from-kind").click();
+  await page.getByTestId("undo-bulk-confirm").click();
+  await expect(page.getByTestId("undo-bulk-confirm")).toBeHidden({ timeout: 15_000 });
   await page.getByRole("tab", { name: /kind/ }).click({ timeout: 30_000 });
   await expect(card.getByTestId("choice-shown")).toContainText("A & B", { timeout: 30_000 });
 });

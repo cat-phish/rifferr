@@ -54,7 +54,7 @@ import {
   RetryAlbumButton,
   RetryAllButton,
 } from "../components/RetryAlbum";
-import { UndoAlbumMenu } from "../components/UndoAlbum";
+import { BulkUndoMenu, UndoAlbumMenu } from "../components/UndoAlbum";
 import {
   count,
   currentOf,
@@ -278,6 +278,15 @@ export function ReviewPage({
     )?.value;
   const waitingTabs = tabs.filter((t) => (t.section?.items.length ?? 0) > 0);
   const shown = tabs.find((t) => t.value === stage)?.section;
+  // UNDO-STEP-14: every album of this workflow at the stage, waiting on review or not.
+  const shownHere = new Set(shown?.items.map((i) => i.id));
+  const stageAlbums = (pipeline.data?.lanes ?? [])
+    .filter((l) =>
+      l.holds.some((h) => shownIds.has(h.ref))
+        ? l.holds.some((h) => shownHere.has(h.ref))
+        : l.position === stage,
+    )
+    .map((l) => ({ run_id: l.run_id, album_id: l.key, label: l.label }));
   useEffect(() => {
     if (!embedded) return;
     const want: [string, string | undefined][] = [["stage", stage]];
@@ -475,6 +484,14 @@ export function ReviewPage({
                 )}
               </Tabs.List>
               <Box pt="sm">
+                {embedded && stageAlbums.length > 0 && (
+                  <Group justify="flex-end" mb={4} data-testid="stage-undo">
+                    <BulkUndoMenu
+                      button={`Send all ${String(stageAlbums.length)} back…`}
+                      albums={stageAlbums}
+                    />
+                  </Group>
+                )}
                 {shown ? (
                   <StepSectionCard key={shown.key} section={shown} focus={focus} />
                 ) : (

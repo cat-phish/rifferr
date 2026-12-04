@@ -1,4 +1,4 @@
-import { Button, Group, Menu, Modal, Stack, Text } from "@mantine/core";
+import { Alert, Button, Group, List, Menu, Modal, Stack, Text } from "@mantine/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, ok } from "../api/client";
@@ -11,6 +11,9 @@ type Decision = components["schemas"]["DecisionOut"];
 const UNDO_SAYS =
   "Its changes from that step on are undone, newest first, and it waits at that step again. " +
   "Remembered artist names stay: remove them in Settings.";
+
+/** Not a step id: a step id never starts with a NUL. */
+const START_OVER = "\u0000start-over";
 
 function useRefresh() {
   const queryClient = useQueryClient();
@@ -151,7 +154,7 @@ export function UndoDecisionButton() {
   });
   const list = decisions.data ?? [];
   const latest = list.find((d) => d.undoable);
-  if (list.length === 0) return null;
+  if (profile === null) return null;
   return (
     <Group gap={0} wrap="nowrap">
       <Button
@@ -159,7 +162,7 @@ export function UndoDecisionButton() {
         variant="default"
         disabled={!latest}
         loading={undo.isPending}
-        title={latest ? says(latest) : "Nothing to undo"}
+        title={latest ? says(latest) : "Nothing to undo yet"}
         data-testid="undo-last"
         style={{ borderTopRightRadius: 0, borderBottomRightRadius: 0 }}
         onClick={() => {
@@ -167,7 +170,7 @@ export function UndoDecisionButton() {
         }}
         visibleFrom="sm"
       >
-        Undo {latest?.label ?? ""}
+        {latest ? `Undo ${latest.label}` : "Nothing to undo yet"}
       </Button>
       <Menu position="bottom-end" width={320}>
         <Menu.Target>
@@ -182,7 +185,7 @@ export function UndoDecisionButton() {
           </Button>
         </Menu.Target>
         <Menu.Dropdown>
-          <Menu.Label>Undo a recent decision</Menu.Label>
+          <Menu.Label>{list.length ? "Undo a recent decision" : "No decisions yet"}</Menu.Label>
           {undo.error && (
             <Menu.Label style={{ color: tc("danger"), whiteSpace: "normal" }}>
               {undo.error.message}
@@ -213,5 +216,146 @@ export function UndoDecisionButton() {
         </Menu.Dropdown>
       </Menu>
     </Group>
+  );
+}
+
+export type AlbumAt = { run_id: string; album_id: string; label: string };
+
+/** "Undo from here…" for many albums (UNDO-STEP-11 .. -14): start them over, or send them
+ * back to a step every one of them passed. Albums that can't go back are listed. */
+export function BulkUndoMenu({
+  albums,
+  button = "Undo from here…",
+}: {
+  albums: readonly AlbumAt[];
+  button?: string;
+}) {
+  const [opened, setOpened] = useState(false);
+  const [step, setStep] = useState<string | null>(null);
+  const refresh = useRefresh();
+  const refs = albums.map((a) => ({ run_id: a.run_id, album_id: a.album_id }));
+  const check = useQuery({
+    queryKey: ["reopen-check", refs],
+    enabled: opened && refs.length > 0,
+    retry: false,
+    queryFn: async () => ok(await api.POST("/api/reopen/check", { body: { albums: refs } })),
+  });
+  const reopen = useMutation({
+    mutationFn: async (to: string) =>
+      ok(
+        await api.POST("/api/reopen", {
+          body:
+            to === START_OVER
+              ? { albums: refs, start_over: true }
+              : { albums: refs, start_over: false, to_step: to },
+        }),
+      ),
+    onSuccess: (out) => {
+      refresh();
+      if (out.skipped.length === 0) setStep(null);
+    },
+  });
+  const n = String(albums.length - (check.data?.blocked.length ?? 0));
+  const steps = check.data?.steps ?? [];
+  if (albums.length === 0) return null;
+  return (
+    <>
+      <Menu opened={opened} onChange={setOpened} position="bottom-end">
+        <Menu.Target>
+          <Button size="compact-xs" variant="subtle" data-testid="undo-bulk">
+            {button}
+          </Button>
+        </Menu.Target>
+        <Menu.Dropdown>
+          {check.isError && <Menu.Label>{check.error.message}</Menu.Label>}
+          {check.data && check.data.blocked.length > 0 && (
+            <Menu.Label
+              style={{ whiteSpace: "normal", maxWidth: 280 }}
+              data-testid="undo-bulk-blocked"
+            >
+              {String(check.data.blocked.length)} can't go back now ({check.data.blocked[0]?.reason}
+              {check.data.blocked.length > 1 ? ", …" : ""})
+            </Menu.Label>
+          )}
+          {check.data && n !== "0" && (
+            <Menu.Item
+              data-testid="undo-bulk-start-over"
+              onClick={() => {
+                reopen.reset();
+                setStep(START_OVER);
+              }}
+            >
+              Start {n === "1" ? "this album" : `these ${n} albums`} over
+            </Menu.Item>
+          )}
+          {n !== "0" &&
+            steps.map((s) => (
+              <Menu.Item
+                key={s}
+                data-testid={`undo-bulk-from-${s}`}
+                onClick={() => {
+                  reopen.reset();
+                  setStep(s);
+                }}
+              >
+                Send {n} back to {s}
+              </Menu.Item>
+            ))}
+        </Menu.Dropdown>
+      </Menu>
+      <Modal
+        opened={step !== null}
+        onClose={() => {
+          setStep(null);
+        }}
+        title={
+          step === START_OVER
+            ? `Start ${n} albums over?`
+            : `Send ${n} albums back to ${step ?? ""}?`
+        }
+      >
+        <Stack gap="sm">
+          <Text size="sm">{UNDO_SAYS}</Text>
+          <List
+            size="sm"
+            data-testid="undo-bulk-albums"
+            style={{ maxHeight: 240, overflowY: "auto" }}
+          >
+            {albums.map((a) => (
+              <List.Item key={`${a.run_id}:${a.album_id}`}>{a.label}</List.Item>
+            ))}
+          </List>
+          {reopen.data && reopen.data.skipped.length > 0 && (
+            <Alert color="orange" data-testid="undo-bulk-skipped">
+              {String(reopen.data.jobs.length)} sent back. Not sent back:
+              <List size="sm">
+                {reopen.data.skipped.map((s) => (
+                  <List.Item key={`${s.run_id}:${s.album_id}`}>
+                    {s.label}: {s.reason}
+                  </List.Item>
+                ))}
+              </List>
+            </Alert>
+          )}
+          {reopen.error && (
+            <Text size="sm" style={{ color: tc("danger") }}>
+              {reopen.error.message}
+            </Text>
+          )}
+          <Group justify="flex-end">
+            <Button
+              loading={reopen.isPending}
+              disabled={reopen.isSuccess}
+              data-testid="undo-bulk-confirm"
+              onClick={() => {
+                if (step) reopen.mutate(step);
+              }}
+            >
+              {step === START_OVER ? "Start over" : "Undo and send back"}
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
+    </>
   );
 }

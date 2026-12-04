@@ -10,6 +10,7 @@ import {
   Table,
   Text,
   Title,
+  Tooltip,
 } from "@mantine/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
@@ -21,7 +22,7 @@ import { StatusBadge } from "../components/StatusBadge";
 import { useEventStream } from "../hooks/useEventStream";
 import { useProfile } from "../hooks/useProfile";
 import { stepRows } from "../lib/callGroups";
-import { UndoAlbumMenu } from "../components/UndoAlbum";
+import { BulkUndoMenu, UndoAlbumMenu } from "../components/UndoAlbum";
 import { RetryAlbumButton } from "../components/RetryAlbum";
 import { duration } from "../lib/format";
 import { count, formatValue, reviewLink, type Value } from "../lib/review";
@@ -187,15 +188,50 @@ function failedAt(lane: LaneOut): string | undefined {
     .pop();
 }
 
+/** Why an album can't be sent back now, or null (UNDO-STEP-13). The server checks again. */
+function cantReopen(lane: LaneOut): string | null {
+  if (lane.key.startsWith("pending:")) return "not imported yet";
+  if (lane.state === "failed") return "failed: retry it instead";
+  if (!["waiting", "done", "rejected"].includes(lane.state)) return `the album is ${lane.state}`;
+  const other = lane.holds.find((h) => !["changeset", "choice", "cover", "move"].includes(h.kind));
+  return other ? `waits on a ${other.kind}: decide that first` : null;
+}
+
 /** One row per album: where it is in the run and what it waits for (C-LANES LANES-15). */
 function Lanes({ lanes, runId, finished }: { lanes: LaneOut[]; runId: string; finished: boolean }) {
   const { profile } = useProfile();
+  const [ticked, setTicked] = useState<Set<string>>(() => new Set());
+  const open = lanes.filter((l) => cantReopen(l) === null);
+  const picked = open.filter((l) => ticked.has(l.key));
   return (
     <Stack gap="xs">
-      <Title order={4}>Albums</Title>
+      <Group gap="sm">
+        <Title order={4}>Albums</Title>
+        {picked.length > 0 && (
+          <Group gap="xs" data-testid="lanes-bar">
+            <Text size="sm">{String(picked.length)} ticked</Text>
+            <BulkUndoMenu
+              button={`Send ${String(picked.length)} back…`}
+              albums={picked.map((l) => ({ run_id: runId, album_id: l.key, label: l.label }))}
+            />
+          </Group>
+        )}
+      </Group>
       <Table data-testid="lanes">
         <Table.Thead>
           <Table.Tr>
+            <Table.Th w={32}>
+              <Checkbox
+                aria-label="Select all albums"
+                data-testid="lanes-select-all"
+                disabled={open.length === 0}
+                checked={open.length > 0 && picked.length === open.length}
+                indeterminate={picked.length > 0 && picked.length < open.length}
+                onChange={(e) => {
+                  setTicked(new Set(e.currentTarget.checked ? open.map((l) => l.key) : []));
+                }}
+              />
+            </Table.Th>
             <Table.Th>Album</Table.Th>
             <Table.Th>State</Table.Th>
             <Table.Th>Step</Table.Th>
@@ -209,6 +245,22 @@ function Lanes({ lanes, runId, finished }: { lanes: LaneOut[]; runId: string; fi
             const step = lane.position ?? ran[ran.length - 1] ?? "";
             return (
               <Table.Tr key={lane.key} data-testid={`lane-${lane.label}`}>
+                <Table.Td>
+                  <Tooltip label={cantReopen(lane) ?? ""} disabled={cantReopen(lane) === null}>
+                    <Checkbox
+                      aria-label={`Select ${lane.label}`}
+                      data-testid="lane-select"
+                      disabled={cantReopen(lane) !== null}
+                      checked={ticked.has(lane.key)}
+                      onChange={(e) => {
+                        const next = new Set(ticked);
+                        if (e.currentTarget.checked) next.add(lane.key);
+                        else next.delete(lane.key);
+                        setTicked(next);
+                      }}
+                    />
+                  </Tooltip>
+                </Table.Td>
                 <Table.Td>{lane.label}</Table.Td>
                 <Table.Td>
                   <Badge color={LANE_COLORS[lane.state]} variant="light">
@@ -235,10 +287,9 @@ function Lanes({ lanes, runId, finished }: { lanes: LaneOut[]; runId: string; fi
                       step={failedAt(lane) ?? ""}
                     />
                   )}
-                  {!lane.key.startsWith("pending:") &&
-                    ["waiting", "done", "rejected"].includes(lane.state) && (
-                      <UndoAlbumMenu runId={runId} album={lane.key} label={lane.label} />
-                    )}
+                  {cantReopen(lane) === null && (
+                    <UndoAlbumMenu runId={runId} album={lane.key} label={lane.label} />
+                  )}
                 </Table.Td>
               </Table.Tr>
             );

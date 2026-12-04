@@ -73,6 +73,31 @@ write), §6 (review queue).
   other queued job of the profile (runs, decisions), oldest first among themselves. A job
   already running isn't interrupted: an undo waits for it to finish or pause.
 
+### Added 2026-12-04, approved by the author: many albums at once
+UNDO-STEP-11 .. -15 extend -1 .. -10. The author asked to send everything
+waiting at a step (e.g. the whole genre bucket) back at once.
+
+- UNDO-STEP-11: `POST /api/reopen {albums: [{run_id, album_id}], to_step | start_over:
+  true}` MUST check every album as UNDO-STEP-2 and queue one reopen job per album that
+  passes (UNDO-STEP-1, -10). With `start_over`, each album goes to its own first per-album
+  step (UNDO-STEP-5), so albums of different runs or workflows can go together. It returns
+  `{jobs, skipped: [{run_id, album_id, label, reason}]}`; one album's problem never stops
+  the others. Max 500 albums.
+- UNDO-STEP-12: A group card (F-CHOICE-GROUPS) MUST have the same "Undo from here…" menu
+  as a single card, for all of the group's albums: "Start these N albums over" first, then
+  the steps every album of the group passed. The confirm dialog lists the albums. *Built:*
+  the menu covers the group's ticked albums (all of them unless some were unticked).
+- UNDO-STEP-13: The run page's album table MUST get a tick box per album and a "select all"
+  box. With any ticked, a bar offers "Send N back to <step>…" (steps every ticked album
+  passed) and "Start N over". Albums that can't be reopened (failed, running, holding a
+  gate) can't be ticked; a tooltip says why.
+- UNDO-STEP-14: The Pipeline page's step column (e.g. "genre-bucket: 40 waiting") MUST
+  offer "Send all N back to…" and "Start all N over", using UNDO-STEP-11 on every album
+  waiting at that step for that workflow, across runs.
+- UNDO-STEP-15: The header undo button MUST always show while a profile is selected;
+  with nothing to undo it is disabled and says "Nothing to undo yet" (today it is hidden,
+  which reads as missing).
+
 ## Interfaces
 ```python
 class ReopenBody(BaseModel):
@@ -126,6 +151,14 @@ deleted, JOURNAL rules). Same auth and Origin checks as other mutating routes.
    Settings (text, no link yet).
 
 ## Tasks
+UNDO-STEP-11 .. -15:
+- [x] `POST /api/reopen` bulk route (per-album checks, skipped list) and
+      `POST /api/reopen/check`; API and worker tests
+- [x] Group card menu (-12); run page tick boxes and bar (-13); Pipeline step action (-14)
+- [x] Header button always shown (-15); Vitest per behavior; Playwright: send a whole step
+      back from the Pipeline page
+
+Done (UNDO-STEP-1 .. -10):
 - [x] Reopen: journal entries per album and step; undo; lane reset; requeue finished runs
 - [x] Route, conflicts and `force`; tests per behavior
 - [x] Decisions log table, writes at every decision route, `GET /api/decisions`, undo route

@@ -498,6 +498,25 @@
         "title": "AlbumCoverQueued",
         "type": "object"
       },
+      "AlbumRef": {
+        "additionalProperties": false,
+        "properties": {
+          "album_id": {
+            "title": "Album Id",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "album_id"
+        ],
+        "title": "AlbumRef",
+        "type": "object"
+      },
       "AlbumSnapshot": {
         "additionalProperties": false,
         "description": "An album with its items in track order (disc, then track).",
@@ -783,6 +802,51 @@
         "title": "BeforeRun",
         "type": "object"
       },
+      "BulkCheckBody": {
+        "additionalProperties": false,
+        "properties": {
+          "albums": {
+            "items": {
+              "$ref": "#/components/schemas/AlbumRef"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Albums",
+            "type": "array"
+          }
+        },
+        "required": [
+          "albums"
+        ],
+        "title": "BulkCheckBody",
+        "type": "object"
+      },
+      "BulkCheckOut": {
+        "additionalProperties": false,
+        "description": "The steps every album that can be reopened passed, in run order, and the albums\nthat can't be reopened now (UNDO-STEP-12 .. -14).",
+        "properties": {
+          "blocked": {
+            "items": {
+              "$ref": "#/components/schemas/SkippedAlbum"
+            },
+            "title": "Blocked",
+            "type": "array"
+          },
+          "steps": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "steps",
+          "blocked"
+        ],
+        "title": "BulkCheckOut",
+        "type": "object"
+      },
       "BulkField": {
         "additionalProperties": false,
         "properties": {
@@ -882,6 +946,67 @@
           "count"
         ],
         "title": "BulkPair",
+        "type": "object"
+      },
+      "BulkReopenBody": {
+        "additionalProperties": false,
+        "description": "UNDO-STEP-11: ``to_step``, or ``start_over`` (each album's own first step).",
+        "properties": {
+          "albums": {
+            "items": {
+              "$ref": "#/components/schemas/AlbumRef"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Albums",
+            "type": "array"
+          },
+          "start_over": {
+            "default": false,
+            "title": "Start Over",
+            "type": "boolean"
+          },
+          "to_step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Step"
+          }
+        },
+        "required": [
+          "albums"
+        ],
+        "title": "BulkReopenBody",
+        "type": "object"
+      },
+      "BulkReopenOut": {
+        "additionalProperties": false,
+        "properties": {
+          "jobs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Jobs",
+            "type": "array"
+          },
+          "skipped": {
+            "items": {
+              "$ref": "#/components/schemas/SkippedAlbum"
+            },
+            "title": "Skipped",
+            "type": "array"
+          }
+        },
+        "required": [
+          "jobs",
+          "skipped"
+        ],
+        "title": "BulkReopenOut",
         "type": "object"
       },
       "BulkReview": {
@@ -10083,6 +10208,35 @@
         "title": "SignalHit",
         "type": "object"
       },
+      "SkippedAlbum": {
+        "additionalProperties": false,
+        "properties": {
+          "album_id": {
+            "title": "Album Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "album_id",
+          "label",
+          "reason"
+        ],
+        "title": "SkippedAlbum",
+        "type": "object"
+      },
       "Stamp": {
         "additionalProperties": false,
         "description": "A field set to the date a FileChangeSet is applied (LIBRARY-MOVE-6b).",
@@ -18532,6 +18686,150 @@
         "summary": "Decide Prune",
         "tags": [
           "review"
+        ]
+      }
+    },
+    "/api/reopen": {
+      "post": {
+        "description": "Reopen many albums: one job per album, one album's problem never stops the others\n(UNDO-STEP-11).",
+        "operationId": "bulk_reopen_api_reopen_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkReopenBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkReopenOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Bulk Reopen",
+        "tags": [
+          "undo"
+        ]
+      }
+    },
+    "/api/reopen/check": {
+      "post": {
+        "description": "What a bulk reopen of these albums can offer (UNDO-STEP-12 .. -14). Reads only.",
+        "operationId": "bulk_check_api_reopen_check_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkCheckBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkCheckOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Bulk Check",
+        "tags": [
+          "undo"
         ]
       }
     },

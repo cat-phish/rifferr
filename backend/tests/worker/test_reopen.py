@@ -131,3 +131,20 @@ async def test_UNDO_STEP_3_conflict_stops_and_leaves_the_album_where_it_was(h: H
     assert year(h) == 1999
     assert lane(h)[0] == "done"
     assert h.state() == "succeeded"
+
+
+async def test_UNDO_STEP_11_two_albums_of_one_run_both_go_back(h: Harness) -> None:
+    h.album("A")
+    h.album("B")
+    h.submit(wf(TAG, YEAR))
+    await h.until(lambda: h.state() == "waiting_review" and len(pending(h)) == 2)
+    first = set(pending(h))
+    for cs in list(first):
+        await h.supervisor.decide(cs, accept=True, by="ui")
+    await h.until(lambda: h.state() == "succeeded")
+    albums = list(AppLanes(h.db).load(RUN))
+    jobs = [await h.supervisor.reopen(RUN, a, "year", ["year"]) for a in albums]
+    await h.until(lambda: len(pending(h)) == 2)
+    assert all(h.db.job(j).state == "succeeded" for j in jobs)  # type: ignore[union-attr]
+    assert not first & set(pending(h))
+    assert [a.fields.get("year") for a in h.backend.query(Selection())] == [2001, 2001]

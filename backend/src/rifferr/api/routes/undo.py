@@ -225,6 +225,90 @@ async def decisions(
     return out
 
 
+class AlbumRef(_Model):
+    run_id: str
+    album_id: str
+
+
+class BulkReopenBody(_Model):
+    """UNDO-STEP-11: ``to_step``, or ``start_over`` (each album's own first step)."""
+
+    albums: list[AlbumRef] = Field(min_length=1, max_length=500)
+    to_step: str | None = None
+    start_over: bool = False
+
+
+class SkippedAlbum(_Model):
+    run_id: str
+    album_id: str
+    label: str
+    reason: str
+
+
+class BulkReopenOut(_Model):
+    jobs: list[str]
+    skipped: list[SkippedAlbum]
+
+
+class BulkCheckBody(_Model):
+    albums: list[AlbumRef] = Field(min_length=1, max_length=500)
+
+
+class BulkCheckOut(_Model):
+    """The steps every album that can be reopened passed, in run order, and the albums
+    that can't be reopened now (UNDO-STEP-12 .. -14)."""
+
+    steps: list[str]
+    blocked: list[SkippedAlbum]
+
+
+def _album_steps(state: ServerState, ref: AlbumRef) -> tuple[list[str], str, str | None]:
+    """(reopen steps, label, problem) of one album; unknown albums have a problem."""
+    job = state.db.job_for_run(ref.run_id)
+    lane = AppLanes(state.db).load(ref.run_id).get(ref.album_id) if job else None
+    if job is None or lane is None:
+        return [], ref.album_id, "not found"
+    return reopen_steps(state, job, lane), lane.label, reopen_problem(job, lane)
+
+
+@router.post("/reopen/check", response_model=BulkCheckOut, responses=ERROR_RESPONSES)
+async def bulk_check(body: BulkCheckBody, state: State) -> BulkCheckOut:
+    """What a bulk reopen of these albums can offer (UNDO-STEP-12 .. -14). Reads only."""
+    common: list[str] | None = None
+    blocked: list[SkippedAlbum] = []
+    for ref in body.albums:
+        steps, label, problem = _album_steps(state, ref)
+        if problem is not None:
+            blocked.append(SkippedAlbum(**ref.model_dump(), label=label, reason=problem))
+            continue
+        common = steps if common is None else [s for s in common if s in steps]
+    return BulkCheckOut(steps=common or [], blocked=blocked)
+
+
+@router.post("/reopen", status_code=202, response_model=BulkReopenOut, responses=ERROR_RESPONSES)
+async def bulk_reopen(body: BulkReopenBody, state: State) -> BulkReopenOut:
+    """Reopen many albums: one job per album, one album's problem never stops the others
+    (UNDO-STEP-11)."""
+    if (body.to_step is None) == (not body.start_over):
+        raise ApiError(400, "bad_request", "give to_step or start_over, not both")
+    jobs: list[str] = []
+    skipped: list[SkippedAlbum] = []
+    for ref in dict.fromkeys((r.run_id, r.album_id) for r in body.albums):
+        album = AlbumRef(run_id=ref[0], album_id=ref[1])
+        steps, label, problem = _album_steps(state, album)
+        to = steps[0] if body.start_over and steps else body.to_step
+        if problem is None and to is None:
+            problem = "no step to go back to"
+        if problem is None and to is not None:
+            try:
+                jobs.append(await _reopen(state, album.run_id, album.album_id, to, []))
+                continue
+            except ApiError as exc:
+                problem = exc.message
+        skipped.append(SkippedAlbum(**album.model_dump(), label=label, reason=problem or ""))
+    return BulkReopenOut(jobs=jobs, skipped=skipped)
+
+
 class UndoDecisionBody(_Model):
     ids: list[str] = Field(min_length=1, max_length=500)
 

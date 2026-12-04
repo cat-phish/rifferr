@@ -16,6 +16,7 @@ import {
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useContext, useState } from "react";
 import { api, ok } from "../api/client";
+import { BulkUndoMenu } from "./UndoAlbum";
 import { tc } from "../theme";
 import type { ChoiceGroupResult, ChoiceReview, QueueItem } from "../api/types";
 import type { SearchLinkQuery } from "../lib/covers";
@@ -217,6 +218,21 @@ export function ChoiceGroupCard({
               something else
             </Text>
           )}
+          <div style={{ marginLeft: "auto" }}>
+            <BulkUndoMenu
+              albums={chosen.flatMap((i) =>
+                i.choice_review
+                  ? [
+                      {
+                        run_id: i.run_id,
+                        album_id: i.choice_review.album_id,
+                        label: i.choice_review.album ?? i.choice_review.label,
+                      },
+                    ]
+                  : [],
+              )}
+            />
+          </div>
         </Group>
         {links && <SearchLinks links={links.links} query={links.query} />}
         <Table withRowBorders verticalSpacing={4} data-testid="choice-group-albums">

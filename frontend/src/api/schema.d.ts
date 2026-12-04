@@ -1610,6 +1610,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bulk Reopen
+         * @description Reopen many albums: one job per album, one album's problem never stops the others
+         *     (UNDO-STEP-11).
+         */
+        post: operations["bulk_reopen_api_reopen_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reopen/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bulk Check
+         * @description What a bulk reopen of these albums can offer (UNDO-STEP-12 .. -14). Reads only.
+         */
+        post: operations["bulk_check_api_reopen_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/review": {
         parameters: {
             query?: never;
@@ -2358,6 +2399,13 @@ export interface components {
             /** Sha256 */
             sha256: string;
         };
+        /** AlbumRef */
+        AlbumRef: {
+            /** Album Id */
+            album_id: string;
+            /** Run Id */
+            run_id: string;
+        };
         /**
          * AlbumSnapshot
          * @description An album with its items in track order (disc, then track).
@@ -2455,6 +2503,22 @@ export interface components {
                 };
             };
         };
+        /** BulkCheckBody */
+        BulkCheckBody: {
+            /** Albums */
+            albums: components["schemas"]["AlbumRef"][];
+        };
+        /**
+         * BulkCheckOut
+         * @description The steps every album that can be reopened passed, in run order, and the albums
+         *     that can't be reopened now (UNDO-STEP-12 .. -14).
+         */
+        BulkCheckOut: {
+            /** Blocked */
+            blocked: components["schemas"]["SkippedAlbum"][];
+            /** Steps */
+            steps: string[];
+        };
         /** BulkField */
         BulkField: {
             /**
@@ -2483,6 +2547,28 @@ export interface components {
             old?: boolean | number | string | string[] | null;
             /** Op */
             op: string;
+        };
+        /**
+         * BulkReopenBody
+         * @description UNDO-STEP-11: ``to_step``, or ``start_over`` (each album's own first step).
+         */
+        BulkReopenBody: {
+            /** Albums */
+            albums: components["schemas"]["AlbumRef"][];
+            /**
+             * Start Over
+             * @default false
+             */
+            start_over: boolean;
+            /** To Step */
+            to_step?: string | null;
+        };
+        /** BulkReopenOut */
+        BulkReopenOut: {
+            /** Jobs */
+            jobs: string[];
+            /** Skipped */
+            skipped: components["schemas"]["SkippedAlbum"][];
         };
         /**
          * BulkReview
@@ -6232,6 +6318,17 @@ export interface components {
             priority: number;
             /** Signal */
             signal: string;
+        };
+        /** SkippedAlbum */
+        SkippedAlbum: {
+            /** Album Id */
+            album_id: string;
+            /** Label */
+            label: string;
+            /** Reason */
+            reason: string;
+            /** Run Id */
+            run_id: string;
         };
         /**
          * Stamp
@@ -11964,6 +12061,126 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PruneDecided"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    bulk_reopen_api_reopen_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkReopenBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkReopenOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    bulk_check_api_reopen_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkCheckBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkCheckOut"];
                 };
             };
             /** @description Bad Request */

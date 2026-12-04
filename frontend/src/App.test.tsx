@@ -563,3 +563,48 @@ test("AI_TAG_11 a step's AI token totals and cost show on the run page", async (
     "1200 input / 300 output tokens, 0.0027 USD",
   );
 });
+
+test("UNDO_STEP_13 run page: tick albums, a failed one can't be ticked, send them back", async () => {
+  const lane = (key: string, label: string, state: "done" | "failed") => ({
+    key,
+    label,
+    state,
+    position: null,
+    holds: [],
+    steps: { import: "succeeded", list: state === "done" ? "succeeded" : "failed" },
+  });
+  const { calls } = mockApi({
+    "GET /api/profiles": () => PROFILES,
+    "GET /api/runs/R1": () =>
+      runDetail({
+        state: "succeeded",
+        lanes: [
+          lane("a1", "Artist - A", "done"),
+          lane("a2", "Artist - B", "done"),
+          lane("a3", "Artist - C", "failed"),
+        ],
+      }),
+    "POST /api/reopen/check": () => ({ steps: ["list"], blocked: [] }),
+    "POST /api/reopen": () => ({ status: 202, body: { jobs: ["j1", "j2"], skipped: [] } }),
+  });
+  renderApp("/runs/R1?profile=main");
+  const table = await screen.findByTestId("lanes");
+  const failed = within(within(table).getByTestId("lane-Artist - C")).getByTestId("lane-select");
+  expect(failed).toBeDisabled();
+  fireEvent.click(screen.getByTestId("lanes-select-all"));
+  expect(within(screen.getByTestId("lanes-bar")).getByText("2 ticked")).toBeInTheDocument();
+  fireEvent.click(within(screen.getByTestId("lanes-bar")).getByTestId("undo-bulk"));
+  fireEvent.click(await screen.findByTestId("undo-bulk-start-over"));
+  fireEvent.click(await screen.findByTestId("undo-bulk-confirm"));
+  await waitFor(() => {
+    expect(calls.filter((c) => c.path === "/api/reopen").map((c) => c.body)).toEqual([
+      {
+        albums: [
+          { run_id: "R1", album_id: "a1" },
+          { run_id: "R1", album_id: "a2" },
+        ],
+        start_over: true,
+      },
+    ]);
+  });
+});
