@@ -1287,6 +1287,12 @@
           "description": "Poll at this interval instead of using file events.",
           "title": "Poll"
         },
+        "read_only": {
+          "default": false,
+          "description": "The folder must be read-only to Rifferr (e.g. a seeding download folder, mounted :ro); the trigger shows a warning when it is writable (TRIGGERS-29).",
+          "title": "Read Only",
+          "type": "boolean"
+        },
         "settle": {
           "default": "2m",
           "description": "How long an input must stay unchanged before a run starts.",

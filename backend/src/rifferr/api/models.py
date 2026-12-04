@@ -799,6 +799,10 @@ class TriggerStateOut(_Model):
         default=None, description="Webhooks: whether a secret has been created"
     )
 
+    warning: str | None = Field(
+        default=None, description="Watch: on.watch.read_only but the folder is writable"
+    )
+
 
 class WebhookSecretRequest(_Model):
     """Optional body of the secret route (SEC-87)."""

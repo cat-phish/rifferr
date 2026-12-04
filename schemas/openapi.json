@@ -10197,6 +10197,18 @@
             "title": "State",
             "type": "string"
           },
+          "warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Watch: on.watch.read_only but the folder is writable",
+            "title": "Warning"
+          },
           "webhook_name": {
             "anyOf": [
               {

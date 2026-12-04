@@ -13,7 +13,7 @@
 #   rifferr run foobar-style --profile main --input "/path/to/inbox/Artist - Album"
 name: foobar-style
 description: >-
-  Import new albums with beets, move them out of the inbox into a staging folder, move
+  Import new albums with beets, copy them out of the read-only inbox into a staging folder, move
   featured artists into titles, fix release-type suffixes, choose album kinds, fix dates,
   sort genres into broad buckets, find missing covers, add ReplayGain, then move each album
   into the library after review.
@@ -48,6 +48,10 @@ on:
   watch:
     path: "{{ vars.inbox }}"
     settle: 5m
+    # The torrent client seeds from the inbox, so mount it read-only (Docker `:ro`):
+    # nothing, beets plugins included, can change a seeded file. With `read_only`, the
+    # Triggers panel warns if the folder is writable after all (TRIGGERS-29).
+    read_only: true
     # A test inbox refilled with the same sample can add `dedupe: in_progress`, so a
     # folder seen before runs again (TRIGGERS-26). The default skips unchanged folders.
 steps:
@@ -65,15 +69,17 @@ steps:
       # Keep each album's inbox folder name (BEETS-IMPORT-21): `to-staging` renames the
       # folder, and the `vinyl` review below looks for "Vinyl" in the original name.
       source_field: source_folder
-  # Move each imported album out of the inbox into staging at once, with every other
-  # file in its folder (`artifacts` defaults to all of them): nothing is deleted, so
-  # .nfo, .m3u, rip logs, cue sheets and scans all travel with the album (author,
-  # 2026-11-22). It is journaled and undoable like any move, and needs no review:
-  # staging is not the library.
+  # Copy each imported album out of the inbox into staging at once, with every other
+  # file in its folder (`artifacts` defaults to all of them), so .nfo, .m3u, rip logs,
+  # cue sheets and scans all travel with the album (author, 2026-11-22). A copy, not a
+  # move: the inbox is read-only and keeps seeding (author, 2026-12-03). From here on
+  # beets works on the copy. Journaled and undoable, and needs no review: staging is not
+  # the library. With staging and the library in one mount, final-move is a rename.
   - id: to-staging
     uses: library.move
     apply: auto
     with:
+      mode: copy
       directory: "{{ vars.staging }}"
       paths: &album-paths
         # Splits, collaborations, soundtracks and compilations (album-kind): under the
@@ -359,16 +365,6 @@ steps:
     with:
       max: 1200
       original: "{stem}-hires{ext}"
-  # The album's folder in the inbox is empty now (or holds only what beets couldn't
-  # import, which stays for checklist line 5): remove the empty folders, and the album's
-  # folder itself. The inbox stays: a watched folder is never removed (FILES-CLEANUP-18),
-  # so a manual run given the whole inbox only empties it.
-  - id: empty-inbox
-    uses: files.cleanup
-    with:
-      path: "{{ run.input }}"
-      mode: delete
-      remove_root: true
   # Checklist line 11: "/", ":" and "?" in album, title, artist and album artist become
   # lookalike characters (／ ꞉ ？), so folder and file names keep them instead of beets'
   # "_". Runs on its own before the move, so the move's preview shows the new names.

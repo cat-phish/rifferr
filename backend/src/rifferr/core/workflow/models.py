@@ -68,6 +68,11 @@ class WatchTrigger(_Strict):
         default=None, description="Poll at this interval instead of using file events."
     )
     dedupe: DedupeMode = Field(default="fingerprint", description=_DEDUPE_DESCRIPTION)
+    read_only: bool = Field(
+        default=False,
+        description="The folder must be read-only to Rifferr (e.g. a seeding download folder, "
+        "mounted :ro); the trigger shows a warning when it is writable (TRIGGERS-29).",
+    )
 
     @field_validator("poll")
     @classmethod

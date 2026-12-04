@@ -6141,6 +6141,11 @@ export interface components {
              */
             state: "armed" | "disabled" | "error";
             /**
+             * Warning
+             * @description Watch: on.watch.read_only but the folder is writable
+             */
+            warning?: string | null;
+            /**
              * Webhook Name
              * @description Webhooks: on.webhook.name
              */

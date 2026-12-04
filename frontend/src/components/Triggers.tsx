@@ -108,6 +108,11 @@ export function Triggers({ profile, workflow }: { profile: string; workflow: str
                       {t.detail}
                     </Text>
                   )}
+                  {t.warning && (
+                    <Text size="xs" c="orange" data-testid="trigger-warning">
+                      {t.warning}
+                    </Text>
+                  )}
                 </Table.Td>
                 <Table.Td>
                   <Text size="sm" ff={t.kind === "watch" ? "monospace" : undefined}>

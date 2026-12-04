@@ -72,6 +72,7 @@ async def list_triggers(profile: str, state: State) -> list[TriggerStateOut]:
                 last_run_id=last.run if last else None,
                 webhook_name=webhook_name,
                 has_secret=has_secret,
+                warning=info.warning,
             )
         )
     return out

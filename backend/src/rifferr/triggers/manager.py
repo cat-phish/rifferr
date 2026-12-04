@@ -109,6 +109,7 @@ class TriggerInfo:
     detail: str | None = None
     path: str | None = None
     next_fire: datetime | None = None
+    warning: str | None = None
 
 
 @dataclass
@@ -440,6 +441,11 @@ class TriggerManager:
             armed.retry_at = self.monotonic() + PATH_RETRY
             self._emit_error(armed, "watch", f"watch path {path} is missing or not a folder")
             return
+        if spec.read_only and os.access(path, os.W_OK):  # TRIGGERS-29: warn, still armed
+            info.warning = (
+                f"{path} is writable, but this workflow says it must be read-only; "
+                "mount it read-only (Docker :ro) so nothing can change what is seeded"
+            )
         polling = spec.poll is not None or self.env.get(FORCE_POLLING_ENV) == "1"
         poll_ms = int(parse_duration(spec.poll) * 1000) if spec.poll else 30_000
         tracker = SettleTracker(parse_duration(spec.settle))

@@ -37,6 +37,7 @@ function trigger(over: Partial<TriggerState>): TriggerState {
     last_run_id: null,
     webhook_name: null,
     has_secret: null,
+    warning: null,
     ...over,
   };
 }
@@ -166,4 +167,16 @@ test("TRIGGERS_28 pause and resume from the triggers panel", async () => {
   });
   const posted = calls.filter((c) => c.method === "POST");
   expect(posted.map((c) => c.body)).toEqual([{ paused: true }]);
+});
+
+test("TRIGGERS_29 a writable read-only watch folder shows its warning", async () => {
+  mockApi({
+    "GET /api/profiles": () => PROFILES,
+    "GET /api/workflows/new-music": () => workflow(),
+    "GET /api/profiles/main/triggers": () => [
+      trigger({ kind: "watch", warning: "/import is writable" }),
+    ],
+  });
+  renderApp("/workflows/new-music?profile=main&tab=details");
+  expect(await screen.findByTestId("trigger-warning")).toHaveTextContent("/import is writable");
 });

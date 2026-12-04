@@ -71,6 +71,13 @@ Origin check; trust), F-WORKER (job queue), F-API (routes, events), F-CLI (`riff
   runs still start. Resuming re-arms it like a start, so a watch trigger's start-up scan
   (TRIGGERS-11) picks up the folders that arrived meanwhile, deduplicated as usual. The
   workflow page's Triggers panel MUST have a Pause / Resume button (author, 2026-12-03).
+- TRIGGERS-29: `on.watch` MUST accept `read_only: bool` (default false): the workflow
+  expects its watch folder to be read-only to Rifferr, e.g. a download folder a torrent
+  client seeds from, mounted `:ro`. When it is set and the folder is writable to the server
+  process (`os.access(W_OK)`, checked whenever the trigger is armed), the trigger stays
+  armed and is listed with `warning` (TRIGGERS-4), which the Triggers panel shows. A
+  read-only mount is the guard: it stops every writer, beets plugins included; Rifferr
+  only checks it is there (author, 2026-12-03).
 
 ### Concurrency and events
 - TRIGGERS-23: At most one run per profile MUST be running at a time; triggered runs queue in submission order behind it (the F-WORKER job queue). A second trigger for an input that is already queued is skipped by dedup rather than queued twice.

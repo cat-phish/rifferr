@@ -159,6 +159,26 @@ async def test_TRIGGERS_28_paused_workflow_fires_nothing_until_resumed(env: Env)
     await wait_for(lambda: len(env.runs) == 1)  # the start-up scan finds it
 
 
+async def test_TRIGGERS_29_read_only_watch_warns_when_writable(env: Env) -> None:
+    import os
+
+    env.write("w", watch_wf(dedupe="fingerprint, read_only: true"))
+    await env.manager.start()
+    (info,) = env.manager.list("main")
+    assert info.state == "armed"
+    assert "is writable" in (info.warning or "")
+    env.inbox.chmod(0o555)
+    try:
+        if os.access(env.inbox, os.W_OK):  # root ignores modes
+            return
+        env.write("w", watch_wf(settle="2s", dedupe="fingerprint, read_only: true"))
+        await wait_for(lambda: env.manager.list("main")[0].warning is None)
+    finally:
+        env.inbox.chmod(0o755)
+    env.write("w", watch_wf())  # without read_only: no warning, writable or not
+    await wait_for(lambda: env.manager.list("main")[0].warning is None)
+
+
 async def test_TRIGGERS_1_edit_rearms_and_resets_trust(env: Env) -> None:
     env.write("w", watch_wf())
     await env.manager.start()
