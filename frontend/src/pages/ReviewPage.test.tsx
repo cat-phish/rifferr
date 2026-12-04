@@ -419,9 +419,7 @@ test("UI_REFRESH_24 albums at a step that doesn't wait; review items first and i
   const rows = await screen.findAllByTestId("pipeline-album");
   expect(rows.map((r) => r.textContent)).toEqual([expect.stringContaining("Artist - A")]);
   fireEvent.click(screen.getByRole("tab", { name: /import/ }));
-  expect((await screen.findByTestId("pipeline-album")).textContent).toContain(
-    "Run starting: New Album",
-  );
+  expect((await screen.findByTestId("pipeline-album")).textContent).toContain("Queued: New Album");
   // A lane past the last step gets a trailing Finishing tab.
   lanes = [...lanes, pipelineLane("C", null)];
   await act(async () => {

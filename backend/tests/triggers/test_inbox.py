@@ -69,6 +69,26 @@ async def test_DASHBOARD_1_settling_input_shows_when_it_changed(env: Env) -> Non
     assert folder.entries[0].changed_at is not None
 
 
+async def test_DASHBOARD_1a_start_up_scan_shows_no_changed_time(env: Env) -> None:
+    env.album("Old")
+    env.write("w", watch_wf(settle="1h"))
+    await env.manager.start()
+    (folder,) = await env.manager.inbox("main")
+    (entry,) = folder.entries
+    assert (entry.state, entry.changed_at) == ("settling", None)  # found, not changed
+    (env.inbox / "Old" / "extra.flac").write_bytes(b"new")
+
+    async def changed() -> bool:
+        (f,) = await env.manager.inbox("main")
+        return f.entries[0].changed_at is not None
+
+    for _ in range(50):
+        if await changed():
+            break
+        await asyncio.sleep(0.1)
+    assert await changed()  # a real change shows its time again
+
+
 async def test_DASHBOARD_15_new_input_emits_inbox_changed(env: Env) -> None:
     env.write("w", watch_wf(settle="1h"))
     await env.manager.start()

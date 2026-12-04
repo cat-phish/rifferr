@@ -52,6 +52,7 @@ Queue changes:
 
 Page and updates:
 - DASHBOARD-14: `/` MUST show the dashboard for the selected profile with the four sections in this order: Needs review, Runs in progress, Inbox, Recent imports. The nav item "Runs" moves to `/runs`.
+- DASHBOARD-1a: A folder found by the watch's start-up scan (TRIGGERS-11) and unchanged since MUST be listed `settling` with no `changed_at`; the inbox shows "found at start-up" instead of a change time, as nothing changed then (B-170, author 2026-12-03). A change under it afterwards shows its time as usual.
 - DASHBOARD-15: The dashboard MUST update from `GET /api/events` without polling. Run, review, import and cleanup events already arrive there; the trigger manager adds `inbox.changed {profile, workflow, path}` when a watched folder's candidates change state (settle started, settled, fired), coalesced to one per input per second.
 - DASHBOARD-16: Paths, labels and messages MUST be shown as text, never HTML.
 - DASHBOARD-17: A Playwright test MUST cover, against the e2e temp profile: a folder dropped into a watched folder shown in the inbox while it settles, a run started from it shown in progress and then waiting for review, the waiting item reached from the dashboard, and an import undone from Recent imports.

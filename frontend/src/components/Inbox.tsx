@@ -215,9 +215,9 @@ function InboxRow({ folder, entry }: { folder: InboxFolder; entry: InboxEntry })
         <Badge size="sm" variant="light" color={INBOX_COLOR[entry.state]}>
           {entry.state.replace("_", " ")}
         </Badge>
-        {entry.state === "settling" && entry.changed_at && (
+        {entry.state === "settling" && (
           <Text span size="xs" c="dimmed" ml="xs">
-            changed {time(entry.changed_at)}
+            {entry.changed_at ? `changed ${time(entry.changed_at)}` : "found at start-up"}
           </Text>
         )}
       </Table.Td>

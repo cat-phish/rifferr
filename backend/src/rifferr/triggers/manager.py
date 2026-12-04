@@ -137,6 +137,9 @@ class Armed:
     retry_at: float | None = None
     """Monotonic time to re-arm at (a missing watch path, TRIGGERS-3)."""
     tracker: SettleTracker | None = None
+    # Folders found by the start-up scan (TRIGGERS-11) and unchanged since: they settle,
+    # but the inbox shows no "changed" time for them (DASHBOARD-1a).
+    scanned: set[str] = field(default_factory=set[str])
     """The watch trigger's settling candidates (the inbox, F-DASHBOARD DASHBOARD-1)."""
     paused: bool = False
     """The user paused its triggers (TRIGGERS-28)."""
@@ -451,9 +454,11 @@ class TriggerManager:
         tracker = SettleTracker(parse_duration(spec.settle))
         armed.tracker = tracker
         now = self.monotonic()
+        armed.scanned = set()
         for entry in sorted(path.iterdir()):  # TRIGGERS-11: start-up scan
             if entry.is_dir() and fs.is_inside_entry(path, entry.name):
                 tracker.touch(entry.name, now)
+                armed.scanned.add(entry.name)
         ready = asyncio.Event()
         armed.tasks.append(
             asyncio.create_task(
@@ -507,6 +512,7 @@ class TriggerManager:
                     if not fs.is_inside_entry(root, top):
                         continue  # SEC-01: a link out of the watch folder is never fired on
                     tracker.touch(top, now)
+                    armed.scanned.discard(top)
                     if not pending:  # started settling (DASHBOARD-15)
                         self._inbox_changed(armed, root / top)
                 for name in tracker.due(now):
@@ -796,7 +802,11 @@ class TriggerManager:
                     folder.entries.append(InboxItem(name, "outside", None, None))
                     continue
                 last = armed.tracker.last(name) if armed.tracker is not None else None
-                changed = wall - timedelta(seconds=mono - last) if last is not None else None
+                changed = (
+                    wall - timedelta(seconds=mono - last)
+                    if last is not None and name not in armed.scanned
+                    else None
+                )
                 state = inbox_state(record, current, settling=last is not None)
                 run_id = record.run_id if record is not None else None
                 folder.entries.append(InboxItem(name, state, changed, run_id))

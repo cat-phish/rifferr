@@ -265,7 +265,9 @@ export function pipelineByStep(
     add(first, {
       key: `run:${r.run_id}`,
       runId: r.run_id,
-      label: `Run starting${r.input ? `: ${folderName(r.input)}` : ""}`,
+      // A run with no album lanes (e.g. a `per: run` copy step) may be running for long,
+      // so say which it is rather than "starting" (B-170).
+      label: `${r.state === "running" ? "Running" : "Queued"}${r.input ? `: ${folderName(r.input)}` : ""}`,
       state: r.state,
       since: r.created_at,
       starting: true,
