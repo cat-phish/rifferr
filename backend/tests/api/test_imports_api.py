@@ -151,3 +151,28 @@ async def test_REVIEW_QUEUE_19_a_lookup_leaves_the_import_waiting(api: Api) -> N
     items = (await api.client.get("/api/review")).json()
     (item,) = [i for i in items if i["kind"] == "import"]
     assert item["busy"] is False
+
+
+async def test_EDITION_COMPARE_7_edition_route_queues_a_job_for_duplicates_only(
+    api: Api,
+) -> None:
+    run = seed(api.state.db)
+    store = AppImportDecisions(api.state.db)
+    assert (await post(api, "/api/imports/d1/edition", {"source": "rules"})).status_code == 409
+    store.add(decision("d2", run).model_copy(update={"kind": "duplicate"}))
+    r = await post(api, "/api/imports/d2/edition", {"source": "ai"})
+    assert r.status_code == 202
+    job = api.state.db.job(r.json()["job_id"])
+    assert job is not None
+    assert (job.kind, job.payload["source"]) == ("import_edition", "ai")
+    assert not store.claimed("d2")  # advice only: Keep both still works meanwhile
+    assert (await post(api, "/api/imports/d2/edition", {"source": "x"})).status_code == 400
+    assert (await post(api, "/api/imports/nope/edition", {})).status_code == 404
+
+
+async def test_EDITION_COMPARE_11_suffixes_go_only_with_keep(api: Api) -> None:
+    seed(api.state.db)
+    body = {"action": "skip", "suffixes": {"new": " (Vinyl)"}}
+    r = await post(api, "/api/imports/d1/decision", body)
+    assert r.status_code == 400
+    assert "only with action 'keep'" in r.text

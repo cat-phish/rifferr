@@ -59,6 +59,7 @@ JobKind = Literal[
     "repropose",
     "import_decision",
     "import_lookup",
+    "import_edition",
     "cleanup_apply",
     "import_undo",
     "cover_apply",

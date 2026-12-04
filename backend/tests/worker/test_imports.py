@@ -495,8 +495,10 @@ def with_edition_rules(h: ImportHarness, rules: str | None) -> None:
     root = h.worker.profile.root
     (root / "rules").mkdir(parents=True, exist_ok=True)
     (root / "rules" / "editions.yaml").write_text(rules or EDITION_RULES.read_text())
-    editions = h.worker.profile.editions.model_copy(update={"rules": "rules/editions.yaml"})
-    h.worker.profile = h.worker.profile.model_copy(update={"editions": editions})
+    guidance = EDITION_RULES.parent / "editions-guidance.md"
+    (root / "rules" / "editions-guidance.md").write_text(guidance.read_text())
+    path = root / "profile.yaml"
+    path.write_text(path.read_text() + "\neditions: { rules: rules/editions.yaml }\n")
 
 
 async def test_EDITION_COMPARE_6_duplicate_decision_carries_the_rules_verdict(

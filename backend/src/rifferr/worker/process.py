@@ -50,10 +50,26 @@ from rifferr.choice_rules import (
     resolve_rules,
     rule_values,
 )
-from rifferr.core.changeset import ChangeSet, ChangeSource, FieldChange, TargetChange, TargetRef
+from rifferr.core.changeset import (
+    ChangeSet,
+    ChangeSetAI,
+    ChangeSource,
+    FieldChange,
+    TargetChange,
+    TargetRef,
+)
 from rifferr.core.choices import CUSTOM, ChoiceReview
 from rifferr.core.covers import ART_FIELD
-from rifferr.core.editions import EditionVerdict
+from rifferr.core.editions import (
+    EDITION_TASK,
+    EditionAI,
+    EditionFacts,
+    EditionRules,
+    EditionVerdict,
+    ai_input,
+    compare,
+    with_ai,
+)
 from rifferr.core.ids import new_ulid
 from rifferr.core.imports import (
     ImportAction,
@@ -361,6 +377,9 @@ class Worker:
         if job.kind == "import_lookup":
             self._lookup_import(job)
             return
+        if job.kind == "import_edition":
+            await self._edition_import(job)
+            return
         if job.kind == "cleanup_apply":
             self._apply_cleanup(job)
             return
@@ -646,20 +665,148 @@ class Worker:
             note=note if isinstance(note, str) else None,
             album=album,
         )
+        suffixes = payload.get("suffixes")
+        if action == "keep" and album is not None and isinstance(suffixes, dict):
+            self._propose_suffixes(decision, album, {str(k): str(v) for k, v in suffixes.items()})
         self._finish_job(job, "succeeded", result={"album_id": decision.album_id})
         self._settle(decision.run_id)
         if album is not None:
             self._supersede_imports(decision.path, decision.run_id)
 
+    def _propose_suffixes(
+        self, decision: ImportDecision, new: AlbumSnapshot, suffixes: dict[str, str]
+    ) -> None:
+        """One album-title ChangeSet per suffix, held for review, never applied here
+        (EDITION-COMPARE-11). A suffix the title already ends with is left out."""
+        emit = self._changeset_emitter(decision.run_id, decision.step_id)
+        edition = decision.edition
+        for copy, suffix in suffixes.items():
+            if not suffix.strip():
+                continue
+            if copy == "new":
+                album: AlbumSnapshot | None = new
+            else:
+                found = self.backend.query(Selection(ids=(copy,)))
+                album = found[0] if found else None
+            if album is None:
+                emit(
+                    "run.step.log", {"stream": "error", "line": f"album {copy} is gone; no rename"}
+                )
+                continue
+            old = album.fields.get("album")
+            title = old if isinstance(old, str) else ""
+            if title.endswith(suffix):
+                continue
+            ai = (
+                next(
+                    (a for a in (edition.ai or []) if a.copy_id == copy and a.suffix == suffix),
+                    None,
+                )
+                if edition is not None
+                else None
+            )
+            cs = ChangeSet(
+                id=new_ulid(),
+                profile=decision.profile,
+                run_id=decision.run_id,
+                step_id=decision.step_id,
+                source=ChangeSource(kind="ai", name="edition.compare")
+                if ai is not None
+                else ChangeSource(kind="manual", name="import-decision"),
+                rationale=ai.reason if ai is not None else f"edition suffix{suffix}",
+                created_at=datetime.now(UTC),
+                ai_input=edition.ai_request if ai is not None and edition is not None else None,
+                targets=[
+                    TargetChange(
+                        target=TargetRef(scope="album", id=album.id),
+                        changes=[FieldChange(field="album", old=old, new=title + suffix)],
+                    )
+                ],
+            )
+            self.changesets.add(cs)
+            emit("changeset.proposed", proposed_event(cs))
+
     def _attach_edition(self, decision: ImportDecision) -> None:
-        """The rules verdict on a duplicate decision (EDITION-COMPARE-6); never raises."""
+        """The rules verdict on a duplicate decision (EDITION-COMPARE-6), and the AI asked
+        on its own when ``ai.editions.mode`` says so (EDITION-COMPARE-9); never raises."""
+        settings = self._current_settings()  # the Settings page saves profile.yaml
         try:
             decision.edition = editions.verdict(
-                decision, self.profile.root, self.profile.editions.rules, self.backend
+                decision, settings.root, settings.editions.rules, self.backend
             )
         except Exception as exc:
             log.warning("edition verdict for %s failed: %s", decision.path, exc)
             decision.edition = EditionVerdict(error=f"{type(exc).__name__}: {exc}")
+        verdict = decision.edition
+        if verdict is None or verdict.error is not None:
+            return
+        mode = settings.ai.editions.mode
+        if settings.ai.configured and (mode == "always" or (mode == "unsure" and not verdict.sure)):
+            # A job of its own: the AI never holds the lane (EDITION-COMPARE-9)
+            payload: dict[str, JsonValue] = {"decision_id": decision.id, "source": "ai"}
+            self.db.submit_job(decision.profile, "import_edition", payload, decision.run_id)
+
+    async def _edition_import(self, job: Job) -> None:
+        """Compare a duplicate decision's copies again by the rules, or ask the AI too
+        (EDITION-COMPARE-7, -8). A failure is a note on the card, never a failed lane."""
+        decision_id = str(job.payload.get("decision_id"))
+        decision = self.imports.get(decision_id)
+        if decision is None or decision.state != "pending" or decision.kind != "duplicate":
+            self._finish_job(job, "failed", f"no pending duplicate decision {decision_id}")
+            return
+        settings = self._current_settings()
+        rules_path = settings.editions.rules
+        if not rules_path:
+            self._finish_job(job, "failed", "the profile sets no editions.rules")
+            return
+        before = decision.edition
+        try:
+            found = editions.gather(decision, settings.root, rules_path, self.backend)
+        except Exception as exc:
+            found = EditionVerdict(error=f"{type(exc).__name__}: {exc}")
+        if isinstance(found, EditionVerdict):
+            verdict = found
+        else:
+            rules, copies = found
+            verdict = compare(copies, rules)
+            if job.payload.get("source") == "ai":
+                verdict = await self._ask_edition_ai(decision, settings, copies, rules, verdict)
+            elif before is not None and before.ai is not None:  # the AI answer is kept
+                verdict = verdict.model_copy(
+                    update={"ai": before.ai, "ai_request": before.ai_request}
+                )
+        fresh = self.imports.get(decision_id)
+        if fresh is not None and fresh.state == "pending":
+            fresh.edition = verdict
+            self.imports.save(fresh)
+        self._finish_job(
+            job,
+            "succeeded",
+            result={"sure": verdict.sure, "error": verdict.error, "ai_error": verdict.ai_error},
+        )
+
+    async def _ask_edition_ai(
+        self,
+        decision: ImportDecision,
+        settings: Profile,
+        copies: list[EditionFacts],
+        rules: EditionRules,
+        verdict: EditionVerdict,
+    ) -> EditionVerdict:
+        if not settings.ai.configured:
+            return verdict.model_copy(update={"ai_error": "no AI provider is set up"})
+        inp = ai_input(copies, rules, verdict).model_dump(mode="json", by_alias=True)
+        emit = self._changeset_emitter(decision.run_id, decision.step_id)
+        try:
+            answer = await WorkerAI(settings, self.db).run_task(
+                EDITION_TASK, inp, provider=None, target=decision.id, emit=emit
+            )
+            found = [EditionAI.model_validate(a) for a in cast(list[Any], answer.value)]
+        except Exception as exc:  # AIUnavailableError, a provider error, a bad answer
+            log.info("edition AI for %s: %s", decision.path, exc)
+            return verdict.model_copy(update={"ai_error": str(exc) or type(exc).__name__})
+        request = ChangeSetAI(task=EDITION_TASK, provider=answer.provider, input=inp)
+        return with_ai(verdict, found, request)
 
     def _resolve_import(
         self,

@@ -114,6 +114,22 @@ class SuggestSettings(BaseModel):
         return step_mode if step_mode is not None else self.mode
 
 
+EditionsMode = Literal["off", "unsure", "always"]
+
+
+class EditionsAISettings(BaseModel):
+    """``ai.editions``: when duplicate decisions ask the AI by themselves
+    (EDITION-COMPARE-9)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    mode: EditionsMode = Field(
+        default="off",
+        description="off: only the Ask AI button; unsure: when the rules "
+        "aren't sure; always: every duplicate decision",
+    )
+
+
 class AISettings(BaseModel):
     """``ai`` in ``profile.yaml`` (AI-CORE-5)."""
 
@@ -134,6 +150,7 @@ class AISettings(BaseModel):
         description="In order; the first enabled one is the default",
     )
     suggest: SuggestSettings = Field(default_factory=SuggestSettings)
+    editions: EditionsAISettings = Field(default_factory=EditionsAISettings)
 
     @field_validator("providers")
     @classmethod

@@ -123,20 +123,24 @@ def _new_facts(decision: ImportDecision, rules: EditionRules, counts: Counts) ->
     )
 
 
-def verdict(
+Gathered = tuple[EditionRules, list[EditionFacts]]
+
+
+def gather(
     decision: ImportDecision,
     profile_dir: Path,
-    rules_path: str | None,
+    rules_path: str,
     backend: LibraryBackend,
-) -> EditionVerdict | None:
-    """The rules verdict for a duplicate decision; None without rules. A rules problem is
-    the verdict's ``error``, never a failed decision (EDITION-COMPARE-6)."""
-    if decision.kind != "duplicate" or not rules_path:
-        return None
+) -> Gathered | EditionVerdict:
+    """The rules and one ``EditionFacts`` per copy, the new folder first; a rules problem
+    comes back as a verdict with ``error`` (EDITION-COMPARE-4, -6)."""
     try:
         rules = load_rules(profile_dir, rules_path)
     except EditionRulesError as exc:
         return EditionVerdict(error=str(exc))
+    if rules.guidance:  # relative to the rules file; the AI runtime reads from the profile
+        guidance = posixpath.normpath(posixpath.join(posixpath.dirname(rules_path), rules.guidance))
+        rules = rules.model_copy(update={"guidance": guidance})
     # EDITION-COMPARE-2a: `fact:` counts the beets config's folder facts, one word list
     specs = backend.folder_fact_specs()
     wanted = fact_names(rules)
@@ -156,4 +160,21 @@ def verdict(
         _new_facts(decision, rules, counts),
         *(_album_facts(a, rules, counts) for a in decision.duplicates),
     ]
+    return rules, copies
+
+
+def verdict(
+    decision: ImportDecision,
+    profile_dir: Path,
+    rules_path: str | None,
+    backend: LibraryBackend,
+) -> EditionVerdict | None:
+    """The rules verdict for a duplicate decision; None without rules. A rules problem is
+    the verdict's ``error``, never a failed decision (EDITION-COMPARE-6)."""
+    if decision.kind != "duplicate" or not rules_path:
+        return None
+    found = gather(decision, profile_dir, rules_path, backend)
+    if isinstance(found, EditionVerdict):
+        return found
+    rules, copies = found
     return compare(copies, rules)

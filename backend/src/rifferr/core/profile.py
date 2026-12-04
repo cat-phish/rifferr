@@ -380,6 +380,7 @@ def parse_profile(
         covers=file.covers,
         choices=file.choices,
         ai=file.ai,
+        editions=file.editions,
         vars=resolve_vars(file.vars, env),
         secrets=file.secrets,
         timezone=file.timezone,

@@ -3776,6 +3776,17 @@
             ],
             "title": "Ai Error"
           },
+          "ai_request": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChangeSetAI"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the AI was sent, for the renames it suggests (AI-CORE-18)"
+          },
           "copies": {
             "items": {
               "$ref": "#/components/schemas/CopyVerdict"
@@ -5040,12 +5051,49 @@
               }
             ],
             "title": "Note"
+          },
+          "suffixes": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                "maxProperties": 50,
+                "propertyNames": {
+                  "maxLength": 100
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With ``keep``: album title suffix per copy, ``new`` or an existing album id; each non-empty one is proposed as a rename for review (EDITION-COMPARE-11)",
+            "title": "Suffixes"
           }
         },
         "required": [
           "action"
         ],
         "title": "ImportDecisionBody",
+        "type": "object"
+      },
+      "ImportEditionBody": {
+        "additionalProperties": false,
+        "description": "Compare a duplicate decision's copies again by the rules, or ask the AI too\n(EDITION-COMPARE-7).",
+        "properties": {
+          "source": {
+            "default": "rules",
+            "enum": [
+              "rules",
+              "ai"
+            ],
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "title": "ImportEditionBody",
         "type": "object"
       },
       "ImportLookupBody": {
@@ -12706,6 +12754,89 @@
           }
         },
         "summary": "Decide Import",
+        "tags": [
+          "review"
+        ]
+      }
+    },
+    "/api/imports/{decision_id}/edition": {
+      "post": {
+        "description": "Compare a duplicate decision's copies again, by the rules or with the AI\n(EDITION-COMPARE-7). The verdict lands on the decision; ``job.finished`` says when.",
+        "operationId": "compare_import_api_imports__decision_id__edition_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "decision_id",
+            "required": true,
+            "schema": {
+              "title": "Decision Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportEditionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobQueued"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Compare Import",
         "tags": [
           "review"
         ]

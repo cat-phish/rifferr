@@ -34,6 +34,7 @@ from rifferr.appdb import (
     AppReviewGates,
     GateAlbumsError,
     GateResolvedError,
+    ImportResolvedError,
     Job,
 )
 from rifferr.core.changeset import ChangeSet
@@ -601,6 +602,7 @@ class WorkerSupervisor:
         candidate_id: str | None = None,
         by: str | None = None,
         note: str | None = None,
+        suffixes: dict[str, str] | None = None,
     ) -> str:
         """Queue the job that imports a decided folder (IMPORT-UI-8, -11). Returns the
         job id. Raises ``KeyError`` (unknown decision), ``ImportResolvedError`` (decided
@@ -620,6 +622,14 @@ class WorkerSupervisor:
                 raise ValueError(f"candidate {candidate_id} isn't one of this decision's")
         elif candidate_id is not None:
             raise ValueError("candidate_id only goes with action 'candidate'")
+        suffixes = {k: v for k, v in (suffixes or {}).items() if v.strip()}
+        if suffixes:  # EDITION-COMPARE-11
+            if action != "keep":
+                raise ValueError("suffixes go only with action 'keep'")
+            copies = {"new", *(d.id for d in decision.duplicates)}
+            stray = sorted(set(suffixes) - copies)
+            if stray:
+                raise ValueError(f"suffixes for {', '.join(stray)}: not a copy of this decision")
         decision = store.claim(decision_id, "pending-job")
         payload: dict[str, JsonValue] = {
             "decision_id": decision_id,
@@ -628,6 +638,8 @@ class WorkerSupervisor:
             "by": by,
             "note": note,
         }
+        if suffixes:
+            payload["suffixes"] = dict(suffixes)
         job = self.db.submit_job(decision.profile, "import_decision", payload, decision.run_id)
         store.set_claim(decision_id, job.id)
         await self._wake(decision.profile)
@@ -654,6 +666,24 @@ class WorkerSupervisor:
         }
         job = self.db.submit_job(decision.profile, "import_lookup", payload, decision.run_id)
         store.set_claim(decision_id, job.id)
+        await self._wake(decision.profile)
+        return job.id
+
+    async def compare_import(self, decision_id: str, source: str) -> str:
+        """Queue a job that compares a pending duplicate decision's copies again, by the
+        rules or with the AI (EDITION-COMPARE-7). It doesn't claim the decision: the
+        verdict is advice, and a Keep both meanwhile still works."""
+        if self._shutting_down:
+            raise RuntimeError("server is shutting down")
+        decision = AppImportDecisions(self.db).get(decision_id)
+        if decision is None:
+            raise KeyError(decision_id)
+        if decision.state != "pending":
+            raise ImportResolvedError(decision_id, decision.state)
+        if decision.kind != "duplicate":
+            raise ValueError(f"import decision {decision_id} isn't about a duplicate")
+        payload: dict[str, JsonValue] = {"decision_id": decision_id, "source": source}
+        job = self.db.submit_job(decision.profile, "import_edition", payload, decision.run_id)
         await self._wake(decision.profile)
         return job.id
 

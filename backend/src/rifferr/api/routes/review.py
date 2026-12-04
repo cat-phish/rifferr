@@ -32,6 +32,7 @@ from rifferr.api.models import (
     GateDecisionBody,
     GateEditsBody,
     ImportDecisionBody,
+    ImportEditionBody,
     ImportLookupBody,
     JobQueued,
     JobsQueued,
@@ -406,6 +407,7 @@ async def decide(changeset_id: str, body: Decision, state: State) -> JobQueued:
             accepted=body.accepted if accept else None,
             by=DECIDER,
             note=body.note,
+            suffixes=body.suffixes,
         )
     except ValueError as exc:
         raise ApiError(400, "bad_request", str(exc)) from None
@@ -732,6 +734,26 @@ async def lookup_import(decision_id: str, body: ImportLookupBody, state: State) 
         raise ApiError(409, "already_resolved", str(exc)) from None
     except ImportBusyError as exc:
         raise ApiError(409, "busy", str(exc)) from None
+    return JobQueued(job_id=job_id)
+
+
+@router.post(
+    "/imports/{decision_id}/edition",
+    status_code=202,
+    response_model=JobQueued,
+    responses=ERROR_RESPONSES,
+)
+async def compare_import(decision_id: str, body: ImportEditionBody, state: State) -> JobQueued:
+    """Compare a duplicate decision's copies again, by the rules or with the AI
+    (EDITION-COMPARE-7). The verdict lands on the decision; ``job.finished`` says when."""
+    try:
+        job_id = await state.supervisor.compare_import(decision_id, body.source)
+    except KeyError:
+        raise not_found(f"import decision {decision_id}") from None
+    except ImportResolvedError as exc:
+        raise ApiError(409, "already_resolved", str(exc)) from None
+    except ValueError as exc:
+        raise ApiError(409, "not_a_duplicate", str(exc)) from None
     return JobQueued(job_id=job_id)
 
 

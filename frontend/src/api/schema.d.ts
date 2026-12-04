@@ -540,6 +540,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/imports/{decision_id}/edition": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Compare Import
+         * @description Compare a duplicate decision's copies again, by the rules or with the AI
+         *     (EDITION-COMPARE-7). The verdict lands on the decision; ``job.finished`` says when.
+         */
+        post: operations["compare_import_api_imports__decision_id__edition_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/imports/{decision_id}/lookup": {
         parameters: {
             query?: never;
@@ -3427,6 +3448,8 @@ export interface components {
             ai?: components["schemas"]["EditionAI"][] | null;
             /** Ai Error */
             ai_error?: string | null;
+            /** @description What the AI was sent, for the renames it suggests (AI-CORE-18) */
+            ai_request?: components["schemas"]["ChangeSetAI"] | null;
             /** Copies */
             copies?: components["schemas"]["CopyVerdict"][];
             /** Error */
@@ -3887,6 +3910,26 @@ export interface components {
             candidate_id?: string | null;
             /** Note */
             note?: string | null;
+            /**
+             * Suffixes
+             * @description With ``keep``: album title suffix per copy, ``new`` or an existing album id; each non-empty one is proposed as a rename for review (EDITION-COMPARE-11)
+             */
+            suffixes?: {
+                [key: string]: string;
+            } | null;
+        };
+        /**
+         * ImportEditionBody
+         * @description Compare a duplicate decision's copies again by the rules, or ask the AI too
+         *     (EDITION-COMPARE-7).
+         */
+        ImportEditionBody: {
+            /**
+             * Source
+             * @default rules
+             * @enum {string}
+             */
+            source: "rules" | "ai";
         };
         /**
          * ImportLookupBody
@@ -7776,6 +7819,68 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ImportDecisionBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobQueued"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    compare_import_api_imports__decision_id__edition_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                decision_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportEditionBody"];
             };
         };
         responses: {

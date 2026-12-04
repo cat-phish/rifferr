@@ -73,6 +73,7 @@ anthropic = "rifferr.ai.providers.anthropic:AnthropicProvider"
 
 [project.entry-points."rifferr.ai_tasks"]
 "choice.suggest" = "rifferr.ai.tasks.choice_suggest:ChoiceSuggestTask"
+"edition.compare" = "rifferr.ai.tasks.edition_compare:EditionCompareTask"
 tag = "rifferr.ai.tasks.tag:TagTask"
 "workflow.review" = "rifferr.ai.tasks.workflow_review:WorkflowReviewTask"
 

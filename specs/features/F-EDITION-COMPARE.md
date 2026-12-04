@@ -104,7 +104,8 @@ live in a rules file. The engine only knows the generic condition kinds below.
   through the engine and the journal once accepted (non-negotiable 3). A ChangeSet whose
   suffix came from the AI MUST carry its `ai_input`. A suffix the album already ends with
   MUST NOT be proposed again (idempotent). The suffixes go only with `keep`: `skip`,
-  `remove` and `merge` MUST reject them with 422.
+  `remove` and `merge` MUST reject them as a bad request (400, as the API answers every
+  invalid decision body).
 - EDITION-COMPARE-12: Renaming an existing album changes its tags only. Its folder moves when
   a workflow's `library.move` step runs or by the Library hub's move action, as for any tag
   change.
@@ -251,8 +252,8 @@ automatically.
       Hypothesis property (EDITION-COMPARE-1: same input, same verdict; suffix not added
       twice).
 - [x] Worker facts gathering (bounded, read-only) and verdict on duplicate decisions.
-- [ ] `edition.compare` AI task and the automatic mode.
-- [ ] API route, decision `suffixes`, post-keep ChangeSets.
+- [x] `edition.compare` AI task and the automatic mode.
+- [x] API route, decision `suffixes`, post-keep ChangeSets.
 - [ ] Edition panel in `ImportDecisionView.tsx`; vitest and Playwright.
 - [ ] `examples/rules/editions.yaml`, `examples/rules/editions-guidance.md`; regenerate
       the schemas and the TS client.

@@ -15,6 +15,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from rifferr.core.changeset import ChangeSetAI
 from rifferr.core.snapshot import FieldValue
 
 #: Log files read per copy, and bytes read per file (EDITION-COMPARE-4).
@@ -206,6 +207,9 @@ class EditionVerdict(BaseModel):
     reason: str | None = None
     ai: list[EditionAI] | None = None
     ai_error: str | None = None
+    ai_request: ChangeSetAI | None = Field(
+        default=None, description="What the AI was sent, for the renames it suggests (AI-CORE-18)"
+    )
     error: str | None = None
 
 
@@ -367,3 +371,80 @@ def compare(copies: Sequence[EditionFacts], rules: EditionRules) -> EditionVerdi
     elif ties:
         reason = ties[0]
     return EditionVerdict(copies=verdicts, sure=reason is None, reason=reason)
+
+
+# --- AI (EDITION-COMPARE-8) --------------------------------------------------------------
+
+EDITION_TASK = "edition.compare"
+#: Album fields the AI sees, when set.
+AI_FIELDS = (
+    "albumartist",
+    "album",
+    "year",
+    "original_year",
+    "label",
+    "catalognum",
+    "media",
+    "country",
+    "albumdisambig",
+    "albumtype",
+    "albumstatus",
+)
+#: File names sent per copy.
+AI_FILES = 50
+
+
+class EditionAICopy(BaseModel):
+    model_config = _COPY
+
+    copy_id: str = Field(alias="copy")
+    label: str
+    folder: str | None = None
+    fields: dict[str, FieldValue] = Field(default_factory=dict[str, FieldValue])
+    tracks: int = 0
+    formats: list[str] = Field(default_factory=list[str])
+    files: list[str] = Field(default_factory=list[str])
+    logs: dict[str, str] = Field(default_factory=dict[str, str])
+    signals: list[str] = Field(default_factory=list[str], description="What the rules found")
+
+
+class EditionCompareInput(BaseModel):
+    model_config = _FROZEN
+
+    copies: list[EditionAICopy]
+    labels: list[str]
+    suffix: str = " ({label})"
+    guidance: str | None = None
+
+
+def ai_input(
+    copies: Sequence[EditionFacts], rules: EditionRules, verdict: EditionVerdict
+) -> EditionCompareInput:
+    """What the AI is sent: the copies' facts with log text cut to AI_LOG_CHARS per file."""
+    hits = {v.copy_id: v for v in verdict.copies}
+    out: list[EditionAICopy] = []
+    for c in copies:
+        v = hits.get(c.copy_id)
+        found = [*(v.distinguishing if v else []), *(v.shared if v else [])]
+        out.append(
+            EditionAICopy(
+                copy=c.copy_id,
+                label=c.label,
+                folder=c.folder,
+                fields={k: c.fields[k] for k in AI_FIELDS if c.fields.get(k) not in (None, "")},
+                tracks=len(c.items),
+                formats=sorted({str(i["format"]) for i in c.items if i.get("format")}),
+                files=c.files[:AI_FILES],
+                logs={n: t[:AI_LOG_CHARS] for n, t in c.logs.items()},
+                signals=[f"{h.label} ({h.evidence})" for h in found],
+            )
+        )
+    labels = list(dict.fromkeys(s.label for s in rules.signals))
+    return EditionCompareInput(
+        copies=out, labels=labels, suffix=rules.suffix, guidance=rules.guidance
+    )
+
+
+def with_ai(verdict: EditionVerdict, ai: list[EditionAI], request: ChangeSetAI) -> EditionVerdict:
+    """The verdict with an AI answer next to the rules' (EDITION-COMPARE-7)."""
+    return verdict.model_copy(update={"ai": ai, "ai_error": None, "ai_request": request})

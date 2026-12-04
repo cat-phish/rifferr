@@ -645,6 +645,20 @@ class ImportDecisionBody(_Model):
     action: ImportAction
     candidate_id: str | None = Field(default=None, max_length=MAX_LOOKUP_TEXT * 2)
     note: str | None = Field(default=None, max_length=2000)
+    suffixes: (
+        dict[Annotated[str, Field(max_length=100)], Annotated[str, Field(max_length=200)]] | None
+    ) = Field(
+        default=None,
+        max_length=50,
+        description="With ``keep``: album title suffix per copy, ``new`` or an existing album "
+        "id; each non-empty one is proposed as a rename for review (EDITION-COMPARE-11)",
+    )
+
+    @model_validator(mode="after")
+    def _suffixes_only_with_keep(self) -> Self:
+        if self.suffixes and self.action != "keep":
+            raise ValueError("suffixes go only with action 'keep'")
+        return self
 
 
 class CleanupDecisionBody(_Model):
@@ -694,6 +708,13 @@ class CleanupDecided(_Model):
     ``keep``, which needs no job."""
 
     job_id: str | None = None
+
+
+class ImportEditionBody(_Model):
+    """Compare a duplicate decision's copies again by the rules, or ask the AI too
+    (EDITION-COMPARE-7)."""
+
+    source: Literal["rules", "ai"] = "rules"
 
 
 class ImportLookupBody(_Model):
