@@ -1,5 +1,5 @@
 # C-FOLDER-FACTS: Album facts from the files in an album's folder
-Status: Draft
+Status: Implemented
 Milestone: M5
 
 ## Context
@@ -56,8 +56,10 @@ beets config (the profile's):
 ```yaml
 rifferr:
   folder_facts:
-    vinyl_log: { glob: "*.log", contains: "vinyl|turntable|phono|needle drop" }
-    rip_notes: { glob: "*.txt", contains: "vinyl" }
+    # Turntable-chain words from the author's vinyl rip notes (2026-12-03)
+    vinyl_txt: { glob: "*.txt", contains: "(?i)turntable|cartridge|phono|tonearm|armwand|moving (magnet|coil)|stylus|needle ?drop" }
+    vinyl_log: { glob: "*.log", contains: "(?i)turntable|cartridge|phono|tonearm|armwand|moving (magnet|coil)|stylus|needle ?drop" }
+    vinyl_nfo: { glob: "*.nfo", contains: "(?i)turntable|cartridge|phono|tonearm|armwand|moving (magnet|coil)|stylus|needle ?drop" }
 ```
 ```python
 class FolderFact(BaseModel):
@@ -85,11 +87,11 @@ albums:
 - id: vinyl
   uses: tags.choose
   with:
-    query: "rf_vinyl_log:1.. , rf_rip_notes:1.. , media:vinyl"
-    show: [album, media, rf_vinyl_log]
+    query: "rf_vinyl_txt:1.. , rf_vinyl_log:1.. , rf_vinyl_nfo:1.. , media:vinyl , path::(?i)vinyl"
+    show: [album, media, rf_vinyl_txt, rf_vinyl_log]
     options:
       - label: Vinyl
-        suggest: { when: "rf_vinyl_log:1.. , rf_rip_notes:1.." }
+        suggest: { when: "rf_vinyl_txt:1.. , rf_vinyl_log:1.. , rf_vinyl_nfo:1.." }
         actions: [...]
       - label: Not vinyl
         actions: [...]
@@ -112,20 +114,33 @@ a pathological regex is bounded by the read limit.
 - Folder facts as strings (file names or matched text); counts only, until a script needs more.
 
 ## Open questions
-1. What does Vinyl change? Proposed: album name suffix " (Vinyl)" (guarded like the EP
-   suffix), `media: Vinyl`, and the folder name? Which of these, and in what format?
-2. What does Not vinyl change, when beets said Vinyl: set `media` to `Digital Media`, clear it,
-   or leave it?
+1. What does Vinyl change? **Answered (author, 2026-12-03, corrected the same day):** the
+   album tag gets the suffix ` (Vinyl)`, guarded like the EP suffix (never added twice).
+   24-bit never goes in a tag (B-046); the path format adds it to the folder name only.
+   `media` is left as it is.
+2. What does Not vinyl change, when beets said Vinyl? **Answered (author, 2026-12-03):**
+   nothing. No suffix is added and `media` keeps what MusicBrainz says.
 3. Which files and words show a vinyl rip in your downloads (`*.log` with "vinyl"? `*.txt`
-   rip notes? a `vinyl` folder name?). The example config above is a guess.
+   rip notes? a `vinyl` folder name?). **Answered (author, 2026-12-03), from four albums in
+   the library:**
+   - The notes are `.txt` files with free names: `record info.txt`, `lineage.txt`,
+     `vinyl rip.txt`. They often sit in `Disc 1/` (FOLDER-FACTS-2 covers that). One,
+     `lineage.txt`, is UTF-16 with a BOM (FOLDER-FACTS-3 covers that).
+   - None of the four says "vinyl" in its text. All four describe the turntable chain:
+     turntable, cartridge (or "cart"), tonearm/arm/armwand, phono preamp, moving
+     magnet/coil. Some also give pressing and matrix details. The example config matches
+     that chain, not the word "vinyl".
+   - The folder name sometimes says it: `[Vinyl 24-96]`, `(Vinyl 24-bit)`. The example
+     review's query includes `path::(?i)vinyl` for that.
 4. Anthology: same suffix style as Compilation (" (Anthology)"), and does it set
    `albumtype`/`albumkind` too? **Answered (author, 2026-11-25):** album-kind offers
    Compilation (various artists, beets `comp`) and Anthology (one artist's compilation),
    each setting its suffix and `albumkind`; anthologies stay under their album artist.
-5. Should 24-bit stay folder-only (B-046)? If yes, coverage row 12 counts 24-bit as done.
+5. Should 24-bit stay folder-only (B-046)? **Answered (author, 2026-12-03):** yes, also for
+   vinyl rips. Coverage row 12 counts 24-bit as done.
 
 ## Tasks
-- [ ] Folder facts config, loading and collision check (beets backend)
-- [ ] Folder scan with the safety rules; FakeBackend `files` fixtures
-- [ ] Tests per behavior, beets contract test with a temp folder
-- [ ] foobar-style `vinyl` and compilation/anthology choices; coverage row 12; B-045 done
+- [x] Folder facts config, loading and collision check (beets backend)
+- [x] Folder scan with the safety rules; FakeBackend `files` fixtures
+- [x] Tests per behavior, beets contract test with a temp folder
+- [x] foobar-style `vinyl` and compilation/anthology choices; coverage row 12; B-045 done

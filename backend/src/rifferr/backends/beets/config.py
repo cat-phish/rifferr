@@ -78,6 +78,7 @@ def load(beetsdir: Path, trusted: ConfigTrusted | None = None, profile: str | No
         templates.rifferr_functions()
         file_tags.validate_config()
         album_facts.queries()
+        album_facts.folder_facts()  # FOLDER-FACTS-5: a bad or colliding name stops the worker
         names = beets.config["plugins"].as_str_seq()
         if templates.PLUGIN_NAME not in names:
             beets.config.set({"plugins": [*names, templates.PLUGIN_NAME]})

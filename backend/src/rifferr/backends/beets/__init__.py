@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import os
 import re
 import shlex
@@ -96,6 +97,8 @@ CAPABILITIES = BackendCapabilities(
     move=True,
     adopt=True,
 )
+
+_log = logging.getLogger(__name__)
 
 
 READ_ONLY_CAPABILITIES = CAPABILITIES.model_copy(
@@ -480,8 +483,13 @@ class BeetsBackend:
             name: sum(1 for item in album.items if self.matches(query, item))
             for name, query in album_fact_config.queries().items()
         }
+        folder = localfs.folder_fact_counts(
+            album_fact_config.folder_facts(),
+            [i.path for i in album.items],
+            _log.warning,  # shortcut: worker log, not the run log; pass a run note in later
+        )
         return album_facts(
-            album.fields, [i.fields for i in album.items], self.artist_names(), counts
+            album.fields, [i.fields for i in album.items], self.artist_names(), counts, folder
         )
 
     def album_fact_queries(self) -> Mapping[str, str]:

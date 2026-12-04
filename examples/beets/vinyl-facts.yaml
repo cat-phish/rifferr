@@ -1,0 +1,23 @@
+# Vinyl rip notes for foobar-style's `vinyl` step (C-FOLDER-FACTS). Copy the `rifferr:`
+# section into your profile's beets config (the folder `beets.beetsdir` in profile.yaml
+# names), merging it with any `rifferr:` keys already there.
+#
+# A folder fact counts the files beside the album's audio (and up to 2 folder levels
+# below, e.g. "Disc 1/") whose name matches `glob` and whose text matches `contains`.
+# `rf_vinyl_txt` is the number of such .txt files, and so on.
+#
+# What shows a vinyl rip (author's library, 2026-12-03): the rip notes ("lineage.txt",
+# "record info.txt", "vinyl rip.txt") describe the turntable chain, often without the word
+# "vinyl": turntable, cartridge, tonearm/armwand, phono preamp, moving magnet/coil.
+# CD rip logs (EAC, XLD) don't use these words.
+rifferr:
+  folder_facts:
+    vinyl_txt:
+      glob: "*.txt"
+      contains: '(?i)turntable|cartridge|phono|tonearm|armwand|moving (magnet|coil)|stylus|needle ?drop'
+    vinyl_log:
+      glob: "*.log"
+      contains: '(?i)turntable|cartridge|phono|tonearm|armwand|moving (magnet|coil)|stylus|needle ?drop'
+    vinyl_nfo:
+      glob: "*.nfo"
+      contains: '(?i)turntable|cartridge|phono|tonearm|armwand|moving (magnet|coil)|stylus|needle ?drop'

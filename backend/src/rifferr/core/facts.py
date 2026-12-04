@@ -121,8 +121,10 @@ def album_facts(
     items: Sequence[Fields],
     names: ArtistNames,
     counts: Mapping[str, int] | None = None,
+    folder: Mapping[str, int] | None = None,
 ) -> dict[str, FieldValue]:
-    """Every fact of ALBUM-FACTS-1, -2 and -8 to -10, as integers."""
+    """Every fact of ALBUM-FACTS-1, -2 and -8 to -10, and the folder facts
+    (C-FOLDER-FACTS), as integers."""
     total = len(items)
     length = 0.0
     for item in items:
@@ -143,4 +145,6 @@ def album_facts(
     for name, count in (counts or {}).items():
         out[f"{PREFIX}{name}"] = count
         out[f"{PREFIX}share_{name}"] = _share(count, total)
+    for name, count in (folder or {}).items():
+        out[f"{PREFIX}{name}"] = count
     return out

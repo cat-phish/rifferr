@@ -290,6 +290,29 @@ steps:
           suggest: { when: "rf_halloween_hits:1.." }
           actions: [{ set: { genres: [Halloween] } }]
       custom: [genres]
+  # Checklist line 12, vinyl (C-FOLDER-FACTS, author 2026-11-13 and 2026-12-03): every album
+  # that may be a vinyl rip waits here. Vinyl is suggested from the rip notes next to the
+  # audio (the `vinyl_*` folder facts in examples/beets/vinyl-facts.yaml), never from
+  # beets' `media` alone, which often says Vinyl when the files aren't. Vinyl adds
+  # " (Vinyl)" to the album name; 24-bit stays in the folder name only (B-046). Skip means
+  # not vinyl: nothing changes, `media` included.
+  - id: vinyl
+    uses: tags.choose
+    with:
+      query: >-
+        rf_vinyl_txt:1.. ^album::[(]Vinyl[)]$ ,
+        rf_vinyl_log:1.. ^album::[(]Vinyl[)]$ ,
+        rf_vinyl_nfo:1.. ^album::[(]Vinyl[)]$ ,
+        media::(?i)vinyl ^album::[(]Vinyl[)]$ ,
+        path::(?i)vinyl ^album::[(]Vinyl[)]$
+      show: [album, media, rf_vinyl_txt, rf_vinyl_log, rf_vinyl_nfo]
+      options:
+        - label: Vinyl
+          suggest: { when: "rf_vinyl_txt:1.. , rf_vinyl_log:1.. , rf_vinyl_nfo:1.." }
+          actions:
+            - when: "^album::[(]Vinyl[)]$"
+              set: { album: "$album (Vinyl)" }
+      custom: [album]
   # Checklist line 6, album art: albums without art get a cover from the providers in
   # the profile's `covers` settings (Cover Art Archive, local images, iTunes and Deezer
   # by default). Every such album waits in the review queue with the ranked covers, best

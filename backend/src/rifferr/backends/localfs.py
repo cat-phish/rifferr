@@ -13,9 +13,12 @@ import hashlib
 import os
 import posixpath
 import shutil
+import stat
+from collections.abc import Callable, Mapping, Sequence
 
 from rifferr.backends.base import FileMoveError
 from rifferr.core.changeset import FileEffect
+from rifferr.core.folder_facts import MAX_BYTES, MAX_DEPTH, FolderFact, album_folder, count
 
 CHUNK = 1 << 20
 #: Temporary copies are hidden files beside the destination, removed by recovery.
@@ -40,10 +43,14 @@ def sha256(path: str) -> str | None:
     return None if info is None else info[1]
 
 
-def list_files(folder: str) -> list[str]:
-    """Regular files below ``folder``, relative, ``/``-separated. Symlinks are skipped."""
+def list_files(folder: str, depth: int | None = None) -> list[str]:
+    """Regular files below ``folder``, relative, ``/``-separated. Symlinks are skipped.
+    ``depth`` limits the subfolder levels searched (0: ``folder`` itself only)."""
     out: list[str] = []
     for root, dirs, files in os.walk(folder):
+        level = 0 if root == folder else os.path.relpath(root, folder).count(os.sep) + 1
+        if depth is not None and level >= depth:
+            dirs[:] = []
         dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(root, d))]
         for name in files:
             full = os.path.join(root, name)
@@ -51,6 +58,20 @@ def list_files(folder: str) -> list[str]:
                 continue
             out.append(os.path.relpath(full, folder).replace(os.sep, "/"))
     return out
+
+
+def read_head(folder: str, relative: str, limit: int) -> bytes:
+    """At most ``limit`` bytes of the regular file ``relative`` inside ``folder``. A symlink
+    or a path that resolves outside ``folder`` raises OSError (FOLDER-FACTS-3)."""
+    path = os.path.join(folder, relative)
+    real, root = os.path.realpath(path), os.path.realpath(folder)
+    if os.path.commonpath([real, root]) != root:
+        raise OSError(errno.EACCES, "outside the album folder")
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    with os.fdopen(fd, "rb") as f:
+        if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+            raise OSError(errno.EINVAL, "not a regular file")
+        return f.read(limit)
 
 
 def tmp_path(dst: str) -> str:
@@ -168,3 +189,41 @@ def remove_emptied_folders(sources: list[str], roots: list[str]) -> list[str]:
             continue  # not empty, gone, busy (a mount point): leave it
         removed.append(folder)
     return removed
+
+
+# -- folder facts (C-FOLDER-FACTS) -------------------------------------------------------
+
+_fact_cache: dict[tuple[object, ...], dict[str, int]] = {}
+_FACT_CACHE_MAX = 512
+
+
+def folder_fact_counts(
+    facts: Mapping[str, FolderFact],
+    item_paths: Sequence[str],
+    note: Callable[[str], None] = lambda _: None,
+) -> dict[str, int]:
+    """Each folder fact's count for the album whose items are ``item_paths``: files in its
+    folder and up to MAX_DEPTH levels below, audio left out (FOLDER-FACTS-2, -3, -6).
+    Cached on the folder's listing (names, sizes, mtimes), so an unchanged folder is read
+    once."""
+    if not facts:
+        return {}
+    folder = album_folder(item_paths)
+    if folder is None or not os.path.isdir(folder):
+        return dict.fromkeys(facts, 0)
+    audio = {os.path.relpath(p, folder).replace(os.sep, "/") for p in item_paths}
+    files = [f for f in list_files(folder, depth=MAX_DEPTH) if f not in audio]
+    listing: list[tuple[str, int, int]] = []
+    for rel in files:
+        with contextlib.suppress(OSError):
+            st = os.stat(os.path.join(folder, rel), follow_symlinks=False)
+            listing.append((rel, st.st_size, st.st_mtime_ns))
+    key = (folder, tuple(sorted((n, f.glob, f.contains) for n, f in facts.items())), *listing)
+    cached = _fact_cache.get(key)
+    if cached is not None:
+        return dict(cached)
+    counts = count(facts, files, lambda rel: read_head(folder, rel, MAX_BYTES), note)
+    if len(_fact_cache) >= _FACT_CACHE_MAX:
+        _fact_cache.clear()
+    _fact_cache[key] = counts
+    return dict(counts)

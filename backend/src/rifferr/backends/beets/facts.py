@@ -6,6 +6,8 @@ Config, in the profile's beets config:
       artist_names: artist-names.yaml   # relative to the beets directory, or absolute
       album_facts:
         live_tracks: "title::(?i)[(]live[)]"   # rf_live_tracks, rf_share_live_tracks
+      folder_facts:                            # C-FOLDER-FACTS
+        vinyl_txt: { glob: "*.txt", contains: "(?i)turntable|cartridge" }   # rf_vinyl_txt
 
 Facts are integers, so the ``rifferr`` beets plugin types them (``album_types``) and beets
 queries compare them as numbers: ``rf_items:..6``, ``rf_share_multi_artist_tracks:51..``.
@@ -22,10 +24,12 @@ from typing import Any
 import beets
 from beets.dbcore import types as dbtypes
 from beets.library import Album
+from pydantic import ValidationError
 from ruamel.yaml import YAML, YAMLError
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 
 from rifferr.core.facts import PREFIX, ArtistNames
+from rifferr.core.folder_facts import FolderFact
 from rifferr.profile_store import atomic_write
 
 BUILT_IN = (
@@ -59,6 +63,34 @@ def queries() -> dict[str, str]:
                 "built-in fact name"
             )
         out[name] = str(query)  # pyright: ignore[reportUnknownArgumentType]
+    return out
+
+
+def folder_facts() -> dict[str, FolderFact]:
+    """``rifferr.folder_facts``: fact name → glob and regex (FOLDER-FACTS-1). A name that
+    collides with a built-in fact or an album fact raises (FOLDER-FACTS-5)."""
+    section = beets.config["rifferr"]["folder_facts"]
+    raw: Any = section.get() if section.exists() else None
+    if not raw:
+        return {}
+    if not isinstance(raw, Mapping):
+        raise FactsConfigError("rifferr.folder_facts must map a fact name to {glob, contains}")
+    taken = {n: "a built-in fact" for n in BUILT_IN}
+    for name in queries():
+        taken[name] = taken[f"share_{name}"] = f"rifferr.album_facts.{name}"
+    out: dict[str, FolderFact] = {}
+    for name, spec in raw.items():  # pyright: ignore[reportUnknownVariableType]
+        name = str(name)  # pyright: ignore[reportUnknownArgumentType]
+        where = f"rifferr.folder_facts.{name}"
+        if not _NAME.match(name) or name.startswith(("share_", "count_")):
+            raise FactsConfigError(f"{where}: use lowercase letters, digits and _")
+        if name in taken:
+            raise FactsConfigError(f"{where} has the same name as {taken[name]}")
+        try:
+            out[name] = FolderFact.model_validate(spec)
+        except ValidationError as exc:
+            problems = "; ".join(e["msg"] for e in exc.errors())
+            raise FactsConfigError(f"{where}: {problems}") from None
     return out
 
 
@@ -129,6 +161,7 @@ def field_types() -> dict[str, Any]:
     names = [*BUILT_IN]
     for name in queries():
         names += [name, f"share_{name}"]
+    names += list(folder_facts())
     album_fields: Any = Album._fields  # pyright: ignore[reportPrivateUsage]
     for field, kind in album_fields.items():
         if isinstance(kind, dbtypes.DelimitedString):

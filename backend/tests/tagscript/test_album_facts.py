@@ -150,3 +150,27 @@ def test_ALBUM_FACTS_7_split_never_loses_text(text: str) -> None:
     assert all(p.strip() == p and p for p in parts)
     if not NAMES.has_joiner(text) and text.strip():
         assert parts == [text.strip()]
+
+
+def test_FOLDER_FACTS_4_fake_counts_a_fixtures_files() -> None:
+    """C-FOLDER-FACTS on FakeBackend: ``files: [{name, text}]`` beside the items."""
+    from rifferr.core.folder_facts import FolderFact
+
+    fb = FakeBackend.from_fixture(
+        {
+            "albums": [
+                {
+                    "album": "Grace",
+                    "files": [
+                        {"name": "Disc 1/lineage.txt", "text": "VPI turntable"},
+                        {"name": "info.txt", "text": None},  # unreadable
+                    ],
+                    "items": [{"title": "t", "track": 1}],
+                }
+            ]
+        },
+        field_types=TYPES,
+    )
+    fb.folder_facts = {"vinyl_txt": FolderFact(glob="*.txt", contains="(?i)turntable")}
+    script = 'actions:\n  - when: "rf_vinyl_txt:1.."\n    set: { comments: vinyl? }\n'
+    assert run(fb, script) == {"comments": "vinyl?"}

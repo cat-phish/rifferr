@@ -82,6 +82,7 @@ from rifferr.core.changeset import (
 )
 from rifferr.core.covers import ART_FIELD, SHA256
 from rifferr.core.facts import ArtistNames, album_facts
+from rifferr.core.folder_facts import FolderFact, album_folder, count
 from rifferr.core.imports import (
     FolderItem,
     ImportAction,
@@ -233,6 +234,11 @@ class FakeBackend:
         """Artist-name rules for album facts (ALBUM-FACTS-7)."""
         self.fact_queries: dict[str, str] = {}
         """Named item counts for album facts: name → query (ALBUM-FACTS-2)."""
+        self.folder_facts: dict[str, FolderFact] = {}
+        """Folder facts by name (C-FOLDER-FACTS), counted over ``folder_files``."""
+        self.folder_files: dict[str, dict[str, str | None]] = {}
+        """album folder -> {relative path: text}; None text can't be read (FOLDER-FACTS-3).
+        ``add_album`` fills it from a spec's ``files: [{name, text}]``."""
         self.file_tags: list[str] = []
         """Fields ``file_tag_fields`` reports as written to files (FILE-TAGS-7)."""
         self.fail_writes: dict[str, str] = {}
@@ -297,7 +303,7 @@ class FakeBackend:
         return fb
 
     def add_album(self, spec: Mapping[str, Any]) -> AlbumSnapshot:
-        fields = {k: v for k, v in spec.items() if k not in ("items", "path")}
+        fields = {k: v for k, v in spec.items() if k not in ("items", "path", "files")}
         path = (
             spec.get("path") or f"/fake/{fields.get('albumartist', '_')}/{fields.get('album', '_')}"
         )
@@ -311,6 +317,10 @@ class FakeBackend:
                 item_spec.get("path") or f"{path}/{name}{item_fields.get('title', 'track')}.flac"
             )
             album.items.append(_Item(self._new_id("item"), str(item_path), dict(item_fields)))
+        folder = album_folder([i.path for i in album.items])
+        if spec.get("files") and folder is not None:
+            files = self.folder_files.setdefault(folder, {})
+            files.update({str(f["name"]): f.get("text") for f in spec["files"]})
         self._albums.append(album)
         return _album_snapshot(album)
 
@@ -658,7 +668,17 @@ class FakeBackend:
             name: sum(1 for item in album.items if self.matches(query, item))
             for name, query in self.fact_queries.items()
         }
-        return album_facts(album.fields, [i.fields for i in album.items], self.names, counts)
+        folder = album_folder([i.path for i in album.items])
+        files = self.folder_files.get(folder, {}) if folder is not None else {}
+
+        def read(rel: str) -> bytes:
+            text = files[rel]
+            if text is None:
+                raise OSError(13, "Permission denied")
+            return text.encode()
+
+        found = count(self.folder_facts, list(files), read) if self.folder_facts else {}
+        return album_facts(album.fields, [i.fields for i in album.items], self.names, counts, found)
 
     def album_fact_queries(self) -> Mapping[str, str]:
         """``fact_queries`` (CHOICE-GROUPS-12)."""

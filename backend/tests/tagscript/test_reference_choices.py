@@ -215,5 +215,58 @@ def test_TAGS_CHOOSE_9_genre_rules_file_parses_and_ranks() -> None:
 
 
 def test_TAGS_CHOOSE_1_reference_steps_validate() -> None:
-    for step_id in ("artist-names", "album-kind", "dates-missing", "genre-bucket", "holiday-check"):
+    for step_id in (
+        "artist-names",
+        "album-kind",
+        "dates-missing",
+        "genre-bucket",
+        "holiday-check",
+        "vinyl",
+    ):
         step_params(step_id)
+
+
+def vinyl_backend(album: str, files: list[dict[str, Any]], **fields: Any) -> FakeBackend:
+    from rifferr.core.folder_facts import FolderFact
+
+    backend = FakeBackend.from_fixture(
+        {
+            "albums": [
+                {
+                    "album": album,
+                    "albumartist": "A",
+                    **fields,
+                    "files": files,
+                    "items": [{"title": "t", "track": 1}],
+                }
+            ]
+        },
+        field_types=TYPES,
+    )
+    doc: Any = YAML(typ="safe").load((EXAMPLES / "beets" / "vinyl-facts.yaml").read_text())
+    backend.folder_facts = {
+        name: FolderFact.model_validate(spec)
+        for name, spec in doc["rifferr"]["folder_facts"].items()
+    }
+    return backend
+
+
+LINEAGE = [{"name": "Disc 1/lineage.txt", "text": "Audio-Technica cartridge, phono preamp"}]
+
+
+def test_FOLDER_FACTS_7_vinyl_option_adds_the_suffix_once() -> None:
+    backend = vinyl_backend("Grace", LINEAGE)
+    (vinyl,) = step_params("vinyl").options
+    script = TagScript(idempotence="fail", actions=list(vinyl.actions))
+    (album,) = backend.query(Selection())
+    result = run_script(script, album, backend)
+    assert result.error is None, result.error
+    assert check_idempotence(script, result, backend).ok
+    assert {d.field: d.after for d in result.diffs()} == {"album": "Grace (Vinyl)"}
+
+
+def test_FOLDER_FACTS_8_album_kind_offers_compilation_and_anthology_with_custom() -> None:
+    params = step_params("album-kind")
+    labels = [o.label for o in params.options]
+    assert {"Compilation", "Anthology"} <= set(labels)
+    assert params.custom
