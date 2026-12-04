@@ -10,11 +10,12 @@ from typing import Any, Protocol, runtime_checkable
 
 from pydantic import BaseModel, JsonValue
 
-from rifferr.backends.base import BackendCapabilities, LibraryBackend
+from rifferr.backends.base import BackendCapabilities, FieldKind, LibraryBackend
 from rifferr.core.changeset import (
     ChangeSet,
     ChangeSetAI,
     ChangeSetProposal,
+    ProposalContext,
     ProposedFieldChange,
     ShowFields,
     Stamp,
@@ -138,7 +139,14 @@ class StepType(Protocol):
 Emit = Callable[[str, dict[str, JsonValue]], None]
 #: The engine's side of ``ctx.propose``: proposal, current target -> the ChangeSets made.
 Propose = Callable[
-    [ChangeSetProposal, TargetRef | None, SnapshotIndex, ChangeSetAI | None, bool],
+    [
+        ChangeSetProposal,
+        TargetRef | None,
+        SnapshotIndex,
+        ChangeSetAI | None,
+        bool,
+        ProposalContext | None,
+    ],
     list[ChangeSet],
 ]
 
@@ -254,6 +262,7 @@ class ChoiceRequest:
     options: list[ChoiceOffer]
     message: str | None = None
     shown: Mapping[str, FieldValue] = field(default_factory=dict[str, FieldValue])
+    shown_kinds: Mapping[str, FieldKind] = field(default_factory=dict[str, FieldKind])
     suggested: str | None = None
     custom: list[CustomField] = field(default_factory=list[CustomField])
     known_name: str | None = None
@@ -343,6 +352,7 @@ def _no_propose(
     s: SnapshotIndex,
     ai_input: ChangeSetAI | None,
     apply_now: bool,
+    context: ProposalContext | None,
 ) -> list[ChangeSet]:
     raise StepFailure("this run can't propose ChangeSets")
 
@@ -583,6 +593,7 @@ class StepContext:
         *,
         ai_input: ChangeSetAI | None = None,
         apply_now: bool = False,
+        context: ProposalContext | None = None,
     ) -> list[str]:
         """Propose changes to albums or items this step got from ``albums()`` (CHANGESET-3).
 
@@ -592,8 +603,9 @@ class StepContext:
         applies them right away (``auto``) or leaves them for review (``review``).
         ``apply_now`` applies them right away whatever that policy, for a step's own
         follow-up to what it already did (IMPORT-EXTRAS-4); never with ``ai_input``.
+        ``context`` adds why it was proposed and fields to show (F-REVIEW-CONTEXT).
         """
-        made = self._propose(proposal, current, self._snapshots, ai_input, apply_now)
+        made = self._propose(proposal, current, self._snapshots, ai_input, apply_now, context)
         self.proposed.extend(made)
         return [cs.id for cs in made]
 

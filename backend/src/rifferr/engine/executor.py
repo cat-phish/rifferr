@@ -29,6 +29,7 @@ from rifferr.core.changeset import (
     ChangeSource,
     FieldChange,
     JournalEntry,
+    ProposalContext,
     ShowFields,
     Stamp,
     TargetRef,
@@ -787,6 +788,7 @@ class Engine:
             label=request.label,
             message=request.message,
             shown=dict(request.shown),
+            shown_kinds=dict(request.shown_kinds),
             options=list(request.options),
             suggested=request.suggested,
             custom=list(request.custom),
@@ -926,8 +928,15 @@ class Engine:
                 secrets=state.secrets,
                 on_secret=state.redactor.add,
                 redact=state.redactor.redact,
-                propose=lambda proposal, current, snapshots, ai_input, now: self._propose(
-                    state, spec, proposal, current, snapshots, ai_input, apply_now=now
+                propose=lambda proposal, current, snapshots, ai_input, now, context: self._propose(
+                    state,
+                    spec,
+                    proposal,
+                    current,
+                    snapshots,
+                    ai_input,
+                    apply_now=now,
+                    context=context,
                 ),
                 propose_files=lambda plan, stamp, snapshots, show, extras: self._propose_files(
                     state, spec, plan, stamp, snapshots, show, extras
@@ -1167,6 +1176,7 @@ class Engine:
         ai_input: ChangeSetAI | None = None,
         *,
         apply_now: bool = False,
+        context: ProposalContext | None = None,
     ) -> list[ChangeSet]:
         run = state.run
         step_type = self.registry.step_type(spec.uses)
@@ -1175,7 +1185,7 @@ class Engine:
         source = ChangeSource(kind=_source_kind(step_type), name=spec.uses)
 
         def make(targets: Any, rationale: str | None) -> ChangeSet:
-            return new_changeset(
+            cs = new_changeset(
                 targets,
                 rationale,
                 id=new_ulid(),
@@ -1186,6 +1196,9 @@ class Engine:
                 created_at=self.clock.now(),
                 ai_input=ai_input,
             )
+            if context is None:
+                return cs
+            return cs.model_copy(update={"why": context.why, "show": context.show})
 
         try:
             changesets = build_changesets(proposal, current=current, snapshots=snapshots, make=make)

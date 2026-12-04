@@ -48,6 +48,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
 
+from pydantic import JsonValue
+
 from rifferr.artstore import ArtStore, art_problem
 from rifferr.backends.base import (
     ADOPT_BATCH,
@@ -76,6 +78,7 @@ from rifferr.core.changeset import (
     FieldEffect,
     FileEffect,
     FileMode,
+    QueryTerm,
     TargetRef,
     WriteFailure,
     diff_effects,
@@ -83,7 +86,7 @@ from rifferr.core.changeset import (
 )
 from rifferr.core.covers import ART_FIELD, SHA256
 from rifferr.core.editions import EditionFacts, EditionRules, LooseAlbum, LooseMatch, loose_groups
-from rifferr.core.facts import ArtistNames, album_facts
+from rifferr.core.facts import DURATION_FACTS, ArtistNames, album_facts
 from rifferr.core.folder_facts import FolderFact, album_folder, count
 from rifferr.core.imports import (
     FolderItem,
@@ -669,6 +672,21 @@ class FakeBackend:
         terms = parse_query(condition)
         return _matches_all(terms, _snapshot_env(target, None, self._stored_fields(target)))
 
+    def explain_query(self, query: str, album: AlbumSnapshot) -> list[QueryTerm]:
+        """REVIEW-CONTEXT-2 for the fake's own subset (AND of field terms only)."""
+        out: list[QueryTerm] = []
+        for word in shlex.split(query):
+            (term,) = parse_query(shlex.quote(word))
+            out.append(
+                QueryTerm(
+                    term=word,
+                    fields=[term.field],
+                    values={term.field: cast(JsonValue, album.fields.get(term.field))},
+                    matched=self.matches(shlex.quote(word), album),
+                )
+            )
+        return out
+
     def escape_template(self, text: str) -> str:
         return _SPECIALS.sub(r"$\1", text)
 
@@ -859,7 +877,8 @@ class FakeBackend:
     def field_kinds(self, fields: Sequence[str]) -> dict[str, FieldKind]:
         """Like beets: ``length`` is a duration, plus any field in ``duration_fields``
         (TAG-GRID-16)."""
-        return {f: "duration" for f in fields if f in self.duration_fields}
+        durations = self.duration_fields | DURATION_FACTS
+        return {f: "duration" for f in fields if f in durations}
 
     def match_thresholds(self) -> MatchThresholds | None:
         """``thresholds``, which tests may change (UI-REFRESH-6)."""

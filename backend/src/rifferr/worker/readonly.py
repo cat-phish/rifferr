@@ -14,6 +14,7 @@ import logging
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import cast
 
 from pydantic import BaseModel, JsonValue
 from pydantic import ValidationError as PydanticValidationError
@@ -32,7 +33,12 @@ from rifferr.core.workflow.interpolation import (
     InterpolationError,
     interpolate,
 )
-from rifferr.engine.changesets import current_values
+from rifferr.engine.changesets import (
+    changeset_album,
+    current_values,
+    shown_values,
+    track_list,
+)
 from rifferr.engine.manual import LibraryQuery, ManualChanges, check_manual, library_page
 from rifferr.script_store import ScriptPathError, resolve_script
 from rifferr.steps.covers_search import QueryTemplateError, album_label, album_query
@@ -234,9 +240,30 @@ class ReadOnlyWorker:
             changeset = _parse(ChangeSet, request)
             try:
                 targets = current_values(self.backend, changeset)
+                shown: dict[str, JsonValue] | None = None
+                if changeset.show is not None and changeset.show.album:  # REVIEW-CONTEXT-6
+                    album = changeset_album(self.backend, changeset)
+                    if album is not None:
+                        shown = cast(
+                            dict[str, JsonValue], shown_values(self.backend, changeset, album)
+                        )
             except QueryError as exc:
                 raise RequestFailed("bad_query", str(exc)) from None
-            return {"targets": [t.model_dump(mode="json") for t in targets]}
+            why = [f for w in changeset.why for t in w.terms for f in t.fields]
+            item = changeset.show.item if changeset.show else []
+            names = [*(shown or {}), *item, *why, "length"]
+            kinds = cast(dict[str, JsonValue], self.backend.field_kinds(names))
+            return {
+                "targets": [t.model_dump(mode="json") for t in targets],
+                "show": shown,
+                "kinds": kinds,
+            }
+        if kind == "changes.tracks":  # REVIEW-CONTEXT-7
+            changeset = _parse(ChangeSet, request)
+            try:
+                return track_list(self.backend, changeset).model_dump(mode="json")
+            except QueryError as exc:
+                raise RequestFailed("bad_query", str(exc)) from None
         if kind == "imports.recent":  # F-DASHBOARD DASHBOARD-6
             return recent_albums(self.backend, request)
         if kind == "albums.art":  # S-COVERS-SEARCH COVERS-SEARCH-22, LIBRARY-HUB-3

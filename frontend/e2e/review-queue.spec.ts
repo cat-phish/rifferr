@@ -42,6 +42,13 @@ test("REVIEW_QUEUE_18 review queue: partial accept, continue the gate, undo the 
   const album = changeset.locator('[data-testid=field-change][data-field="album"]');
   await expect(album.getByTestId("proposed")).toHaveAttribute("data-new", "Review Sessions (EP)");
   await expect(album.getByTestId("now")).toHaveText("Review Sessions", { timeout: 30_000 });
+  // Why it was proposed, the shown field, and the tracks on demand (F-REVIEW-CONTEXT).
+  await expect(changeset.getByTestId("review-why")).toContainText(
+    "ep-suffix: ^album::(EP)$ → Review Sessions",
+  );
+  await expect(changeset.getByTestId("review-album-line")).toContainText(/rf_items \d+/);
+  await changeset.getByTestId("review-tracks").getByRole("button").click();
+  await expect(changeset.getByTestId("review-track-list").getByRole("row")).not.toHaveCount(0);
   await changeset.getByRole("checkbox", { name: /Accept albumdisambig/ }).uncheck();
   await changeset.getByRole("button", { name: "Accept selected" }).click();
 

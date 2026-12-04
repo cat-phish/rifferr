@@ -14,12 +14,15 @@ from dataclasses import dataclass
 
 from rifferr.backends.base import BackendCapabilities, LibraryBackend
 from rifferr.core.changeset import (
+    ActionWhy,
     ChangeSetProposal,
+    ProposalContext,
     ProposedFieldChange,
     ProposedTargetChange,
     TargetRef,
 )
-from rifferr.core.snapshot import FieldValue
+from rifferr.core.facts import PREFIX as FACT_PREFIX
+from rifferr.core.snapshot import AlbumSnapshot, FieldValue
 from rifferr.engine import StepContext, StepFailure, StepResult
 from rifferr.script_store import ScriptPathError, resolve_script
 from rifferr.tagscript.evaluator import (
@@ -102,6 +105,29 @@ def proposal(result: ScriptResult, source: str) -> ChangeSetProposal | None:
     return ChangeSetProposal(rationale=f"tags.script {source}", targets=targets)
 
 
+def _why(
+    ctx: StepContext, script: TagScript, result: ScriptResult, album: AlbumSnapshot
+) -> list[ActionWhy]:
+    """REVIEW-CONTEXT-1: the ``when:`` of each album-scope action that changed the album,
+    explained on its values at proposal. Never fails the step (REVIEW-CONTEXT-3)."""
+    indexes = sorted({i for d in result.diffs() if d.target.scope == "album" for i in d.actions})
+    out: list[ActionWhy] = []
+    for i in indexes:
+        action = script.actions[i]
+        query = action.when
+        if query is None or (action.scope or script.scope) != "album":
+            continue
+        try:
+            facts = ctx.backend.album_facts(album) if FACT_PREFIX in query else {}
+            seen = album.model_copy(update={"fields": {**album.fields, **facts}})
+            terms = ctx.backend.explain_query(query, seen)
+        except Exception as exc:  # explaining is a nicety; the proposal stands
+            ctx.log(f"{album.id}: can't explain {query!r}: {exc}", "warning", album.id)
+            return []
+        out.append(ActionWhy(action=result.label(i), query=query, terms=terms))
+    return out
+
+
 class TagScriptStep:
     name = "tags.script"
     waits = "apply"  # may put items in the review queue (UI-REFRESH-13)
@@ -115,6 +141,7 @@ class TagScriptStep:
         script = loaded.script
         source = loaded.path or "(inline)"
         backend: LibraryBackend = ctx.backend
+        show = params.show_fields()
         proposed = changes = warnings = 0
         for album in ctx.albums(scope=script.scope):
             if ctx.cancelled:
@@ -143,7 +170,8 @@ class TagScriptStep:
             p = proposal(result, source)
             start = len(ctx.proposed)
             if p is not None:
-                ctx.propose(p)
+                context = ProposalContext(why=_why(ctx, script, result, album), show=show)
+                ctx.propose(p, context=context)
             made = ctx.proposed[start:]
             n = sum(len(cs.field_changes()) for cs in made)
             proposed += len(made)

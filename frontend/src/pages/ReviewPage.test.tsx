@@ -1700,3 +1700,85 @@ test("LIBRARY_HUB_16 a big Library-page run is one bulk item: counts, each album
     decision: "accept",
   });
 });
+
+// -- F-REVIEW-CONTEXT ---------------------------------------------------------------------
+
+test("REVIEW_CONTEXT_4 REVIEW_CONTEXT_6 REVIEW_CONTEXT_7 REVIEW_CONTEXT_9 the shared card shows why, the album's shown fields and its tracks on demand", async () => {
+  const cs = changeset("cs1", NEW_RUN, {
+    why: [
+      {
+        action: "likely-single",
+        query: "rf_length:..1199 ^albumtype:ep",
+        terms: [
+          {
+            term: "rf_length:..1199",
+            fields: ["rf_length"],
+            values: { rf_length: 461 },
+            matched: true,
+          },
+          {
+            term: "^albumtype:ep",
+            fields: ["albumtype"],
+            values: { albumtype: null },
+            matched: true,
+          },
+        ],
+      },
+    ],
+  });
+  const { calls } = setup({
+    queue: () => [csItem("cs1", NEW_RUN, "proposed", cs)],
+    current: () => ({
+      ...current(),
+      show: { rf_items: 3, rf_length: 461 },
+      kinds: { rf_length: "duration" },
+    }),
+    extra: {
+      "GET /api/changesets/cs1/tracks": () => ({
+        items: [
+          { id: "i1", disc: 1, track: 1, title: "Can't Cheat Karma", length: 159, fields: {} },
+          { id: "i2", disc: 1, track: 2, title: "War", length: 151, fields: {} },
+        ],
+        total_length: 310,
+        truncated: false,
+        missing: false,
+      }),
+    },
+  });
+  renderApp("/review?profile=main");
+  await waitFor(() => {
+    expect(screen.getByTestId("review-why")).toHaveTextContent(
+      "likely-single: rf_length:..1199 → 7:41 · ^albumtype:ep → (missing)",
+    );
+  });
+  await waitFor(() => {
+    expect(screen.getByTestId("review-album-line")).toHaveTextContent(
+      "Album rf_items 3 · rf_length 7:41",
+    );
+  });
+  expect(calls.some((c) => c.path.endsWith("/tracks"))).toBe(false); // fetched only when opened
+  fireEvent.click(within(screen.getByTestId("review-tracks")).getByRole("button"));
+  const list = await screen.findByTestId("review-track-list");
+  expect(list).toHaveTextContent("1Can't Cheat Karma2:39");
+  expect(list).toHaveTextContent("2War2:31");
+  expect(screen.getByTestId("review-tracks")).toHaveTextContent("Tracks (2, 5:10)");
+});
+
+test("REVIEW_CONTEXT_8 album gone shows a note, not an error", async () => {
+  setup({
+    queue: () => [csItem("cs1", NEW_RUN)],
+    extra: {
+      "GET /api/changesets/cs1/tracks": () => ({
+        items: [],
+        total_length: 0,
+        truncated: false,
+        missing: true,
+      }),
+    },
+  });
+  renderApp("/review?profile=main");
+  fireEvent.click(within(await screen.findByTestId("review-tracks")).getByRole("button"));
+  expect(await screen.findByTestId("review-album-gone")).toHaveTextContent(
+    "Album no longer in the library",
+  );
+});

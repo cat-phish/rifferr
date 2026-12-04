@@ -176,6 +176,13 @@ async def test_TAGS_CHOOSE_4_show_includes_album_facts(h: ChooseHarness) -> None
     assert review.shown == {"albumartist": "A & B", "rf_items": 2}
 
 
+async def test_REVIEW_CONTEXT_10_choice_shows_rf_length_as_a_duration(h: ChooseHarness) -> None:
+    split_album(h)
+    shown = KIND.replace("show: [albumartist]", "show: [albumartist, rf_length]")
+    review = await waiting(h, wf(shown % "", AFTER))
+    assert review.shown_kinds == {"rf_length": "duration"}
+
+
 # -- TAGS-CHOOSE-5, -6: decisions ----------------------------------------------------
 
 

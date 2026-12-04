@@ -24,7 +24,7 @@ from pydantic import (
     model_validator,
 )
 
-from rifferr.core.changeset import FieldName
+from rifferr.core.changeset import FieldName, ShowFields
 from rifferr.core.workflow.template_fields import TEMPLATE_EXTRA
 
 ActionScope = Literal["album", "item"]
@@ -337,6 +337,16 @@ class TagScriptParams(BaseModel):
     )
     scope: ActionScope | None = None
     idempotence: Idempotence | None = None
+    show: list[FieldName] | ShowFields | None = Field(
+        default=None,
+        description="Fields shown with the album in review: album fields, or "
+        "{album: [...], item: [...]} (REVIEW-CONTEXT-5)",
+    )
+
+    def show_fields(self) -> ShowFields | None:
+        if isinstance(self.show, list):
+            return ShowFields(album=self.show)
+        return self.show
 
     @field_validator("script")
     @classmethod

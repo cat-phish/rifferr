@@ -650,6 +650,15 @@ class CurrentValues(_Model):
     """What a ChangeSet's targets hold now, from the read-only worker (REVIEW-QUEUE-3)."""
 
     targets: list[CurrentTarget]
+    show: dict[str, JsonValue] | None = Field(
+        default=None,
+        description="The album's current values of ``show.album``; null when the ChangeSet "
+        "shows none or the album left the library (REVIEW-CONTEXT-6, -8)",
+    )
+    kinds: dict[str, Literal["duration"]] = Field(
+        default_factory=dict[str, Literal["duration"]],
+        description="Display kind of shown fields and ``length`` (REVIEW-CONTEXT-6, -7)",
+    )
 
 
 class Decision(_Model):

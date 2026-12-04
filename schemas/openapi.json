@@ -395,6 +395,33 @@
         "title": "Accepted",
         "type": "object"
       },
+      "ActionWhy": {
+        "additionalProperties": false,
+        "description": "Why an action proposed its changes: its ``when:`` query explained (REVIEW-CONTEXT-1).",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "query": {
+            "title": "Query",
+            "type": "string"
+          },
+          "terms": {
+            "items": {
+              "$ref": "#/components/schemas/QueryTerm"
+            },
+            "title": "Terms",
+            "type": "array"
+          }
+        },
+        "required": [
+          "action",
+          "query"
+        ],
+        "title": "ActionWhy",
+        "type": "object"
+      },
       "AlbumCoverBody": {
         "additionalProperties": false,
         "description": "Set an album's cover outside a run (COVER-PICKER-14). ``old_sha256`` is the art the\nuser saw; a different current one comes back as a conflict. With ``hold`` the image is\nonly kept in the art store and its sha256 returned, for a held edit (COVER-PICKER-22).",
@@ -1072,6 +1099,14 @@
               "$ref": "#/components/schemas/TargetChange"
             },
             "title": "Targets",
+            "type": "array"
+          },
+          "why": {
+            "description": "The conditions that made each action propose (REVIEW-CONTEXT-1)",
+            "items": {
+              "$ref": "#/components/schemas/ActionWhy"
+            },
+            "title": "Why",
             "type": "array"
           }
         },
@@ -2192,6 +2227,15 @@
               ]
             },
             "title": "Shown",
+            "type": "object"
+          },
+          "shown_kinds": {
+            "additionalProperties": {
+              "const": "duration",
+              "type": "string"
+            },
+            "description": "Display kind of shown fields: durations show as m:ss (REVIEW-CONTEXT-6)",
+            "title": "Shown Kinds",
             "type": "object"
           },
           "state": {
@@ -3488,6 +3532,30 @@
         "additionalProperties": false,
         "description": "What a ChangeSet's targets hold now, from the read-only worker (REVIEW-QUEUE-3).",
         "properties": {
+          "kinds": {
+            "additionalProperties": {
+              "const": "duration",
+              "type": "string"
+            },
+            "description": "Display kind of shown fields and ``length`` (REVIEW-CONTEXT-6, -7)",
+            "title": "Kinds",
+            "type": "object"
+          },
+          "show": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The album's current values of ``show.album``; null when the ChangeSet shows none or the album left the library (REVIEW-CONTEXT-6, -8)",
+            "title": "Show"
+          },
           "targets": {
             "items": {
               "$ref": "#/components/schemas/CurrentTarget"
@@ -7980,6 +8048,43 @@
         "title": "PruneScanResult",
         "type": "object"
       },
+      "QueryTerm": {
+        "additionalProperties": false,
+        "description": "One condition of a query, explained on an album (REVIEW-CONTEXT-1, -3).",
+        "properties": {
+          "fields": {
+            "description": "Fields it reads (several for an OR or a word)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "matched": {
+            "title": "Matched",
+            "type": "boolean"
+          },
+          "term": {
+            "description": "As written (interpolated), e.g. 'rf_items:..3'",
+            "title": "Term",
+            "type": "string"
+          },
+          "values": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "description": "The album's value of each field at proposal; null when missing",
+            "title": "Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "term",
+          "matched"
+        ],
+        "title": "QueryTerm",
+        "type": "object"
+      },
       "QueueItem": {
         "additionalProperties": false,
         "description": "One thing that waits for a decision (REVIEW-QUEUE-1). ``kind`` says which of\n``changeset`` / ``gate`` / ``import_decision`` / ``cleanup_decision`` /\n``cover_review`` / ``move_conflict`` is set (IMPORT-UI-7, FILES-CLEANUP-14,\nCOVERS-SEARCH-21, LIBRARY-MOVE-5a).",
@@ -10029,6 +10134,36 @@
         "title": "TestResult",
         "type": "object"
       },
+      "TrackList": {
+        "additionalProperties": false,
+        "description": "The album's current tracks; ``missing`` when it left the library (REVIEW-CONTEXT-7, -8).",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TrackRow"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "missing": {
+            "default": false,
+            "title": "Missing",
+            "type": "boolean"
+          },
+          "total_length": {
+            "default": 0.0,
+            "title": "Total Length",
+            "type": "number"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "title": "TrackList",
+        "type": "object"
+      },
       "TrackMatch": {
         "additionalProperties": false,
         "description": "How one file maps to a candidate's track.",
@@ -10143,6 +10278,94 @@
           "item"
         ],
         "title": "TrackMatch",
+        "type": "object"
+      },
+      "TrackRow": {
+        "additionalProperties": false,
+        "description": "One track of a ChangeSet's album (REVIEW-CONTEXT-7).",
+        "properties": {
+          "disc": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disc"
+          },
+          "fields": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Fields",
+            "type": "object"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "length": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Length"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "track": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Track"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "TrackRow",
         "type": "object"
       },
       "TriggerStateOut": {
@@ -11585,6 +11808,99 @@
           }
         },
         "summary": "Repropose",
+        "tags": [
+          "review"
+        ]
+      }
+    },
+    "/api/changesets/{changeset_id}/tracks": {
+      "get": {
+        "description": "The tracks of the ChangeSet's album as they are now, at most 500; writes nothing\n(REVIEW-CONTEXT-7, -8).",
+        "operationId": "tracks_api_changesets__changeset_id__tracks_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "changeset_id",
+            "required": true,
+            "schema": {
+              "title": "Changeset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Gateway Timeout"
+          }
+        },
+        "summary": "Tracks",
         "tags": [
           "review"
         ]

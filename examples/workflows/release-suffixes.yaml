@@ -65,6 +65,8 @@ steps:
     apply: review
     with:
       script: likely-live.yaml
+      # shown on each card with why it was proposed and the track list (F-REVIEW-CONTEXT)
+      show: [rf_items, rf_length, rf_live_tracks, albumtypes]
   # Live, EP and Single from albumtype(s) or the album name, plus the " (Live)", " (EP)"
   # and " (Single)" suffixes, in that order. Applied without review: the rules are
   # mechanical and every change can be undone from the run page.

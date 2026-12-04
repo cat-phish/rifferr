@@ -35,9 +35,10 @@ from rifferr.core.changeset import (
     TargetRef,
     same_value,
 )
+from rifferr.core.facts import PREFIX as FACT_PREFIX
 from rifferr.core.moves import MovePlan
 from rifferr.core.selection import Selection
-from rifferr.core.snapshot import AlbumSnapshot, FieldValue, label
+from rifferr.core.snapshot import AlbumSnapshot, FieldValue, ItemSnapshot, label
 from rifferr.engine.journal import Journal
 
 #: (event type, data) -> None. Events go on the run's stream (CHANGESET-5).
@@ -599,6 +600,92 @@ def current_values(backend: LibraryBackend, changeset: ChangeSet) -> list[Curren
             )
         )
     return out
+
+
+def changeset_album(backend: LibraryBackend, changeset: ChangeSet) -> AlbumSnapshot | None:
+    """The album ``changeset`` is about, as it is now; None when it left the library
+    (REVIEW-CONTEXT-8)."""
+    ref = changeset.album or (changeset.targets[0].target if changeset.targets else None)
+    if ref is None:
+        return None
+    found = backend.query(Selection(scope=ref.scope, ids=(ref.id,)))
+    return found[0] if found else None
+
+
+def shown_values(
+    backend: LibraryBackend, changeset: ChangeSet, album: AlbumSnapshot
+) -> dict[str, FieldValue]:
+    """The album's current values of ``changeset.show.album``, facts included; a field
+    the album lacks is None (REVIEW-CONTEXT-6)."""
+    names = changeset.show.album if changeset.show is not None else []
+    facts = backend.album_facts(album) if any(n.startswith(FACT_PREFIX) for n in names) else {}
+    fields = {**album.fields, **facts}
+    return {n: fields.get(n) for n in names}
+
+
+class TrackRow(BaseModel):
+    """One track of a ChangeSet's album (REVIEW-CONTEXT-7)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    disc: int | None = None
+    track: int | None = None
+    title: str | None = None
+    length: float | None = None
+    fields: dict[str, FieldValue] = Field(default_factory=dict[str, FieldValue])
+
+
+class TrackList(BaseModel):
+    """The album's current tracks; ``missing`` when it left the library (REVIEW-CONTEXT-7, -8)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[TrackRow] = Field(default_factory=list[TrackRow])
+    total_length: float = 0.0
+    truncated: bool = False
+    missing: bool = False
+
+
+#: At most this many tracks per answer (REVIEW-CONTEXT-7).
+MAX_TRACKS = 500
+
+
+def track_list(backend: LibraryBackend, changeset: ChangeSet) -> TrackList:
+    """The tracks of ``changeset``'s album in disc and track order, with ``show.item``
+    fields. Writes nothing."""
+    album = changeset_album(backend, changeset)
+    if album is None:
+        return TrackList(missing=True)
+    extra = changeset.show.item if changeset.show is not None else []
+
+    def num(value: FieldValue) -> float | None:
+        return (
+            float(value) if isinstance(value, int | float) and not isinstance(value, bool) else None
+        )
+
+    def order(i: ItemSnapshot) -> tuple[float, float]:
+        return (num(i.fields.get("disc")) or 0, num(i.fields.get("track")) or 0)
+
+    rows: list[TrackRow] = []
+    total = 0.0
+    for item in sorted(album.items, key=order):
+        f = item.fields
+        length = num(f.get("length"))
+        total += length or 0
+        disc, track = num(f.get("disc")), num(f.get("track"))
+        title = f.get("title")
+        rows.append(
+            TrackRow(
+                id=item.id,
+                disc=int(disc) if disc is not None else None,
+                track=int(track) if track is not None else None,
+                title=title if isinstance(title, str) else None,
+                length=length,
+                fields={n: f.get(n) for n in extra},
+            )
+        )
+    return TrackList(items=rows[:MAX_TRACKS], total_length=total, truncated=len(rows) > MAX_TRACKS)
 
 
 def repropose_targets(

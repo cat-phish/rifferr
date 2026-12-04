@@ -564,6 +564,7 @@ class TagsChooseStep:
                 options=offers.offers,
                 message=message,
                 shown=shown,
+                shown_kinds=dict(backend.field_kinds(list(shown))),
                 suggested=suggested,
                 custom=custom,
                 known_name=params.known_name if known_value is not None else None,

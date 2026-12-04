@@ -17,6 +17,7 @@ steps:
     uses: tags.script
     apply: review
     with:
+      show: [rf_items] # F-REVIEW-CONTEXT: shown on the card with why and the tracks
       actions:
         - name: ep-suffix
           when: '^album::\(EP\)$'

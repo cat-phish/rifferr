@@ -4221,6 +4221,25 @@
           "default": null,
           "description": "Script file, relative to the profile's scripts/ folder",
           "title": "Script"
+        },
+        "show": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "$ref": "#/$defs/With_tags_script__ShowFields"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Fields shown with the album in review: album fields, or {album: [...], item: [...]} (REVIEW-CONTEXT-5)",
+          "title": "Show"
         }
       },
       "title": "TagScriptParams",
@@ -5209,6 +5228,28 @@
         "set"
       ],
       "title": "SetAction",
+      "type": "object"
+    },
+    "With_tags_script__ShowFields": {
+      "additionalProperties": false,
+      "description": "Fields the reviewer sees with an album and its items (LIBRARY-MOVE-17).",
+      "properties": {
+        "album": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Album",
+          "type": "array"
+        },
+        "item": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Item",
+          "type": "array"
+        }
+      },
+      "title": "ShowFields",
       "type": "object"
     },
     "With_tags_script__SplitAction": {

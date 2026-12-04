@@ -166,6 +166,41 @@ class ShowFields(BaseModel):
     item: list[FieldName] = Field(default_factory=list[str])
 
 
+class QueryTerm(BaseModel):
+    """One condition of a query, explained on an album (REVIEW-CONTEXT-1, -3)."""
+
+    model_config = _FROZEN
+
+    term: str = Field(description="As written (interpolated), e.g. 'rf_items:..3'")
+    fields: list[FieldName] = Field(
+        default_factory=list[str], description="Fields it reads (several for an OR or a word)"
+    )
+    values: dict[str, JsonValue] = Field(
+        default_factory=dict[str, JsonValue],
+        description="The album's value of each field at proposal; null when missing",
+    )
+    matched: bool
+
+
+class ActionWhy(BaseModel):
+    """Why an action proposed its changes: its ``when:`` query explained (REVIEW-CONTEXT-1)."""
+
+    model_config = _FROZEN
+
+    action: str
+    query: str
+    terms: list[QueryTerm] = Field(default_factory=list[QueryTerm])
+
+
+class ProposalContext(BaseModel):
+    """What a step adds to its ChangeSets for the reviewer (F-REVIEW-CONTEXT)."""
+
+    model_config = _FROZEN
+
+    why: list[ActionWhy] = Field(default_factory=list[ActionWhy])
+    show: ShowFields | None = None
+
+
 class ChangeSetAI(BaseModel):
     """The AI request a ChangeSet came from: its task, provider and exact input, so review
     can show what was sent (AI-CORE-18, S-AI-TAG AI-TAG-12)."""
@@ -205,6 +240,10 @@ class ChangeSet(BaseModel):
     )
     ai_input: ChangeSetAI | None = Field(
         default=None, description="From an AI step: the request it came from (AI-TAG-12)"
+    )
+    why: list[ActionWhy] = Field(
+        default_factory=list[ActionWhy],
+        description="The conditions that made each action propose (REVIEW-CONTEXT-1)",
     )
     replan: dict[str, JsonValue] | None = Field(
         default=None,

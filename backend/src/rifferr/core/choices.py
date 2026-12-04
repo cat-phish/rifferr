@@ -175,6 +175,10 @@ class ChoiceReview(BaseModel):
     label: str
     message: str | None = None
     shown: dict[str, FieldValue] = Field(default_factory=dict[str, FieldValue])
+    shown_kinds: dict[str, Literal["duration"]] = Field(
+        default_factory=dict[str, Literal["duration"]],
+        description="Display kind of shown fields: durations show as m:ss (REVIEW-CONTEXT-6)",
+    )
     options: list[ChoiceOffer]
     suggested: str | None = Field(default=None, description="Key of the suggested option")
     custom: list[CustomField] = Field(default_factory=list[CustomField])

@@ -15,6 +15,8 @@ from rifferr.core.snapshot import FieldValue
 
 #: Every fact's name starts with this; tag scripts can't set such fields (ALBUM-FACTS-5).
 PREFIX = "rf_"
+#: Facts in seconds, shown as m:ss (REVIEW-CONTEXT-6, Open question 1).
+DURATION_FACTS = frozenset({f"{PREFIX}length"})
 
 Fields = Mapping[str, FieldValue]
 

@@ -82,7 +82,7 @@ from rifferr.core.imports import ImportDecision
 from rifferr.core.moves import MoveConflict
 from rifferr.core.profile import ProfileLoadError
 from rifferr.core.review import ReviewGate
-from rifferr.engine.changesets import StoredChangeSet
+from rifferr.engine.changesets import StoredChangeSet, TrackList
 from rifferr.engine.choices import ChoiceDecisionError
 from rifferr.profile_store import ProfileError, load_profile
 from rifferr.worker.gates import back_targets
@@ -373,6 +373,26 @@ async def current(changeset_id: str, state: State) -> CurrentValues:
         timeout_code="query_timeout",
     )
     return CurrentValues.model_validate(result)
+
+
+@router.get(
+    "/changesets/{changeset_id}/tracks",
+    response_model=TrackList,
+    responses=READ_ONLY_RESPONSES,
+)
+async def tracks(changeset_id: str, state: State) -> TrackList:
+    """The tracks of the ChangeSet's album as they are now, at most 500; writes nothing
+    (REVIEW-CONTEXT-7, -8)."""
+    cs = _stored(state, changeset_id).changeset
+    result = await ask(
+        state,
+        cs.profile,
+        "changes.tracks",
+        cs.model_dump(mode="json"),
+        timeout=CURRENT_TIMEOUT,
+        timeout_code="query_timeout",
+    )
+    return TrackList.model_validate(result)
 
 
 def _reviewable(stored: StoredChangeSet) -> None:

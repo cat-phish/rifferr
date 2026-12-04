@@ -21,9 +21,11 @@ from typing import Any, cast
 
 from beets import config as beets_config
 from beets import dbcore, metadata_plugins
+from beets.dbcore.queryparse import parse_query_part
 from beets.dbcore.types import DurationType
 from beets.library import Album, Item, Library
 from beets.library.queries import parse_query_parts
+from pydantic import JsonValue
 
 from rifferr.artstore import ArtStore
 from rifferr.backends import localfs
@@ -73,10 +75,11 @@ from rifferr.core.changeset import (
     ChangeSet,
     FileEffect,
     FileMode,
+    QueryTerm,
     same_value,
 )
 from rifferr.core.editions import EditionFacts, EditionRules, LooseMatch
-from rifferr.core.facts import ArtistNames, album_facts
+from rifferr.core.facts import DURATION_FACTS, ArtistNames, album_facts
 from rifferr.core.folder_facts import FolderFact
 from rifferr.core.ids import new_ulid
 from rifferr.core.imports import ImportAction, ImportApplyError, ImportQuestion, MatchThresholds
@@ -454,6 +457,32 @@ class BeetsBackend:
             query, _ = _parse(_split(condition), type(obj))
             return bool(query.match(obj))
 
+    def explain_query(self, query: str, album: AlbumSnapshot) -> list[QueryTerm]:
+        """REVIEW-CONTEXT-2: split as beets does (shell words; a word ending in ``,``
+        starts an OR alternative), each word's field from ``parse_query_part``."""
+        parts = _split(query)
+
+        def fields_of(word: str) -> list[str]:
+            if word.endswith(","):
+                word = word[:-1]
+            if not word:
+                return []
+            key = parse_query_part(word)[0]
+            return [key] if key is not None else list(Album._search_fields)
+
+        def term(text: str, words: list[str], test: str) -> QueryTerm:
+            fields = list(dict.fromkeys(f for w in words for f in fields_of(w)))
+            return QueryTerm(
+                term=text,
+                fields=fields,
+                values={f: cast(JsonValue, album.fields.get(f)) for f in fields},
+                matched=self.matches(test, album),
+            )
+
+        if any(p.endswith(",") for p in parts):  # an OR: one term (REVIEW-CONTEXT-3)
+            return [term(query, parts, query)]
+        return [term(p, [p], shlex.quote(p)) for p in parts]
+
     def escape_template(self, text: str) -> str:
         return escape_template(text)
 
@@ -540,6 +569,9 @@ class BeetsBackend:
         typed so), on items or albums."""
         out: dict[str, FieldKind] = {}
         for field in fields:
+            if field in DURATION_FACTS:  # REVIEW-CONTEXT-6
+                out[field] = "duration"
+                continue
             for model in (Item, Album):
                 kind: Any = model._type(field)  # pyright: ignore[reportPrivateUsage]
                 if isinstance(kind, DurationType):

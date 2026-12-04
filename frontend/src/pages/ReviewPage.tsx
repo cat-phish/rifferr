@@ -25,6 +25,7 @@ import { AlbumCheckView } from "../components/AlbumCheck";
 import { CoverPicker } from "../components/CoverPicker";
 import { ChoiceGroupCard, groupChoices } from "../components/ChoiceGroupView";
 import { ChoiceReviewView } from "../components/ChoiceReviewView";
+import { AlbumLine, TracksSection, WhyLines } from "../components/ReviewContext";
 import { CleanupDecisionView } from "../components/CleanupDecisionView";
 import { FileChangeSetView } from "../components/FileChangeSetView";
 import { MoveConflictView } from "../components/MoveConflictView";
@@ -1321,6 +1322,11 @@ function ChangeSetCard({ item, focused }: { item: QueueItem; focused: boolean })
       }
     >
       {cs.rationale && <Text size="sm">{cs.rationale}</Text>}
+      <WhyLines why={cs.why ?? []} kinds={current.data?.kinds} />
+      <AlbumLine shown={current.data?.show} kinds={current.data?.kinds} />
+      {cs.targets.some((t) => t.target.scope === "album") && (
+        <TracksSection changesetId={item.id} kinds={current.data?.kinds} />
+      )}
       {cs.ai_input && <SentToAI changeset={cs} />}
       {conflicted && (
         <Text size="sm" style={{ color: tc("warning") }} data-testid="conflict-note">

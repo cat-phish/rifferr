@@ -185,6 +185,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/changesets/{changeset_id}/tracks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tracks
+         * @description The tracks of the ChangeSet's album as they are now, at most 500; writes nothing
+         *     (REVIEW-CONTEXT-7, -8).
+         */
+        get: operations["tracks_api_changesets__changeset_id__tracks_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/choices/ai-suggest": {
         parameters: {
             query?: never;
@@ -2197,6 +2218,18 @@ export interface components {
             status: "cancel_requested";
         };
         /**
+         * ActionWhy
+         * @description Why an action proposed its changes: its ``when:`` query explained (REVIEW-CONTEXT-1).
+         */
+        ActionWhy: {
+            /** Action */
+            action: string;
+            /** Query */
+            query: string;
+            /** Terms */
+            terms?: components["schemas"]["QueryTerm"][];
+        };
+        /**
          * AlbumCoverBody
          * @description Set an album's cover outside a run (COVER-PICKER-14). ``old_sha256`` is the art the
          *     user saw; a different current one comes back as a conflict. With ``hold`` the image is
@@ -2450,6 +2483,11 @@ export interface components {
              * @description Empty only when ``files`` isn't
              */
             targets: components["schemas"]["TargetChange"][];
+            /**
+             * Why
+             * @description The conditions that made each action propose (REVIEW-CONTEXT-1)
+             */
+            why?: components["schemas"]["ActionWhy"][];
         };
         /**
          * ChangeSetAI
@@ -2884,6 +2922,13 @@ export interface components {
             /** Shown */
             shown?: {
                 [key: string]: boolean | number | string | string[] | null;
+            };
+            /**
+             * Shown Kinds
+             * @description Display kind of shown fields: durations show as m:ss (REVIEW-CONTEXT-6)
+             */
+            shown_kinds?: {
+                [key: string]: "duration";
             };
             /**
              * State
@@ -3401,6 +3446,20 @@ export interface components {
          * @description What a ChangeSet's targets hold now, from the read-only worker (REVIEW-QUEUE-3).
          */
         CurrentValues: {
+            /**
+             * Kinds
+             * @description Display kind of shown fields and ``length`` (REVIEW-CONTEXT-6, -7)
+             */
+            kinds?: {
+                [key: string]: "duration";
+            };
+            /**
+             * Show
+             * @description The album's current values of ``show.album``; null when the ChangeSet shows none or the album left the library (REVIEW-CONTEXT-6, -8)
+             */
+            show?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
             /** Targets */
             targets: components["schemas"]["CurrentTarget"][];
         };
@@ -5277,6 +5336,31 @@ export interface components {
             partial?: components["schemas"]["PruneScanAlbum"][];
         };
         /**
+         * QueryTerm
+         * @description One condition of a query, explained on an album (REVIEW-CONTEXT-1, -3).
+         */
+        QueryTerm: {
+            /**
+             * Fields
+             * @description Fields it reads (several for an OR or a word)
+             */
+            fields?: string[];
+            /** Matched */
+            matched: boolean;
+            /**
+             * Term
+             * @description As written (interpolated), e.g. 'rf_items:..3'
+             */
+            term: string;
+            /**
+             * Values
+             * @description The album's value of each field at proposal; null when missing
+             */
+            values?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+        };
+        /**
          * QueueItem
          * @description One thing that waits for a decision (REVIEW-QUEUE-1). ``kind`` says which of
          *     ``changeset`` / ``gate`` / ``import_decision`` / ``cleanup_decision`` /
@@ -6082,6 +6166,29 @@ export interface components {
             provider: string;
         };
         /**
+         * TrackList
+         * @description The album's current tracks; ``missing`` when it left the library (REVIEW-CONTEXT-7, -8).
+         */
+        TrackList: {
+            /** Items */
+            items?: components["schemas"]["TrackRow"][];
+            /**
+             * Missing
+             * @default false
+             */
+            missing: boolean;
+            /**
+             * Total Length
+             * @default 0
+             */
+            total_length: number;
+            /**
+             * Truncated
+             * @default false
+             */
+            truncated: boolean;
+        };
+        /**
          * TrackMatch
          * @description How one file maps to a candidate's track.
          */
@@ -6124,6 +6231,26 @@ export interface components {
              * @description The file's track number now
              */
             track_before?: number | null;
+        };
+        /**
+         * TrackRow
+         * @description One track of a ChangeSet's album (REVIEW-CONTEXT-7).
+         */
+        TrackRow: {
+            /** Disc */
+            disc?: number | null;
+            /** Fields */
+            fields?: {
+                [key: string]: boolean | number | string | string[] | null;
+            };
+            /** Id */
+            id: string;
+            /** Length */
+            length?: number | null;
+            /** Title */
+            title?: string | null;
+            /** Track */
+            track?: number | null;
         };
         /**
          * TriggerStateOut
@@ -6985,6 +7112,82 @@ export interface operations {
             };
             /** @description Unprocessable Content */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    tracks_api_changesets__changeset_id__tracks_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                changeset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackList"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Gateway Timeout */
+            504: {
                 headers: {
                     [name: string]: unknown;
                 };

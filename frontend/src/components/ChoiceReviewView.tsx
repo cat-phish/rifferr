@@ -16,7 +16,7 @@ import { useState } from "react";
 import { api, ok } from "../api/client";
 import type { ChoiceReview } from "../api/types";
 import type { SearchLinkQuery } from "../lib/covers";
-import { type FieldValue, show } from "../lib/grid";
+import { display, type FieldValue, show } from "../lib/grid";
 import { AI_PREFIX, AISuggestionsSection } from "./AISuggestions";
 import { jobOf, useMarkDecided } from "./Decided";
 import { NoteField } from "./NoteField";
@@ -113,7 +113,7 @@ export function ChoiceReviewView({ review }: { review: ChoiceReview }) {
                   </Text>
                 </Table.Td>
                 <Table.Td>
-                  <Text size="sm">{show(value)}</Text>
+                  <Text size="sm">{display(value, review.shown_kinds?.[field])}</Text>
                 </Table.Td>
               </Table.Tr>
             ))}

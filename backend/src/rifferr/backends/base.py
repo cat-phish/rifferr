@@ -14,7 +14,14 @@ from typing import Final, Literal, Protocol, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from rifferr.core.changeset import ApplyResult, ChangeProblem, ChangeSet, FileEffect, FileMode
+from rifferr.core.changeset import (
+    ApplyResult,
+    ChangeProblem,
+    ChangeSet,
+    FileEffect,
+    FileMode,
+    QueryTerm,
+)
 from rifferr.core.editions import EditionFacts, EditionRules, LooseMatch
 from rifferr.core.facts import ArtistNames
 from rifferr.core.folder_facts import FolderFact
@@ -248,6 +255,12 @@ class LibraryBackend(Protocol):
         ...
 
     def matches(self, condition: str, target: ItemSnapshot | AlbumSnapshot) -> bool: ...
+
+    def explain_query(self, query: str, album: AlbumSnapshot) -> list[QueryTerm]:
+        """``query`` split by the backend's own parser into its terms, each tested on
+        ``album``'s values (REVIEW-CONTEXT-2, -3); an OR query is one term. Reads only;
+        raises ``QueryError`` for a query it can't parse."""
+        ...
 
     # ``evaluate`` and ``matches`` use the field values in ``target``, not the stored
     # ones; fields absent from it fall back to the stored object, and a field given

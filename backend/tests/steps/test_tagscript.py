@@ -351,3 +351,29 @@ async def test_TAGSCRIPT_4_item_scoped_script(h: Harness) -> None:
 
 def test_TAGSCRIPT_3_backend_shared_fields_are_used(h: Harness) -> None:
     assert "album" in FakeBackend().album_item_fields()
+
+
+# -- F-REVIEW-CONTEXT --------------------------------------------------------------------
+
+
+async def test_REVIEW_CONTEXT_1_records_why_each_album_action_fired(h: Harness) -> None:
+    h.album("Live Sessions", "Intro", "A/B", albumtype="ep")
+    h.script("ep-suffix.yaml", EP_SCRIPT)
+    run = await h.run(workflow("script: ep-suffix.yaml"))
+    (cs,) = h.changesets(run)
+    (why,) = cs.why  # the item-scope action isn't explained
+    assert (why.action, why.query) == ("ep-suffix", "albumtype:ep ^album::[(]EP[)]$")
+    got = [(t.term, t.values, t.matched) for t in why.terms]
+    assert got == [
+        ("albumtype:ep", {"albumtype": "ep"}, True),
+        ("^album::[(]EP[)]$", {"album": "Live Sessions"}, True),
+    ]
+
+
+async def test_REVIEW_CONTEXT_5_show_list_or_album_and_item(h: Harness) -> None:
+    h.album("Live Sessions", "Intro", albumtype="ep", label="L")
+    h.script("ep-suffix.yaml", EP_SCRIPT)
+    run = await h.run(workflow("script: ep-suffix.yaml\nshow: [label, nosuch]"))
+    (cs,) = h.changesets(run)
+    assert cs.show is not None
+    assert (cs.show.album, cs.show.item) == (["label", "nosuch"], [])
