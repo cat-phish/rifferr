@@ -15,6 +15,7 @@ from typing import Any, Final
 
 from beets import config, importer
 from beets.autotag import AlbumMatch, Recommendation, TrackMatch, tag_album
+from beets.dbcore.query import PathQuery
 from beets.importer import ImportAbortError, ImportTask, SingletonImportTask
 from beets.library import Library
 from beets.util import MoveOperation, displayable_path, get_most_common_tags
@@ -172,6 +173,13 @@ def add_match_extras(lib: Library, session: QuietImportSession) -> dict[str, lis
         ids: list[str] = []
         with lib.transaction():
             for item in match.extra_items:
+                # IMPORT-EXTRAS-1a: the folder imported again; replace the file's old item
+                # (the row, never the file) as beets does for matched files. An album left
+                # empty goes with it (``Item.remove``).
+                for old in lib.items(query=PathQuery("path", item.path)):
+                    if old.id != item.id:
+                        item.added = old.added or item.added
+                        old.remove()
                 for key in album.item_keys:
                     item[key] = album[key]
                 item.album_id = album.id

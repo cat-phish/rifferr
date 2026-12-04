@@ -32,6 +32,15 @@ Architecture: §5 (ChangeSets), §8 (backend: only `backends.beets` touches beet
   mb_albumid, country, media, …), the import's file operation (beets' `move`/`copy`/`link`
   settings) and, when the import writes, written to the files. Contract tests pin that the
   extras then belong to the album with those fields.
+- IMPORT-EXTRAS-1a (added 2026-12-04): When an extra file is already in
+  the library (the same path, e.g. the folder is imported again), the backend MUST replace
+  its old library item, as beets replaces the matched files' items
+  (`ImportTask.replaced_items`, `remove_replaced`): the old item is removed from the library
+  (never the file) before the extra is added, and an old album left with no items is
+  removed. The library MUST end with one item per file. Why: re-importing the "Blitz - The
+  Albums" folders left the extras' old items on the old albums, so two items pointed at the
+  same file and an album of only the extras stayed behind (author, 2026-12-04: albums 10252,
+  10254). Contract test: import the same folder twice with the same match.
 - IMPORT-EXTRAS-2: After **Import this match** (or an automatic strong match) imports an
   album that had unmatched files, the import step MUST renumber those files after the last
   track of the release: in beets' order for `extra_items` (disc, track, title), they get
@@ -99,3 +108,4 @@ the extra becomes track 28, not a second track 5.
 - [x] Backend: renumber and mark extras as one ChangeSet with the import; `extras_as` on candidates.
 - [x] Import decision card text; "not on the release" in final-write and move reviews.
 - [x] Regenerate schemas and the TS client; tests per behavior.
+- [x] Re-import replaces the extras' old items; contract test importing the same folder twice (IMPORT-EXTRAS-1a).

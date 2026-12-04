@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from rifferr.backends.beets import BeetsBackend, config
 from rifferr.core.imports import extras_numbering
 from rifferr.core.selection import Selection
 from tests.backends.beets.conftest import BeetsEnv
@@ -87,3 +88,31 @@ def test_IMPORT_EXTRAS_5_candidate_shows_where_extras_go(beets_env: BeetsEnv) ->
     (extra,) = short.extras_as
     assert Path(extra.item).name == "02 Second.flac"
     assert (extra.disc, extra.track) == (1, 2)
+
+
+def test_IMPORT_EXTRAS_1a_importing_the_folder_again_replaces_the_extras(
+    beets_env: BeetsEnv,
+) -> None:
+    backend(beets_env, [OTHER, ONE_TRACK])
+    cfg = beets_env.beetsdir / "config.yaml"  # in place, so the second import sees the same paths
+    cfg.write_text(cfg.read_text().replace("copy: yes", "copy: no"))
+    config.reset()  # loaded once per process; load the in-place config instead
+    config.load(beets_env.beetsdir, lambda _sha: True)
+    b = BeetsBackend(beets_env.beetsdir.resolve())
+    beets_env.inbox_album()
+    for _ in range(2):
+        (q,) = b.import_folder(beets_env.inbox, "auto", None, run_id=RUN).questions
+        b.lookup(Path(q.path), ids=["short"])
+        result = b.import_decided(
+            Path(q.path),
+            "candidate",
+            fingerprint=q.fingerprint,
+            candidate_id="RifferrFixture:short",
+            run_id=RUN,
+            options={"duplicate_action": "keep"},  # the same files: keep, then beets replaces
+        )
+    (album,) = result.imported
+    (only,) = b.query(Selection())  # the old album went with its last item
+    assert only.id == album.id
+    paths = [i.path for i in only.items]
+    assert len(paths) == len(set(paths)) == 2  # one item per file
