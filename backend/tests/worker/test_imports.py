@@ -476,3 +476,64 @@ def test_BEETS_IMPORT_21_source_field_cannot_be_a_fact() -> None:
 
     with pytest.raises(ValidationError, match="can't start with rf_"):
         BeetsImportParams.model_validate({"path": "/in", "source_field": "rf_x"})
+
+
+EDITION_RULES = Path(__file__).parents[3] / "examples" / "rules" / "editions.yaml"
+
+
+def with_edition_rules(h: ImportHarness, rules: str | None) -> None:
+    root = h.worker.profile.root
+    (root / "rules").mkdir(parents=True, exist_ok=True)
+    (root / "rules" / "editions.yaml").write_text(rules or EDITION_RULES.read_text())
+    editions = h.worker.profile.editions.model_copy(update={"rules": "rules/editions.yaml"})
+    h.worker.profile = h.worker.profile.model_copy(update={"editions": editions})
+
+
+async def test_EDITION_COMPARE_6_duplicate_decision_carries_the_rules_verdict(
+    h: ImportHarness,
+) -> None:
+    with_edition_rules(h, None)
+    h.backend.add_album({"album": "D", "albumartist": "Old", "items": [{"title": "d"}]})
+    folder = h.inbox / "D [Vinyl 24-96]"
+    folder.mkdir()
+    (folder / "lineage.txt").write_text("Rega RP3 turntable, Ortofon 2M cartridge")
+    dup = {"album": "D", "_duplicate": True, "_folder": str(folder), "items": [{"title": "d"}]}
+    await h.waiting_import(wf(import_step(options="{duplicate_action: ask}"), AFTER), dup)
+    edition = h.decision().edition
+    assert edition is not None
+    new, old = edition.copies
+    assert (new.copy_id, new.label, new.suffix) == ("new", "Vinyl", " (Vinyl)")
+    assert (
+        "cartridge" in new.distinguishing[0].evidence
+        or "turntable" in new.distinguishing[0].evidence
+    )
+    assert old.notes == ["folder not found"]  # the fake album has no files on disk
+    assert edition.sure
+
+
+async def test_EDITION_COMPARE_6_no_rules_no_verdict_and_bad_rules_are_an_error(
+    h: ImportHarness,
+) -> None:
+    h.backend.add_album({"album": "D", "albumartist": "Old", "items": [{"title": "d"}]})
+    dup = {"album": "D", "_duplicate": True, "items": [{"title": "d"}]}
+    await h.waiting_import(wf(import_step(options="{duplicate_action: ask}"), AFTER), dup)
+    assert h.decision().edition is None
+    with_edition_rules(h, "signals: [{name: x, label: X, when: {nope: 1}}]")
+    h.worker._attach_edition(decision := h.decision())  # pyright: ignore[reportPrivateUsage]
+    assert decision.edition is not None
+    assert "unknown condition kind 'nope'" in (decision.edition.error or "")
+
+
+async def test_EDITION_COMPARE_6_applied_match_turned_duplicate_gets_a_verdict(
+    h: ImportHarness,
+) -> None:
+    with_edition_rules(h, None)
+    h.backend.add_album({"album": "b-folder", "albumartist": "X", "items": [{"title": "b"}]})
+    await h.waiting_import(IMPORT_AFTER, {**WEAK, "_duplicate": True})
+    job = await h.supervisor.decide_import(
+        h.decision().id, "candidate", candidate_id="MusicBrainz:b1", by="ui"
+    )
+    assert await h.job_done(job) == "succeeded"
+    edition = h.decision().edition
+    assert edition is not None
+    assert edition.reason == "no signal tells the copies apart"

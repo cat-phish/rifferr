@@ -1,0 +1,129 @@
+"""Edition verdicts for duplicate import decisions (F-EDITION-COMPARE).
+
+Gathers one ``EditionFacts`` per copy, read-only and bounded (EDITION-COMPARE-4), and runs
+the pure ``compare`` with the profile's rules (EDITION-COMPARE-6).
+"""
+
+from __future__ import annotations
+
+import fnmatch
+import os
+import posixpath
+from pathlib import Path
+
+from ruamel.yaml import YAML, YAMLError
+
+from rifferr.backends.localfs import list_files, read_head
+from rifferr.core.editions import (
+    FOLDER_NOT_FOUND,
+    MAX_LOG_BYTES,
+    MAX_LOG_FILES,
+    NEW,
+    EditionFacts,
+    EditionRules,
+    EditionRulesError,
+    EditionVerdict,
+    compare,
+)
+from rifferr.core.folder_facts import MAX_DEPTH, album_folder, decode
+from rifferr.core.imports import ImportDecision
+from rifferr.core.snapshot import AlbumSnapshot, FieldValue, label
+
+#: File names listed per copy; enough for any album folder, bounded for odd ones.
+MAX_FILES = 500
+
+
+def load_rules(profile_dir: Path, path: str) -> EditionRules:
+    """``editions.rules``, relative to the profile folder and inside it."""
+    base = os.path.realpath(profile_dir)
+    real = os.path.realpath(profile_dir / path)
+    if os.path.commonpath([real, base]) != base:
+        raise EditionRulesError(f"editions rules {path!r} leaves the profile folder")
+    try:
+        data = YAML(typ="safe").load(Path(real).read_text(encoding="utf-8"))
+    except (OSError, YAMLError) as exc:
+        raise EditionRulesError(f"editions rules {path!r}: {exc}") from None
+    return EditionRules.from_mapping(data, path)
+
+
+def folder_contents(
+    folder: str | None, rules: EditionRules
+) -> tuple[list[str], dict[str, str], list[str]]:
+    """File names, log texts and notes for one copy's folder (EDITION-COMPARE-4)."""
+    if folder is None or not os.path.isdir(folder):
+        return [], {}, [FOLDER_NOT_FOUND]
+    files = sorted(list_files(folder, depth=MAX_DEPTH))[:MAX_FILES]
+    logs: dict[str, str] = {}
+    notes: list[str] = []
+    for rel in files:
+        if len(logs) >= MAX_LOG_FILES:
+            break
+        if any(fnmatch.fnmatch(posixpath.basename(rel).lower(), g.lower()) for g in rules.logs):
+            try:
+                logs[rel] = decode(read_head(folder, rel, MAX_LOG_BYTES))
+            except OSError as exc:
+                notes.append(f"{rel}: {exc.strerror or exc}")
+    return files, logs, notes
+
+
+def _album_facts(album: AlbumSnapshot, rules: EditionRules) -> EditionFacts:
+    folder = album_folder(i.path for i in album.items)
+    files, logs, notes = folder_contents(folder, rules)
+    return EditionFacts(
+        copy=album.id,
+        label=label(album),
+        folder=posixpath.basename(folder) if folder else None,
+        fields=dict(album.fields),
+        items=[dict(i.fields) for i in album.items],
+        files=files,
+        logs=logs,
+        notes=notes,
+    )
+
+
+def _new_facts(decision: ImportDecision, rules: EditionRules) -> EditionFacts:
+    files, logs, notes = folder_contents(decision.path, rules)
+    fields: dict[str, FieldValue] = {}
+    if decision.candidates:  # the match the duplicate was found for
+        c = decision.candidates[0]
+        found: dict[str, FieldValue] = {
+            "albumartist": c.artist,
+            "album": c.album,
+            "year": c.year,
+            "label": c.label,
+            "catalognum": c.catalognum,
+            "media": c.media,
+            "country": c.country,
+        }
+        fields = {k: v for k, v in found.items() if v not in (None, "")}
+    items: list[dict[str, FieldValue]] = [
+        {**i.tags, "format": i.format, "length": i.length} for i in decision.items
+    ]
+    if "album" not in fields and items and isinstance(items[0].get("album"), str):
+        fields["album"] = items[0]["album"]
+    name = posixpath.basename(decision.path.rstrip("/")) or decision.path
+    return EditionFacts(
+        copy=NEW,
+        label=name,
+        folder=name,
+        fields=fields,
+        items=items,
+        files=files,
+        logs=logs,
+        notes=notes,
+    )
+
+
+def verdict(
+    decision: ImportDecision, profile_dir: Path, rules_path: str | None
+) -> EditionVerdict | None:
+    """The rules verdict for a duplicate decision; None without rules. A rules problem is
+    the verdict's ``error``, never a failed decision (EDITION-COMPARE-6)."""
+    if decision.kind != "duplicate" or not rules_path:
+        return None
+    try:
+        rules = load_rules(profile_dir, rules_path)
+    except EditionRulesError as exc:
+        return EditionVerdict(error=str(exc))
+    copies = [_new_facts(decision, rules), *(_album_facts(a, rules) for a in decision.duplicates)]
+    return compare(copies, rules)

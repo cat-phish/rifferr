@@ -3057,6 +3057,21 @@ export interface components {
             /** Text */
             text: string;
         };
+        /** CopyVerdict */
+        CopyVerdict: {
+            /** Copy */
+            copy: string;
+            /** Distinguishing */
+            distinguishing?: components["schemas"]["SignalHit"][];
+            /** Label */
+            label?: string | null;
+            /** Notes */
+            notes?: string[];
+            /** Shared */
+            shared?: components["schemas"]["SignalHit"][];
+            /** Suffix */
+            suffix?: string | null;
+        };
         /**
          * CoverDecided
          * @description ``job_id`` is the worker job that sets the cover (``choose``); ``None`` otherwise.
@@ -3392,6 +3407,37 @@ export interface components {
             entries: components["schemas"]["DuplicateEntry"][];
             /** Key */
             key: string;
+        };
+        /** EditionAI */
+        EditionAI: {
+            /** Confidence */
+            confidence: number;
+            /** Copy */
+            copy: string;
+            /** Label */
+            label: string | null;
+            /** Reason */
+            reason: string;
+            /** Suffix */
+            suffix: string | null;
+        };
+        /** EditionVerdict */
+        EditionVerdict: {
+            /** Ai */
+            ai?: components["schemas"]["EditionAI"][] | null;
+            /** Ai Error */
+            ai_error?: string | null;
+            /** Copies */
+            copies?: components["schemas"]["CopyVerdict"][];
+            /** Error */
+            error?: string | null;
+            /** Reason */
+            reason?: string | null;
+            /**
+             * Sure
+             * @default false
+             */
+            sure: boolean;
         };
         /** ErrorBody */
         ErrorBody: {
@@ -3768,6 +3814,8 @@ export interface components {
             decided_by?: string | null;
             /** Duplicates */
             duplicates?: components["schemas"]["AlbumSnapshot"][];
+            /** @description Kind duplicate: how the copies differ, by the profile's edition rules (EDITION-COMPARE-6); null without rules */
+            edition?: components["schemas"]["EditionVerdict"] | null;
             /** Error */
             error?: string | null;
             /** Fingerprint */
@@ -5738,6 +5786,17 @@ export interface components {
             album?: string[];
             /** Item */
             item?: string[];
+        };
+        /** SignalHit */
+        SignalHit: {
+            /** Evidence */
+            evidence: string;
+            /** Label */
+            label: string;
+            /** Priority */
+            priority: number;
+            /** Signal */
+            signal: string;
         };
         /**
          * Stamp

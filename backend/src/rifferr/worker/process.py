@@ -53,6 +53,7 @@ from rifferr.choice_rules import (
 from rifferr.core.changeset import ChangeSet, ChangeSource, FieldChange, TargetChange, TargetRef
 from rifferr.core.choices import CUSTOM, ChoiceReview
 from rifferr.core.covers import ART_FIELD
+from rifferr.core.editions import EditionVerdict
 from rifferr.core.ids import new_ulid
 from rifferr.core.imports import (
     ImportAction,
@@ -108,6 +109,7 @@ from rifferr.steps.registry import load_step_types
 from rifferr.steps.tagscript import proposal as tagscript_proposal
 from rifferr.tagscript.evaluator import run_script
 from rifferr.tagscript.models import TagScript
+from rifferr.worker import editions
 from rifferr.worker.ai import WorkerAI
 from rifferr.worker.cleanup import busy_folders, watched_folders
 from rifferr.worker.gates import cancel_pending_items, gate_albums, reject_gate_lanes, settle
@@ -169,6 +171,18 @@ class _ForwardSink:
         return []
 
 
+class _EditionImports(AppImportDecisions):
+    """Import decisions that get their edition verdict as they're stored (EDITION-COMPARE-6)."""
+
+    def __init__(self, db: AppDB, attach: Callable[[ImportDecision], None]) -> None:
+        super().__init__(db)
+        self._attach = attach
+
+    def add(self, decision: ImportDecision) -> None:
+        self._attach(decision)
+        super().add(decision)
+
+
 class Worker:
     def __init__(
         self,
@@ -200,7 +214,7 @@ class Worker:
         self.changesets = AppChangeSets(db)
         self.gates = AppReviewGates(db)
         self.lanes = AppLanes(db)
-        self.imports = AppImportDecisions(db)
+        self.imports = _EditionImports(db, self._attach_edition)
         self.cleanups = AppCleanupDecisions(db)
         self.covers = AppCoverReviews(db)
         self.choices = AppChoiceReviews(db)
@@ -615,6 +629,7 @@ class Worker:
             decision.candidates = list(question.candidates)
             decision.duplicates = list(question.duplicates)
             decision.error = None
+            self._attach_edition(decision)
             self.imports.release(decision)
             emit(
                 "run.step.log",
@@ -635,6 +650,16 @@ class Worker:
         self._settle(decision.run_id)
         if album is not None:
             self._supersede_imports(decision.path, decision.run_id)
+
+    def _attach_edition(self, decision: ImportDecision) -> None:
+        """The rules verdict on a duplicate decision (EDITION-COMPARE-6); never raises."""
+        try:
+            decision.edition = editions.verdict(
+                decision, self.profile.root, self.profile.editions.rules
+            )
+        except Exception as exc:
+            log.warning("edition verdict for %s failed: %s", decision.path, exc)
+            decision.edition = EditionVerdict(error=f"{type(exc).__name__}: {exc}")
 
     def _resolve_import(
         self,

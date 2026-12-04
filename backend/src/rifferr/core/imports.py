@@ -13,6 +13,7 @@ from typing import Final, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from rifferr.core.covers import web_url_or_none
+from rifferr.core.editions import EditionVerdict
 from rifferr.core.snapshot import AlbumSnapshot, FieldValue
 
 ImportDecisionKind = Literal["match", "duplicate"]
@@ -165,6 +166,11 @@ class ImportDecision(BaseModel):
     set_fields: dict[str, str] = Field(default_factory=dict[str, str])
     source_field: str | None = Field(
         default=None, description="The step's source_field, used when applied (BEETS-IMPORT-21)"
+    )
+    edition: EditionVerdict | None = Field(
+        default=None,
+        description="Kind duplicate: how the copies differ, by the profile's edition rules "
+        "(EDITION-COMPARE-6); null without rules",
     )
     state: ImportDecisionState = "pending"
     error: str | None = None

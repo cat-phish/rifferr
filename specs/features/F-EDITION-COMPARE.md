@@ -51,7 +51,9 @@ live in a rules file. The engine only knows the generic condition kinds below.
   - the copy's folder: file names, and the text of files matching the rules' `logs` globs
     (default `["*.log", "*.txt", "*.nfo"]`).
   It MUST read at most 20 such files and at most 64 KiB of each. It MUST stay inside the
-  album's folder (no symlinks out) and MUST decode as UTF-8 with replacement. A copy whose
+  album's folder (no symlinks out) and MUST decode the text as folder facts do
+  (UTF-16 with a BOM, else UTF-8, else Latin-1; FOLDER-FACTS-3), since rip notes are
+  often UTF-16. A copy whose
   folder is missing gets facts from the library only, and the verdict notes "folder not found".
 - EDITION-COMPARE-5: `EditionVerdict.sure` MUST be true only when every copy's resulting
   title (album + suggested suffix) differs from every other copy's, and no copy has two
@@ -238,7 +240,7 @@ automatically.
 - [x] `core/editions.py`: models, rules loader, `compare`; tests per behavior and a
       Hypothesis property (EDITION-COMPARE-1: same input, same verdict; suffix not added
       twice).
-- [ ] Worker facts gathering (bounded, read-only) and verdict on duplicate decisions.
+- [x] Worker facts gathering (bounded, read-only) and verdict on duplicate decisions.
 - [ ] `edition.compare` AI task and the automatic mode.
 - [ ] API route, decision `suffixes`, post-keep ChangeSets.
 - [ ] Edition panel in `ImportDecisionView.tsx`; vitest and Playwright.

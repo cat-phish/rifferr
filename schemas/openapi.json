@@ -2812,6 +2812,63 @@
         "title": "Concern",
         "type": "object"
       },
+      "CopyVerdict": {
+        "additionalProperties": false,
+        "properties": {
+          "copy": {
+            "title": "Copy",
+            "type": "string"
+          },
+          "distinguishing": {
+            "items": {
+              "$ref": "#/components/schemas/SignalHit"
+            },
+            "title": "Distinguishing",
+            "type": "array"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "shared": {
+            "items": {
+              "$ref": "#/components/schemas/SignalHit"
+            },
+            "title": "Shared",
+            "type": "array"
+          },
+          "suffix": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suffix"
+          }
+        },
+        "required": [
+          "copy"
+        ],
+        "title": "CopyVerdict",
+        "type": "object"
+      },
       "CoverDecided": {
         "additionalProperties": false,
         "description": "``job_id`` is the worker job that sets the cover (``choose``); ``None`` otherwise.",
@@ -3638,6 +3695,123 @@
           "entries"
         ],
         "title": "DuplicateGroup",
+        "type": "object"
+      },
+      "EditionAI": {
+        "additionalProperties": false,
+        "properties": {
+          "confidence": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence",
+            "type": "number"
+          },
+          "copy": {
+            "title": "Copy",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "reason": {
+            "maxLength": 300,
+            "title": "Reason",
+            "type": "string"
+          },
+          "suffix": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suffix"
+          }
+        },
+        "required": [
+          "copy",
+          "label",
+          "suffix",
+          "confidence",
+          "reason"
+        ],
+        "title": "EditionAI",
+        "type": "object"
+      },
+      "EditionVerdict": {
+        "additionalProperties": false,
+        "properties": {
+          "ai": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/EditionAI"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai"
+          },
+          "ai_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Error"
+          },
+          "copies": {
+            "items": {
+              "$ref": "#/components/schemas/CopyVerdict"
+            },
+            "title": "Copies",
+            "type": "array"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "sure": {
+            "default": false,
+            "title": "Sure",
+            "type": "boolean"
+          }
+        },
+        "title": "EditionVerdict",
         "type": "object"
       },
       "ErrorBody": {
@@ -4664,6 +4838,17 @@
             },
             "title": "Duplicates",
             "type": "array"
+          },
+          "edition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EditionVerdict"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Kind duplicate: how the copies differ, by the profile's edition rules (EDITION-COMPARE-6); null without rules"
           },
           "error": {
             "anyOf": [
@@ -9340,6 +9525,35 @@
           }
         },
         "title": "ShowFields",
+        "type": "object"
+      },
+      "SignalHit": {
+        "additionalProperties": false,
+        "properties": {
+          "evidence": {
+            "title": "Evidence",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "priority": {
+            "title": "Priority",
+            "type": "integer"
+          },
+          "signal": {
+            "title": "Signal",
+            "type": "string"
+          }
+        },
+        "required": [
+          "signal",
+          "label",
+          "priority",
+          "evidence"
+        ],
+        "title": "SignalHit",
         "type": "object"
       },
       "Stamp": {

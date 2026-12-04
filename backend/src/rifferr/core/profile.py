@@ -293,6 +293,18 @@ VarName = Annotated[str, Field(pattern=VAR_NAME_PATTERN)]
 SecretRefField = Annotated[SecretRef, BeforeValidator(SecretRef.parse)]
 
 
+class EditionSettings(BaseModel):
+    """``editions:`` (F-EDITION-COMPARE)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    rules: str | None = Field(
+        default=None,
+        description="Edition rules file, relative to the profile folder; unset: no edition "
+        "verdict on duplicate decisions (EDITION-COMPARE-6)",
+    )
+
+
 class ProfileFile(BaseModel):
     """The contents of ``profile.yaml`` (PROFILE-2)."""
 
@@ -309,6 +321,7 @@ class ProfileFile(BaseModel):
     covers: CoverSettings = Field(default_factory=CoverSettings)
     choices: ChoiceSettings = Field(default_factory=ChoiceSettings)
     ai: AISettings = Field(default_factory=AISettings)
+    editions: EditionSettings = Field(default_factory=EditionSettings)
     vars: dict[VarName, Annotated[str, Field(strict=True)]] = Field(default_factory=dict[str, str])
     secrets: dict[str, SecretRefField] = Field(default_factory=dict[str, SecretRef])
     timezone: str | None = Field(default=None, description="IANA time zone; default: system")
