@@ -1,0 +1,41 @@
+# Edition compare rules (F-EDITION-COMPARE): what tells two copies of one album apart, and
+# the album title suffix each difference gets. Point the profile at this file:
+#
+#   editions:
+#     rules: rules/editions.yaml
+#
+# A signal *distinguishes* a copy when it fires for that copy and no other. The copy's
+# suggested label is its highest-priority distinguishing signal; `suffix` turns the label
+# into the title suffix. Condition kinds: folder, files, log (regexes); field {name: regex};
+# higher <field>; more_tracks <n>; differs <field>; any / all.
+suffix: " ({label})"
+# Files beside the audio whose text the `log` conditions read (at most 20, 64 KiB each).
+logs: ["*.log", "*.txt", "*.nfo"]
+guidance: editions-guidance.md   # for the AI (Ask AI); optional
+signals:
+  # The vinyl suffix as the author names it (C-FOLDER-FACTS, 2026-12-03). Rip notes describe
+  # the turntable chain, often without the word "vinyl". "phono" counts only as "phono
+  # pre(amp)": alone it matches "Phonographic Copyright" in CD notes. 24-bit is never a
+  # title suffix: it belongs in folder names only (B-046).
+  - name: vinyl
+    label: Vinyl
+    priority: 30
+    when:
+      any:
+        - log: '(?i)turntable|cartridge|\bphono[ -]?pre(amp)?\b|tonearm|armwand|moving (magnet|coil)|stylus|needle ?drop'
+        - folder: '(?i)\bvinyl\b'
+  - name: deluxe
+    label: Deluxe Edition
+    priority: 20
+    when:
+      any:
+        - folder: '(?i)\b(deluxe|expanded|anniversary)\b'
+        - field: { albumdisambig: '(?i)deluxe|expanded|anniversary' }
+        - more_tracks: 3
+  - name: remaster
+    label: Remaster
+    priority: 10
+    when:
+      any:
+        - folder: '(?i)remaster'
+        - field: { albumdisambig: '(?i)remaster' }

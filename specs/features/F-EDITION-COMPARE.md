@@ -227,9 +227,15 @@ automatically.
    instead of its own `files` and `log` condition kinds, so there is one file reader? That
    needs C-FOLDER-FACTS approved first, plus a way to compute folder facts for a folder that
    isn't imported yet.
+   **Implementation note (2026-12-03):** the condition kinds stay as specified, so a folder
+   not yet imported can be compared; the worker reuses the folder-facts file reader
+   (`backends/localfs.py`), so there is still one bounded reader. Reply here to change it.
+5. `differs` compares one copy with all the others, so with exactly two copies it fires on
+   both and lands under *shared*. It only distinguishes among three or more copies. Is that
+   what you want, or should a two-copy `differs` count for the subject (the new import)?
 
 ## Tasks
-- [ ] `core/editions.py`: models, rules loader, `compare`; tests per behavior and a
+- [x] `core/editions.py`: models, rules loader, `compare`; tests per behavior and a
       Hypothesis property (EDITION-COMPARE-1: same input, same verdict; suffix not added
       twice).
 - [ ] Worker facts gathering (bounded, read-only) and verdict on duplicate decisions.
