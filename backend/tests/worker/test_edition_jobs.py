@@ -107,6 +107,7 @@ async def test_EDITION_COMPARE_9_ai_failure_is_a_note(h: Harness) -> None:
 
 async def test_EDITION_COMPARE_9_no_ai_configured_is_a_note(no_ai: Harness) -> None:
     await no_ai.duplicate()
+    assert no_ai.decision().edition.ai_available is False  # type: ignore[union-attr]
     await no_ai.compare("ai")
     assert no_ai.decision().edition.ai_error == "no AI provider is set up"  # type: ignore[union-attr]
 
@@ -125,6 +126,7 @@ async def test_EDITION_COMPARE_9_unsure_asks_on_its_own(unsure: Harness) -> None
 
 async def test_EDITION_COMPARE_9_unsure_leaves_a_sure_verdict_alone(unsure: Harness) -> None:
     await unsure.duplicate("D [Vinyl]")
+    assert unsure.decision().edition.ai_available  # type: ignore[union-attr]
     assert unsure.decision().edition.sure  # type: ignore[union-attr]
     assert unsure.fake.requests == []
 

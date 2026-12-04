@@ -648,6 +648,9 @@ class Worker:
             decision.candidates = list(question.candidates)
             decision.duplicates = list(question.duplicates)
             decision.error = None
+            # A new question: to the bottom of the queue, not under the pointer that
+            # just answered the old one (IMPORT-UI-21; author, 2026-12-03)
+            decision.created_at = datetime.now(UTC)
             self._attach_edition(decision)
             self.imports.release(decision)
             emit(
@@ -740,6 +743,7 @@ class Worker:
         verdict = decision.edition
         if verdict is None or verdict.error is not None:
             return
+        decision.edition = verdict.model_copy(update={"ai_available": settings.ai.configured})
         mode = settings.ai.editions.mode
         if settings.ai.configured and (mode == "always" or (mode == "unsure" and not verdict.sure)):
             # A job of its own: the AI never holds the lane (EDITION-COMPARE-9)
@@ -775,6 +779,7 @@ class Worker:
                 verdict = verdict.model_copy(
                     update={"ai": before.ai, "ai_request": before.ai_request}
                 )
+        verdict = verdict.model_copy(update={"ai_available": settings.ai.configured})
         fresh = self.imports.get(decision_id)
         if fresh is not None and fresh.state == "pending":
             fresh.edition = verdict

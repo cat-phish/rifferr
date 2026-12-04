@@ -211,6 +211,9 @@ class EditionVerdict(BaseModel):
         default=None, description="What the AI was sent, for the renames it suggests (AI-CORE-18)"
     )
     error: str | None = None
+    ai_available: bool = Field(
+        default=False, description="An AI provider is set up, so Ask AI works (EDITION-COMPARE-9)"
+    )
 
 
 # --- evaluation --------------------------------------------------------------------------

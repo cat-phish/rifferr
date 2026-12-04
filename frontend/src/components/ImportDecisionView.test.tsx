@@ -345,3 +345,105 @@ test("IMPORT_UI_22 remove old asks first and names the albums it deletes", async
     ]);
   });
 });
+
+function editionDuplicate(edition: Partial<S["EditionVerdict"]>) {
+  return decision({
+    kind: "duplicate",
+    candidates: [candidate("c1", 0.05)],
+    duplicates: [
+      { id: "a9", path: "/music/Band/Live", fields: { albumartist: "Band", album: "Live" } },
+    ],
+    edition: {
+      copies: [
+        {
+          copy: "new",
+          distinguishing: [
+            { signal: "vinyl", label: "Vinyl", priority: 30, evidence: "vinyl_txt: 1" },
+          ],
+          shared: [],
+          label: "Vinyl",
+          suffix: " (Vinyl)",
+          notes: [],
+        },
+        { copy: "a9", distinguishing: [], shared: [], label: null, suffix: null, notes: [] },
+      ],
+      sure: true,
+      ai_available: true,
+      ...edition,
+    },
+  });
+}
+
+test("EDITION_COMPARE_10 panel shows signals, prefilled suffixes, and keep sends them", async () => {
+  const { calls } = setup(editionDuplicate({}));
+  renderApp("/review?profile=main");
+  const panel = await screen.findByTestId("edition-panel");
+  expect(within(panel).getByTestId("edition-sure")).toBeInTheDocument();
+  expect(within(panel).getByTestId("edition-copy-new")).toHaveTextContent("Vinyl: vinyl_txt: 1");
+  const newSuffix = within(panel).getByRole("textbox", { name: /New folder/ });
+  expect(newSuffix).toHaveValue(" (Vinyl)");
+  const oldSuffix = within(panel).getByRole("textbox", { name: /Band - Live/ });
+  fireEvent.change(oldSuffix, { target: { value: " (CD)" } });
+  fireEvent.click(screen.getByRole("button", { name: "Keep both" }));
+  await waitFor(() => {
+    expect(bodies(calls, "/api/imports/d1/decision")).toEqual([
+      {
+        action: "keep",
+        candidate_id: null,
+        note: null,
+        suffixes: { new: " (Vinyl)", a9: " (CD)" },
+      },
+    ]);
+  });
+});
+
+test("EDITION_COMPARE_10 unsure verdict, AI answer prefills, Ask AI posts", async () => {
+  const d = editionDuplicate({
+    sure: false,
+    reason: "no signal tells the copies apart",
+    ai: [
+      {
+        copy: "new",
+        label: "Deluxe Edition",
+        suffix: " (Deluxe Edition)",
+        confidence: 0.7,
+        reason: "14 tracks",
+      },
+    ],
+  });
+  const { calls } = setup(d, { "POST /api/imports/d1/edition": () => ({ job_id: "j3" }) });
+  renderApp("/review?profile=main");
+  const panel = await screen.findByTestId("edition-panel");
+  expect(within(panel).getByTestId("edition-unsure")).toHaveTextContent("no signal tells");
+  expect(within(panel).getByTestId("edition-ai-answer")).toHaveTextContent(
+    "Deluxe Edition: 14 tracks",
+  );
+  expect(within(panel).getByRole("textbox", { name: /New folder/ })).toHaveValue(
+    " (Deluxe Edition)",
+  );
+  fireEvent.click(within(panel).getByRole("button", { name: "Ask AI again" }));
+  await waitFor(() => {
+    expect(bodies(calls, "/api/imports/d1/edition")).toEqual([{ source: "ai" }]);
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+  await waitFor(() => {
+    expect(bodies(calls, "/api/imports/d1/decision")).toEqual([
+      { action: "skip", candidate_id: null, note: null },
+    ]);
+  });
+});
+
+test("EDITION_COMPARE_10 no rules: no panel; no AI: no Ask AI; rules error shown", async () => {
+  setup(editionDuplicate({ ai_available: false, error: "rules/editions.yaml: bad", copies: [] }));
+  renderApp("/review?profile=main");
+  const panel = await screen.findByTestId("edition-panel");
+  expect(within(panel).getByTestId("edition-error")).toHaveTextContent("bad");
+  expect(within(panel).queryByRole("button", { name: /Ask AI/ })).not.toBeInTheDocument();
+});
+
+test("EDITION_COMPARE_6 a duplicate without a verdict shows no panel", async () => {
+  setup({ ...editionDuplicate({}), edition: null });
+  renderApp("/review?profile=main");
+  await screen.findByTestId("duplicates");
+  expect(screen.queryByTestId("edition-panel")).not.toBeInTheDocument();
+});

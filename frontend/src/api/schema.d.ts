@@ -3446,6 +3446,12 @@ export interface components {
         EditionVerdict: {
             /** Ai */
             ai?: components["schemas"]["EditionAI"][] | null;
+            /**
+             * Ai Available
+             * @description An AI provider is set up, so Ask AI works (EDITION-COMPARE-9)
+             * @default false
+             */
+            ai_available: boolean;
             /** Ai Error */
             ai_error?: string | null;
             /** @description What the AI was sent, for the renames it suggests (AI-CORE-18) */

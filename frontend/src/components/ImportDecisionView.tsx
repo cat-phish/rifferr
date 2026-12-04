@@ -25,6 +25,7 @@ import { HeaderActions } from "./HeaderActions";
 import { MatchBadge, Penalties, type MatchThresholds } from "./MatchBadge";
 import { NoteField } from "./NoteField";
 import { jobOf, useMarkDecided } from "./Decided";
+import { EditionPanel, filledSuffixes, suggestedSuffixes } from "./EditionPanel";
 
 type Action = "candidate" | "asis" | "skip" | "keep" | "remove" | "merge";
 
@@ -70,6 +71,10 @@ export function ImportDecisionView({ decision }: { decision: ImportDecision }) {
   const [selected, setSelected] = useState<string | null>(candidates[0]?.id ?? null);
   const [note, setNote] = useState("");
   const [confirmRemove, setConfirmRemove] = useState(false);
+  // Typed suffixes win; untouched copies follow the verdict, so an AI answer fills them in.
+  const [typed, setTyped] = useState<Record<string, string>>({});
+  const suffixes = { ...suggestedSuffixes(decision.edition), ...typed };
+  const filled = filledSuffixes(suffixes);
   const chosen = candidates.find((c) => c.id === selected) ?? null;
   const thresholds = decision.match_thresholds ?? null;
   const refresh = () => void queryClient.invalidateQueries({ queryKey: ["review"] });
@@ -83,6 +88,8 @@ export function ImportDecisionView({ decision }: { decision: ImportDecision }) {
             action,
             candidate_id: action === "candidate" ? selected : null,
             note: note.trim() === "" ? null : note.trim(),
+            // Only Keep both carries suffixes (EDITION-COMPARE-11), and only filled-in ones.
+            ...(action === "keep" && filled !== null ? { suffixes: filled } : {}),
           },
         }),
       ),
@@ -137,7 +144,17 @@ export function ImportDecisionView({ decision }: { decision: ImportDecision }) {
       )}
       <FolderItems decision={decision} />
       {decision.kind === "duplicate" ? (
-        <Duplicates decision={decision} />
+        <Stack gap={6}>
+          <Duplicates decision={decision} />
+          <EditionPanel
+            decision={decision}
+            suffixes={suffixes}
+            onSuffix={(copy, value) => {
+              setTyped((t) => ({ ...t, [copy]: value }));
+            }}
+            disabled={busy || decide.isSuccess}
+          />
+        </Stack>
       ) : (
         <Grid gap="md">
           <Grid.Col span={{ base: 12, md: chosen ? 5 : 12 }}>

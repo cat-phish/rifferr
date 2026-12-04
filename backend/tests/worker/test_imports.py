@@ -417,6 +417,7 @@ async def test_IMPORT_UI_21_applied_match_that_duplicates_becomes_a_duplicate_de
     assert await h.job_done(job) == "succeeded"
     again = h.decision()
     assert (again.state, again.kind, again.error) == ("pending", "duplicate", None)
+    assert again.created_at > decision.created_at  # queued at the bottom again
     assert [c.id for c in again.candidates] == ["MusicBrainz:b1"]
     assert [d.fields["album"] for d in again.duplicates] == ["b-folder"]
     job = await h.supervisor.decide_import(again.id, "keep", by="ui")

@@ -254,6 +254,8 @@ automatically.
 - [x] Worker facts gathering (bounded, read-only) and verdict on duplicate decisions.
 - [x] `edition.compare` AI task and the automatic mode.
 - [x] API route, decision `suffixes`, post-keep ChangeSets.
-- [ ] Edition panel in `ImportDecisionView.tsx`; vitest and Playwright.
-- [ ] `examples/rules/editions.yaml`, `examples/rules/editions-guidance.md`; regenerate
+- [x] Edition panel in `ImportDecisionView.tsx`; vitest.
+- [ ] Playwright test for the Edition panel.
+- [ ] Settings page control for `ai.editions.mode` (EDITION-COMPARE-9); profile.yaml works now.
+- [x] `examples/rules/editions.yaml`, `examples/rules/editions-guidance.md`; regenerate
       the schemas and the TS client.
