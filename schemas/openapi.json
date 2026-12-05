@@ -978,6 +978,14 @@
             "title": "Albums",
             "type": "array"
           },
+          "force": {
+            "description": "Changed files to move back anyway, of any of the albums (UNDO-STEP-3)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Force",
+            "type": "array"
+          },
           "start_over": {
             "default": false,
             "title": "Start Over",
@@ -1015,6 +1023,7 @@
         "additionalProperties": false,
         "properties": {
           "jobs": {
+            "description": "One job per album sent back, in the order asked",
             "items": {
               "type": "string"
             },

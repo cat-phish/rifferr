@@ -2662,6 +2662,11 @@ export interface components {
             /** Albums */
             albums: components["schemas"]["AlbumRef"][];
             /**
+             * Force
+             * @description Changed files to move back anyway, of any of the albums (UNDO-STEP-3)
+             */
+            force?: string[];
+            /**
              * Start Over
              * @default false
              */
@@ -2678,7 +2683,10 @@ export interface components {
         };
         /** BulkReopenOut */
         BulkReopenOut: {
-            /** Jobs */
+            /**
+             * Jobs
+             * @description One job per album sent back, in the order asked
+             */
             jobs: string[];
             /** Skipped */
             skipped: components["schemas"]["SkippedAlbum"][];

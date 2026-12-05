@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, ok } from "../api/client";
 import type { components } from "../api/schema";
+import { useEventStream } from "../hooks/useEventStream";
 import { useProfile } from "../hooks/useProfile";
 import { tc } from "../theme";
 
@@ -34,6 +35,115 @@ function useRefresh() {
   };
 }
 
+interface JobDone {
+  job_id?: string;
+  state?: string;
+  error?: string | null;
+  result?: unknown;
+}
+
+type Sent = AlbumAt & { job: string };
+
+const albumKey = (a: { run_id: string; album_id: string }) => `${a.run_id}:${a.album_id}`;
+
+type Done = Record<string, JobDone>;
+
+/** Keeps ``job.finished`` events by job id while ``on``; each one refreshes the queue. */
+function useJobsDone(
+  on: boolean,
+  setDone: (update: (d: Done) => Done) => void,
+  refresh: () => void,
+): void {
+  useEventStream<{ data: JobDone }>(on ? "/api/events" : null, {
+    types: ["job.finished"],
+    onEvent: (_type, event) => {
+      const id = event.data.job_id;
+      if (id === undefined) return;
+      setDone((d) => ({ ...d, [id]: event.data }));
+      refresh();
+    },
+  });
+}
+
+function changedFiles(d: JobDone | undefined): string[] {
+  const files = (d?.result as { changed_files?: unknown } | null | undefined)?.changed_files;
+  return Array.isArray(files) ? files.map(String) : [];
+}
+
+function outcome(sent: readonly Sent[], done: Done) {
+  if (sent.length === 0) return "none";
+  if (sent.some((s) => done[s.job] === undefined)) return "pending";
+  return sent.every((s) => done[s.job]?.state === "succeeded") ? "ok" : "failed";
+}
+
+/** How the queued send-backs went (UNDO-STEP-3): each one that stopped says why; one
+ * stopped by files changed since a move can go back anyway (LIBRARY-MOVE-15). */
+function SentBack({
+  sent,
+  done,
+  forcing,
+  onForce,
+}: {
+  sent: readonly Sent[];
+  done: Done;
+  forcing: boolean;
+  onForce: (albums: AlbumAt[], files: string[]) => void;
+}) {
+  const finished = sent.filter((s) => done[s.job] !== undefined);
+  if (finished.length < sent.length)
+    return (
+      <Text size="sm" c="dimmed" data-testid="undo-sending">
+        Sending back… {String(finished.length)} of {String(sent.length)} done
+      </Text>
+    );
+  const failed = sent.filter((s) => done[s.job]?.state !== "succeeded");
+  if (failed.length === 0) return null;
+  const forceable = failed.filter((s) => changedFiles(done[s.job]).length > 0);
+  return (
+    <Alert color="orange" data-testid="undo-failed">
+      <Text size="sm">
+        {String(failed.length)} not sent back, {String(sent.length - failed.length)} sent back:
+      </Text>
+      <List size="sm" style={{ maxHeight: 200, overflowY: "auto" }}>
+        {failed.map((s) => {
+          const files = changedFiles(done[s.job]).length;
+          return (
+            <List.Item key={s.job}>
+              {s.label}:{" "}
+              {files > 0
+                ? `${String(files)} file${files === 1 ? "" : "s"} changed since they were moved`
+                : (done[s.job]?.error ?? "failed")}
+            </List.Item>
+          );
+        })}
+      </List>
+      {forceable.length > 0 && (
+        <>
+          <Text size="sm" mt="xs">
+            A changed file's content is not what was moved, for example because a later step rewrote
+            its tags. Sending back anyway moves those files back as they are now.
+          </Text>
+          <Button
+            size="xs"
+            color="orange"
+            mt="xs"
+            loading={forcing}
+            data-testid="undo-force"
+            onClick={() => {
+              onForce(
+                forceable,
+                forceable.flatMap((s) => changedFiles(done[s.job])),
+              );
+            }}
+          >
+            Send {forceable.length === 1 ? "it" : String(forceable.length)} back anyway
+          </Button>
+        </>
+      )}
+    </Alert>
+  );
+}
+
 /** "Undo from here…": send one album back to a step it passed, its changes from there on
  * undone (UNDO-STEP-1, -4); the first item starts it over (UNDO-STEP-5). */
 export function UndoAlbumMenu({
@@ -53,7 +163,12 @@ export function UndoAlbumMenu({
     currentProblem: string | null;
   } | null>(null);
   const [useCurrent, setUseCurrent] = useState(true);
+  const [sent, setSent] = useState<Sent[]>([]);
+  const [done, setDone] = useState<Done>({});
   const refresh = useRefresh();
+  // Open until every send-back succeeded; heard from before the POST, which a job can beat.
+  const modalOpen = step !== null && outcome(sent, done) !== "ok";
+  useJobsDone(modalOpen, setDone, refresh);
   const targets = useQuery({
     queryKey: ["reopen-targets", runId, album],
     enabled: opened,
@@ -66,18 +181,27 @@ export function UndoAlbumMenu({
       ),
   });
   const reopen = useMutation({
-    mutationFn: async ({ to, current }: { to: string; current: boolean }) =>
+    mutationFn: async ({
+      to,
+      current,
+      force,
+    }: {
+      to: string;
+      current: boolean;
+      force?: string[];
+    }) =>
       ok(
         await api.POST("/api/runs/{run_id}/lanes/{album_id}/reopen", {
           params: { path: { run_id: runId, album_id: album } },
-          body: { to_step: to, workflow: current ? "current" : "stored" },
+          body: { to_step: to, workflow: current ? "current" : "stored", ...(force && { force }) },
         }),
       ),
-    onSuccess: () => {
-      setStep(null);
+    onSuccess: ({ job_id }) => {
+      setSent([{ run_id: runId, album_id: album, label, job: job_id }]);
       refresh();
     },
   });
+  const current = !!targets.data?.workflow_changed && useCurrent && !step?.currentProblem;
   const steps = targets.data?.steps ?? [];
   const problem = targets.data?.problem ?? null;
   return (
@@ -105,6 +229,7 @@ export function UndoAlbumMenu({
               data-testid={s.start_over ? "undo-start-over" : `undo-from-${s.id}`}
               onClick={() => {
                 reopen.reset();
+                setSent([]);
                 setUseCurrent(true);
                 setStep({
                   id: s.id,
@@ -123,7 +248,7 @@ export function UndoAlbumMenu({
         </Menu.Dropdown>
       </Menu>
       <Modal
-        opened={step !== null}
+        opened={modalOpen}
         onClose={() => {
           setStep(null);
         }}
@@ -146,16 +271,21 @@ export function UndoAlbumMenu({
               {reopen.error.message}
             </Text>
           )}
+          <SentBack
+            sent={sent}
+            done={done}
+            forcing={reopen.isPending}
+            onForce={(_albums, force) => {
+              if (step) reopen.mutate({ to: step.id, current, force });
+            }}
+          />
           <Group justify="flex-end">
             <Button
               loading={reopen.isPending}
+              disabled={sent.length > 0}
               data-testid="undo-album-confirm"
               onClick={() => {
-                if (step)
-                  reopen.mutate({
-                    to: step.id,
-                    current: !!targets.data?.workflow_changed && useCurrent && !step.currentProblem,
-                  });
+                if (step) reopen.mutate({ to: step.id, current });
               }}
             >
               {step?.startOver ? "Start over" : "Undo and send back"}
@@ -268,7 +398,11 @@ export function BulkUndoMenu({
   const [opened, setOpened] = useState(false);
   const [step, setStep] = useState<string | null>(null);
   const [useCurrent, setUseCurrent] = useState(true);
+  const [sent, setSent] = useState<Sent[]>([]);
+  const [done, setDone] = useState<Done>({});
   const refresh = useRefresh();
+  const modalOpen = step !== null && outcome(sent, done) !== "ok";
+  useJobsDone(modalOpen, setDone, refresh);
   const refs = albums.map((a) => ({ run_id: a.run_id, album_id: a.album_id }));
   const check = useQuery({
     queryKey: ["reopen-check", refs],
@@ -277,22 +411,43 @@ export function BulkUndoMenu({
     queryFn: async () => ok(await api.POST("/api/reopen/check", { body: { albums: refs } })),
   });
   const reopen = useMutation({
-    mutationFn: async (to: string) => {
-      const workflow = check.data?.workflow_changed && useCurrent ? "current" : "stored";
-      return ok(
+    mutationFn: async ({
+      to,
+      these = albums,
+      force = [],
+    }: {
+      to: string;
+      these?: readonly AlbumAt[];
+      force?: string[];
+    }) => {
+      const workflow: "current" | "stored" =
+        check.data?.workflow_changed && useCurrent ? "current" : "stored";
+      const unique = [...new Map(these.map((a) => [albumKey(a), a])).values()];
+      const body = {
+        albums: unique.map((a) => ({ run_id: a.run_id, album_id: a.album_id })),
+        workflow,
+        force,
+      };
+      const out = ok(
         await api.POST("/api/reopen", {
           body:
             to === START_OVER
-              ? { albums: refs, start_over: true, workflow }
-              : { albums: refs, start_over: false, to_step: to, workflow },
+              ? { ...body, start_over: true }
+              : { ...body, start_over: false, to_step: to },
         }),
       );
+      const skipped = new Set(out.skipped.map(albumKey));
+      // jobs come in the order asked, the skipped albums left out
+      const queued = unique.filter((a) => !skipped.has(albumKey(a)));
+      return { out, fresh: queued.map((a, i) => ({ ...a, job: out.jobs[i] ?? "" })) };
     },
-    onSuccess: (out) => {
+    onSuccess: ({ fresh }) => {
+      const again = new Set(fresh.map(albumKey));
+      setSent((prev) => [...prev.filter((p) => !again.has(albumKey(p))), ...fresh]);
       refresh();
-      if (out.skipped.length === 0) setStep(null);
     },
   });
+  const skippedNow = reopen.data?.out.skipped ?? [];
   const n = String(albums.length - (check.data?.blocked.length ?? 0));
   const steps = check.data?.steps ?? [];
   if (albums.length === 0) return null;
@@ -320,6 +475,7 @@ export function BulkUndoMenu({
               data-testid="undo-bulk-start-over"
               onClick={() => {
                 reopen.reset();
+                setSent([]);
                 setUseCurrent(true);
                 setStep(START_OVER);
               }}
@@ -334,6 +490,7 @@ export function BulkUndoMenu({
                 data-testid={`undo-bulk-from-${s}`}
                 onClick={() => {
                   reopen.reset();
+                  setSent([]);
                   setUseCurrent(true);
                   setStep(s);
                 }}
@@ -344,8 +501,9 @@ export function BulkUndoMenu({
         </Menu.Dropdown>
       </Menu>
       <Modal
-        opened={step !== null}
+        opened={modalOpen || skippedNow.length > 0}
         onClose={() => {
+          reopen.reset();
           setStep(null);
         }}
         title={
@@ -375,11 +533,11 @@ export function BulkUndoMenu({
               <List.Item key={`${a.run_id}:${a.album_id}`}>{a.label}</List.Item>
             ))}
           </List>
-          {reopen.data && reopen.data.skipped.length > 0 && (
+          {skippedNow.length > 0 && (
             <Alert color="orange" data-testid="undo-bulk-skipped">
-              {String(reopen.data.jobs.length)} sent back. Not sent back:
+              {String(reopen.data?.out.jobs.length ?? 0)} queued. Not sent back:
               <List size="sm">
-                {reopen.data.skipped.map((s) => (
+                {skippedNow.map((s) => (
                   <List.Item key={`${s.run_id}:${s.album_id}`}>
                     {s.label}: {s.reason}
                   </List.Item>
@@ -392,13 +550,21 @@ export function BulkUndoMenu({
               {reopen.error.message}
             </Text>
           )}
+          <SentBack
+            sent={sent}
+            done={done}
+            forcing={reopen.isPending}
+            onForce={(these, force) => {
+              if (step) reopen.mutate({ to: step, these, force });
+            }}
+          />
           <Group justify="flex-end">
             <Button
               loading={reopen.isPending}
-              disabled={reopen.isSuccess}
+              disabled={sent.length > 0 || reopen.isSuccess}
               data-testid="undo-bulk-confirm"
               onClick={() => {
-                if (step) reopen.mutate(step);
+                if (step) reopen.mutate({ to: step });
               }}
             >
               {step === START_OVER ? "Start over" : "Undo and send back"}

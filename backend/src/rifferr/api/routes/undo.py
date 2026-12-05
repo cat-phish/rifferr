@@ -343,6 +343,10 @@ class BulkReopenBody(_Model):
     albums: list[AlbumRef] = Field(min_length=1, max_length=500)
     to_step: str | None = None
     start_over: bool = False
+    force: list[str] = Field(
+        default_factory=list[str],
+        description="Changed files to move back anyway, of any of the albums (UNDO-STEP-3)",
+    )
     workflow: WorkflowChoice = Field(default="stored", description=WORKFLOW_DOC)
 
 
@@ -354,7 +358,7 @@ class SkippedAlbum(_Model):
 
 
 class BulkReopenOut(_Model):
-    jobs: list[str]
+    jobs: list[str] = Field(description="One job per album sent back, in the order asked")
     skipped: list[SkippedAlbum]
 
 
@@ -437,7 +441,9 @@ async def bulk_reopen(body: BulkReopenBody, state: State) -> BulkReopenOut:
         if problem is None and to is not None:
             try:
                 jobs.append(
-                    await _reopen(state, album.run_id, album.album_id, to, [], current=current)
+                    await _reopen(
+                        state, album.run_id, album.album_id, to, body.force, current=current
+                    )
                 )
                 continue
             except ApiError as exc:

@@ -1,8 +1,8 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { RouterProvider, createMemoryRouter } from "react-router";
 import { expect, test } from "vitest";
 import { Providers, newQueryClient } from "../providers";
-import { mockApi, renderApp } from "../test-utils";
+import { FakeEventSource, mockApi, renderApp } from "../test-utils";
 import { BulkUndoMenu, UndoAlbumMenu } from "./UndoAlbum";
 
 const PROFILES = [{ name: "main", error: null, beets: null }];
@@ -212,6 +212,100 @@ test("UNDO_STEP_17 a changed workflow file is used by default, unless the step c
     expect(calls.filter((c) => c.method === "POST").at(-1)?.body).toEqual({
       to_step: "kind",
       workflow: "current",
+    });
+  });
+});
+
+test("UNDO_STEP_3 a send-back stopped by changed files is reported and can go back anyway", async () => {
+  const { calls } = mockApi({
+    "POST /api/reopen/check": () => ({ steps: ["kind"], blocked: [] }),
+    "POST /api/reopen": (call) => ({
+      status: 202,
+      body: {
+        jobs: (call.body as { force: string[] }).force.length > 0 ? ["j3"] : ["j1", "j2"],
+        skipped: [],
+      },
+    }),
+  });
+  const router = createMemoryRouter(
+    [
+      {
+        path: "*",
+        element: (
+          <BulkUndoMenu
+            albums={["A", "B"].map((l, n) => ({
+              run_id: "r1",
+              album_id: `a${String(n + 1)}`,
+              label: l,
+            }))}
+          />
+        ),
+      },
+    ],
+    { initialEntries: ["/?profile=main"] },
+  );
+  render(
+    <Providers client={newQueryClient()} env="test">
+      <RouterProvider router={router} />
+    </Providers>,
+  );
+  fireEvent.click(screen.getByTestId("undo-bulk"));
+  fireEvent.click(await screen.findByTestId("undo-bulk-start-over"));
+  fireEvent.click(await screen.findByTestId("undo-bulk-confirm"));
+  expect((await screen.findByTestId("undo-sending")).textContent).toContain("0 of 2 done");
+  const events = FakeEventSource.last("/api/events");
+  act(() => {
+    events.emit("job.finished", { data: { job_id: "j1", state: "succeeded" } });
+    events.emit("job.finished", {
+      data: {
+        job_id: "j2",
+        state: "failed",
+        error: "undo stopped at journal entry e1",
+        result: { changed_files: ["/m/B/1.flac", "/m/B/2.flac"] },
+      },
+    });
+  });
+  expect((await screen.findByTestId("undo-failed")).textContent).toContain(
+    "B: 2 files changed since they were moved",
+  );
+  fireEvent.click(screen.getByTestId("undo-force"));
+  await waitFor(() => {
+    expect(calls.filter((c) => c.path === "/api/reopen").at(-1)?.body).toMatchObject({
+      albums: [{ run_id: "r1", album_id: "a2" }],
+      start_over: true,
+      force: ["/m/B/1.flac", "/m/B/2.flac"],
+    });
+  });
+  expect((await screen.findByTestId("undo-sending")).textContent).toContain("1 of 2 done");
+  act(() => {
+    events.emit("job.finished", { data: { job_id: "j3", state: "succeeded" } });
+  });
+  await waitFor(() => {
+    expect(screen.queryByTestId("undo-bulk-confirm")).toBeNull();
+  });
+});
+
+test("UNDO_STEP_3 one album's stopped send-back can go back anyway", async () => {
+  const { calls } = mockApi({
+    [`GET ${REOPEN}`]: () => ({ steps: [{ id: "kind", start_over: true }], problem: null }),
+    [`POST ${REOPEN}`]: () => ({ status: 202, body: { job_id: "j1" } }),
+  });
+  menu();
+  fireEvent.click(screen.getByTestId("undo-album"));
+  fireEvent.click(await screen.findByTestId("undo-start-over"));
+  fireEvent.click(await screen.findByTestId("undo-album-confirm"));
+  await screen.findByTestId("undo-sending");
+  act(() => {
+    FakeEventSource.last("/api/events").emit("job.finished", {
+      data: { job_id: "j1", state: "failed", result: { changed_files: ["/m/1.mp3"] } },
+    });
+  });
+  fireEvent.click(await screen.findByTestId("undo-force"));
+  await waitFor(() => {
+    expect(calls.filter((c) => c.method === "POST").at(-1)?.body).toEqual({
+      to_step: "kind",
+      workflow: "stored",
+      force: ["/m/1.mp3"],
     });
   });
 });

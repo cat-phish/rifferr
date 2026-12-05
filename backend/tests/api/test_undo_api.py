@@ -161,6 +161,21 @@ async def test_UNDO_STEP_11_bulk_reopen_queues_each_album_and_lists_the_rest(api
     }
 
 
+async def test_UNDO_STEP_3_bulk_reopen_passes_force_and_keeps_album_order(api: Api) -> None:
+    run = run_with(api, Lane("album-1", "X - One", "done", None, steps=DONE))
+    AppLanes(api.state.db).save(run, [Lane("album-2", "X - Two", "done", None, steps=DONE)])
+    albums = [{"run_id": run, "album_id": a} for a in ("album-2", "album-1")]
+    r = await api.client.post(
+        "/api/reopen", json={"albums": albums, "start_over": True, "force": ["/m/a.flac"]}
+    )
+    assert r.status_code == 202
+    jobs = [api.state.db.job(j) for j in r.json()["jobs"]]
+    assert [(j.payload["album"], j.payload["force"]) for j in jobs if j] == [
+        ("album-2", ["/m/a.flac"]),
+        ("album-1", ["/m/a.flac"]),
+    ]
+
+
 async def test_UNDO_STEP_11_to_step_skips_albums_that_never_reached_it(api: Api) -> None:
     run = run_with(api, Lane("album-1", "X - One", "done", None, steps=DONE))
     AppLanes(api.state.db).save(

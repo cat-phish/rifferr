@@ -41,6 +41,9 @@ write), §6 (review queue).
   undo report; entries undone before it stay undone (as JOURNAL-6), the lane doesn't move,
   and reopening again goes on from there. `force` covers moved files only, as in
   `engine/undo.py`; a field conflict is fixed by hand first.
+  *Built (2026-12-05):* both send-back dialogs wait for their jobs' `job.finished` events,
+  list each album that stopped and why, and offer "Send back anyway" for albums stopped by
+  changed files, which queues them again with `force` (`POST /api/reopen` takes `force` too).
 - UNDO-STEP-4: The run page's album row and every review card MUST have an "Undo from here…"
   menu listing the steps the album passed (newest last). Choosing one opens a confirm dialog
   naming the changes that will be reverted (count per step) and the step the album will wait
