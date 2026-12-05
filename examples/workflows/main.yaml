@@ -286,8 +286,22 @@ steps:
         guidance: rules/genre-guidance.md
         max_suggestions: 3
       # On the review page, "Group by albumartist" puts an artist's waiting albums on one
-      # card, to put them all into one bucket at once (F-CHOICE-GROUPS).
+      # card, to put them all into one bucket at once (F-CHOICE-GROUPS). The review tab
+      # starts grouped (F-CHOICE-MEMORY); the switch still turns it off per browser.
       group_by: albumartist
+      group_default: true
+      # Every bucket is confirmed by hand, also when the album already has the right one:
+      # that option is offered, marked "current", and choosing it changes nothing.
+      offer_unchanged: true
+      # Each choice is counted per album artist in the profile's rules/artist-genres.yaml
+      # (created on the first choice; edit it on the Rules page). The next album by that
+      # artist has every remembered bucket offered with its count, and the most-counted
+      # one preselected. Albums with an album kind (Split, Collaboration, Soundtrack,
+      # Compilation) share one album artist across many acts, so they're left out.
+      remember:
+        file: artist-genres.yaml
+        by: albumartist
+        when: "^albumkind::."
       # Search buttons on each card for the artist: the profile's `artist` list of
       # choices.search_links (Discogs, RateYourMusic, Last.fm unless you change it in
       # Settings, F-SEARCH-LINKS).

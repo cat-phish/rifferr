@@ -1,5 +1,5 @@
 # F-CHOICE-MEMORY: Remembered choices, current values and AI on group cards
-Status: Approved
+Status: Implemented
 Milestone: M5
 
 ## Context
@@ -100,7 +100,7 @@ and asks again about holiday albums.
 ### Reference workflow
 - CHOICE-MEMORY-10: `examples/workflows/main.yaml` `genre-bucket` MUST set
   `offer_unchanged: true`, `group_default: true` and
-  `remember: {file: rules/artist-genres.yaml, by: albumartist, when: "^albumkind::."}`, so
+  `remember: {file: artist-genres.yaml, by: albumartist, when: "^albumkind::."}`, so
   Split, Collaboration, Soundtrack and Compilation album artists are never remembered.
   `holiday-check` stays after it, unchanged.
 
@@ -187,5 +187,5 @@ The group AI request sends only allowlisted fields and is subject to the provide
       Playwright
 - [x] Rules page: file list, remember editor, known artist names moved from Settings;
       Playwright; amend ALBUM-FACTS-7a to point here
-- [ ] main.yaml `genre-bucket` settings; docs/coverage.md row 14
-- [ ] B-102 done
+- [x] main.yaml `genre-bucket` settings; docs/coverage.md row 14
+- [x] B-102 done
