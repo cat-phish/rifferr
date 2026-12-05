@@ -810,6 +810,9 @@ class Engine:
             link_list=request.link_list,
             remember=request.remember,
             group_default=request.group_default,
+            variant_field=request.variant_field,
+            variant_value=request.variant_value,
+            variant_carry_files=list(request.variant_carry_files),
             created_at=self.clock.now(),
             ai_input=request.ai_input,
         )
@@ -980,6 +983,7 @@ class Engine:
                 ai=self.ai,
                 ai_emit=lambda type_, data: self._emit_from_step(state, spec.id, type_, data),
                 workflow=state.run.workflow,
+                other_steps=lambda uses: self._other_steps(state, uses),
             )
             result = await self._run_cancellable(state, step_type.run(ctx))
             if state.cancel.is_set():
@@ -1141,6 +1145,18 @@ class Engine:
             return self._interpolate_template(state, self._interpolation_context(state), value)
         except InterpolationError as exc:
             raise StepFailure(str(exc)) from exc
+
+    def _other_steps(self, state: _RunState, uses: str) -> dict[str, BaseModel]:
+        """``ctx.other_steps``: top-level steps of one type, their ``with:`` resolved."""
+        out: dict[str, BaseModel] = {}
+        for spec in state.workflow.steps:
+            if spec.uses != uses:
+                continue
+            try:
+                out[spec.id] = self._prepare_params(state, spec)
+            except Exception:
+                continue
+        return out
 
     def _prepare_params(self, state: _RunState, spec: StepSpec) -> BaseModel:
         ctx = self._interpolation_context(state)

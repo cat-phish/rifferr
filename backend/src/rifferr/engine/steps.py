@@ -292,6 +292,9 @@ class ChoiceRequest:
     link_list: str | None = None
     remember: RememberSettings | None = None  # F-CHOICE-MEMORY CHOICE-MEMORY-3
     group_default: bool = False  # CHOICE-MEMORY-9
+    variant_field: str | None = None  # F-ARTIST-VARIANTS
+    variant_value: str | None = None
+    variant_carry_files: list[str] = field(default_factory=list[str])
 
 
 #: The engine's side of ``ctx.request_choice``: request -> review id.
@@ -468,8 +471,10 @@ class StepContext:
         ai: AIAccess | None = None,
         ai_emit: AIEmit | None = None,
         workflow: str = "",
+        other_steps: Callable[[str], dict[str, BaseModel]] | None = None,
     ) -> None:
         self.run_id = run_id
+        self._other_steps = other_steps
         self.workflow = workflow
         """The run's workflow name, e.g. for per-step settings (AI-SUGGEST-7)."""
         self._ai = ai
@@ -711,6 +716,12 @@ class StepContext:
         """Leave an album in the review queue to pick its cover; only that album's lane
         waits (COVERS-SEARCH-14). Returns the review id."""
         return self._request_cover(request)
+
+    def other_steps(self, uses: str) -> dict[str, BaseModel]:
+        """The resolved ``with:`` of every top-level step of type ``uses`` in this run's
+        workflow, by step id; steps whose settings can't be resolved yet are left out
+        (F-ARTIST-VARIANTS: ``move_with`` and the remember files a rename carries)."""
+        return self._other_steps(uses) if self._other_steps is not None else {}
 
     def request_choice(self, request: ChoiceRequest) -> str:
         """Leave an album in the review queue to choose one of ``request.options`` or type

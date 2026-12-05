@@ -10,6 +10,7 @@ worker's ``choice_apply`` job). Options are data: no code runs, so no trust is n
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal, Self
 
@@ -50,12 +51,14 @@ from rifferr.core.choices import (
     SuggestRule,
     rules_unsure,
 )
+from rifferr.core.moves import MoveSettings
 from rifferr.core.snapshot import AlbumSnapshot, FieldValue, label
 from rifferr.core.workflow.template_fields import TEMPLATE_EXTRA
 from rifferr.core.workflow.validation import ALBUM_FACTS_REF
 from rifferr.engine import StepContext, StepFailure, StepResult
 from rifferr.engine.review import track_labels
 from rifferr.engine.steps import AIUnavailableError, ChoiceRequest
+from rifferr.steps import variant_offers
 from rifferr.steps.tagscript import proposal
 from rifferr.tagscript.evaluator import ScriptResult, run_script
 from rifferr.tagscript.models import Action, TagScript, script_path_problem
@@ -235,6 +238,16 @@ class TagsChooseParams(BaseModel):
         default=False,
         description="The review tab starts grouped by group_by (CHOICE-MEMORY-9)",
     )
+    options_from_variants: FieldName | None = Field(
+        default=None,
+        description="Offer the other spellings of this field's value that the library or the "
+        "album holds (F-ARTIST-VARIANTS); such albums always wait for review",
+    )
+    move_with: str | None = Field(
+        default=None,
+        description="With options_from_variants: the library.move step whose settings move "
+        "renamed library albums' folders (ARTIST-VARIANTS-12a)",
+    )
 
     @field_validator("options_from")
     @classmethod
@@ -248,8 +261,26 @@ class TagsChooseParams(BaseModel):
 
     @model_validator(mode="after")
     def _consistent(self) -> Self:
-        if not self.options and self.options_from is None and not self.custom:
-            raise ValueError("give options, options_from or custom fields")
+        if (
+            not self.options
+            and self.options_from is None
+            and not self.custom
+            and self.options_from_variants is None
+        ):
+            raise ValueError("give options, options_from, options_from_variants or custom fields")
+        if self.options_from_variants is not None:  # ARTIST-VARIANTS-11, -12a
+            if self.when_single == "auto" or self.when_none == "skip":
+                raise ValueError(
+                    "options_from_variants always waits for review: drop when_single: auto "
+                    "and when_none: skip"
+                )
+            if self.move_with is None:
+                raise ValueError(
+                    "options_from_variants needs move_with: the library.move step that "
+                    "moves renamed albums' folders"
+                )
+        elif self.move_with is not None:
+            raise ValueError("move_with goes with options_from_variants")
         if self.rank_by is not None and self.options_from is None:
             raise ValueError("rank_by ranks the rules of options_from")
         if self.learn and (self.options_from is None or self.rank_by is None or not self.custom):
@@ -467,6 +498,9 @@ class TagsChooseStep:
                 memory = load_memory(path)
             except RulesError as exc:
                 raise StepFailure(str(exc)) from None
+        variants: _VariantSetup | None = None
+        if params.options_from_variants is not None:
+            variants = _variant_setup(ctx, params)
         track_queries = _track_queries(params.show_tracks, backend)
         asked = applied = skipped = 0
         choices: list[dict[str, Any]] = []
@@ -476,7 +510,9 @@ class TagsChooseStep:
             try:
                 if params.query is not None and not _matches(backend, params.query, album):
                     continue
-                outcome = await self._album(ctx, params, rules, memory, album, track_queries)
+                outcome = await self._album(
+                    ctx, params, rules, memory, album, track_queries, variants
+                )
             except (QueryError, TemplateError) as exc:
                 ctx.fail_target(album.id, str(exc))
                 continue
@@ -508,10 +544,29 @@ class TagsChooseStep:
         memory: dict[str, Counts] | None,
         album: AlbumSnapshot,
         track_queries: list[tuple[str | None, str]],
+        variants: _VariantSetup | None = None,
     ) -> dict[str, Any] | None:
         backend = ctx.backend
         offers = _Offers()
         suggested: str | None = None
+        variant_value: str | None = None
+        if variants is not None:  # F-ARTIST-VARIANTS
+            assert params.options_from_variants is not None
+            found = variant_offers.build(
+                backend,
+                album,
+                params.options_from_variants,
+                move_settings=variants.move,
+                carry_files=variants.carry,
+                profile_dir=ctx.profile_dir,
+            )
+            if not found.offers:  # ARTIST-VARIANTS-11: no variant, no review
+                ctx.log(f"{album.id}: no other spelling", target=album.id)
+                return None
+            for offer in found.offers:
+                offers.add(offer)
+            suggested = found.suggested
+            variant_value = found.value
         known_actions: list[dict[str, Any]] = []
         remember = _remember(params, rules, memory, album, backend)
         counts: Counts = {}
@@ -675,11 +730,41 @@ class TagsChooseStep:
                 matched_facts=matched.facts,
                 remember=remember,
                 group_default=params.group_default,
+                variant_field=params.options_from_variants,
+                variant_value=variant_value,
+                variant_carry_files=variants.carry if variants is not None else [],
             )
         )
         if ai is not None:
             record["ai_suggestions"] = [x.label for x in ai.suggestions]
         return {**record, "review_id": review_id, "chosen": None, "decided_by": None}
+
+
+@dataclass(frozen=True)
+class _VariantSetup:
+    move: MoveSettings
+    carry: list[str]
+
+
+def _variant_setup(ctx: StepContext, params: TagsChooseParams) -> _VariantSetup:
+    """``move_with``'s settings and the remember files keyed by the field (-12a, -12e)."""
+    field_name = params.options_from_variants
+    if ctx.backend.artist_variant_rules() is None:
+        ctx.log(
+            "warning: no rifferr.artist_variants rules file in the beets config; no album "
+            "is asked about"
+        )
+    move = ctx.other_steps("library.move").get(params.move_with or "")
+    settings = getattr(move, "settings", None)
+    if move is None or settings is None:
+        raise StepFailure(f"move_with: no library.move step {params.move_with!r} in this workflow")
+    carry: list[str] = []
+    for other in ctx.other_steps("tags.choose").values():
+        if not isinstance(other, TagsChooseParams) or other.remember is None:
+            continue
+        if (other.remember.by or other.group_by) == field_name:
+            carry.append(other.remember.file)
+    return _VariantSetup(move=settings(), carry=list(dict.fromkeys(carry)))
 
 
 def _remember(

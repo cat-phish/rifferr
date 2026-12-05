@@ -15,6 +15,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, JsonValue
 
 from rifferr.core.changeset import TargetRef
 from rifferr.core.covers import SearchLink, unique_link_names
+from rifferr.core.moves import MoveSettings
 from rifferr.core.snapshot import FieldValue
 
 ChoiceState = Literal["pending", "chosen", "skipped", "rejected", "cancelled"]
@@ -94,6 +95,79 @@ class ChoicePreview(BaseModel):
     deleted: bool = False
 
 
+VariantKind = Literal["use", "rename", "different"]
+CarryKind = Literal["remember", "known_name", "different"]
+
+
+class VariantMove(BaseModel):
+    """One library album folder a rename moves (ARTIST-VARIANTS-12b)."""
+
+    model_config = _FROZEN
+
+    album_id: str
+    label: str
+    src_dir: str
+    dst_dir: str
+    files: int = 0
+
+
+class VariantCarry(BaseModel):
+    """Something remembered under the old spelling that moves to the new one
+    (ARTIST-VARIANTS-12e): remember-file decisions, a known name, different pairs."""
+
+    model_config = _FROZEN
+
+    kind: CarryKind
+    file: str | None = Field(default=None, description="remember: relative to rules/")
+    count: int = Field(default=0, description="Decisions (remember) or pairs (different)")
+
+
+class VariantChoice(BaseModel):
+    """What a variant option does besides its tag actions (ARTIST-VARIANTS-10)."""
+
+    model_config = _FROZEN
+
+    kind: VariantKind
+    field: str
+    scope: Literal["album", "item"] = "album"
+    sort_field: str | None = Field(
+        default=None, description="The field's sort field, set with it (ARTIST-VARIANTS-10)"
+    )
+    sort: str | None = Field(default=None, description="The sort name that goes with new")
+    old: str = Field(description="The spelling that goes away (or, different: this album's)")
+    new: str = Field(description="The spelling that stays (or, different: the other one)")
+    matched_by: str = "key"
+    ratio: float | None = None
+    album_ids: list[str] = Field(
+        default_factory=list[str], description="rename: the library albums retagged"
+    )
+    albums: list[str] = Field(
+        default_factory=list[str], description="rename: labels of the first 10 of them"
+    )
+    moves: list[VariantMove] = Field(default_factory=list[VariantMove])
+    move_problems: list[str] = Field(
+        default_factory=list[str], description="Planning conflicts; the option can't be chosen"
+    )
+    move_settings: MoveSettings | None = None
+    carry: list[VariantCarry] = Field(default_factory=list[VariantCarry])
+    pairs: list[list[str]] = Field(
+        default_factory=list[list[str]], description="different: the pairs remembered"
+    )
+
+
+class VariantEdit(BaseModel):
+    """One memory write a variant decision made, kept to undo it (ARTIST-VARIANTS-12e)."""
+
+    model_config = _FROZEN
+
+    kind: Literal["remember", "known_name", "different", "preferred"]
+    file: str | None = None
+    old: str = ""
+    new: str = ""
+    counts: dict[str, int] = Field(default_factory=dict[str, int])
+    pairs: list[list[str]] = Field(default_factory=list[list[str]])
+
+
 class ChoiceOffer(BaseModel):
     """One option offered for an album (TAGS-CHOOSE-1)."""
 
@@ -126,6 +200,9 @@ class ChoiceOffer(BaseModel):
     remembered: int = Field(
         default=0,
         description="How often this was chosen for the album's remember value (CHOICE-MEMORY-5)",
+    )
+    variant: VariantChoice | None = Field(
+        default=None, description="An artist-variant option (F-ARTIST-VARIANTS)"
     )
 
 
@@ -266,6 +343,21 @@ class ChoiceReview(BaseModel):
         default=None,
         description="The label the decision added to the remember file; cleared when it is "
         "undone (CHOICE-MEMORY-4)",
+    )
+    variant_field: str | None = Field(
+        default=None, description="options_from_variants: the field asked about"
+    )
+    variant_value: str | None = Field(
+        default=None, description="That field's value when the review was made"
+    )
+    variant_carry_files: list[str] = Field(
+        default_factory=list[str],
+        description="remember files keyed by that field, carried on a spelling change "
+        "(ARTIST-VARIANTS-12e)",
+    )
+    variant_edits: list[VariantEdit] = Field(
+        default_factory=list[VariantEdit],
+        description="Memory writes the decision made; undone with it (ARTIST-VARIANTS-12e)",
     )
 
     def hold_key(self) -> str:

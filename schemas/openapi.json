@@ -2051,6 +2051,17 @@
             "description": "From the rules file (TAGS-CHOOSE-8)",
             "title": "Rule",
             "type": "boolean"
+          },
+          "variant": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VariantChoice"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An artist-variant option (F-ARTIST-VARIANTS)"
           }
         },
         "required": [
@@ -2535,6 +2546,46 @@
             ],
             "description": "Key of the suggested option",
             "title": "Suggested"
+          },
+          "variant_carry_files": {
+            "description": "remember files keyed by that field, carried on a spelling change (ARTIST-VARIANTS-12e)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Variant Carry Files",
+            "type": "array"
+          },
+          "variant_edits": {
+            "description": "Memory writes the decision made; undone with it (ARTIST-VARIANTS-12e)",
+            "items": {
+              "$ref": "#/components/schemas/VariantEdit"
+            },
+            "title": "Variant Edits",
+            "type": "array"
+          },
+          "variant_field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "options_from_variants: the field asked about",
+            "title": "Variant Field"
+          },
+          "variant_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "That field's value when the review was made",
+            "title": "Variant Value"
           },
           "year": {
             "anyOf": [
@@ -11502,6 +11553,375 @@
         "title": "VarInfo",
         "type": "object"
       },
+      "VariantCarry": {
+        "additionalProperties": false,
+        "description": "Something remembered under the old spelling that moves to the new one\n(ARTIST-VARIANTS-12e): remember-file decisions, a known name, different pairs.",
+        "properties": {
+          "count": {
+            "default": 0,
+            "description": "Decisions (remember) or pairs (different)",
+            "title": "Count",
+            "type": "integer"
+          },
+          "file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "remember: relative to rules/",
+            "title": "File"
+          },
+          "kind": {
+            "enum": [
+              "remember",
+              "known_name",
+              "different"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "VariantCarry",
+        "type": "object"
+      },
+      "VariantChoice": {
+        "additionalProperties": false,
+        "description": "What a variant option does besides its tag actions (ARTIST-VARIANTS-10).",
+        "properties": {
+          "album_ids": {
+            "description": "rename: the library albums retagged",
+            "items": {
+              "type": "string"
+            },
+            "title": "Album Ids",
+            "type": "array"
+          },
+          "albums": {
+            "description": "rename: labels of the first 10 of them",
+            "items": {
+              "type": "string"
+            },
+            "title": "Albums",
+            "type": "array"
+          },
+          "carry": {
+            "items": {
+              "$ref": "#/components/schemas/VariantCarry"
+            },
+            "title": "Carry",
+            "type": "array"
+          },
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "use",
+              "rename",
+              "different"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "matched_by": {
+            "default": "key",
+            "title": "Matched By",
+            "type": "string"
+          },
+          "move_problems": {
+            "description": "Planning conflicts; the option can't be chosen",
+            "items": {
+              "type": "string"
+            },
+            "title": "Move Problems",
+            "type": "array"
+          },
+          "move_settings": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MoveSettings"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "moves": {
+            "items": {
+              "$ref": "#/components/schemas/VariantMove"
+            },
+            "title": "Moves",
+            "type": "array"
+          },
+          "new": {
+            "description": "The spelling that stays (or, different: the other one)",
+            "title": "New",
+            "type": "string"
+          },
+          "old": {
+            "description": "The spelling that goes away (or, different: this album's)",
+            "title": "Old",
+            "type": "string"
+          },
+          "pairs": {
+            "description": "different: the pairs remembered",
+            "items": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Pairs",
+            "type": "array"
+          },
+          "ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ratio"
+          },
+          "scope": {
+            "default": "album",
+            "enum": [
+              "album",
+              "item"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "sort": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The sort name that goes with new",
+            "title": "Sort"
+          },
+          "sort_field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The field's sort field, set with it (ARTIST-VARIANTS-10)",
+            "title": "Sort Field"
+          }
+        },
+        "required": [
+          "kind",
+          "field",
+          "old",
+          "new"
+        ],
+        "title": "VariantChoice",
+        "type": "object"
+      },
+      "VariantEdit": {
+        "additionalProperties": false,
+        "description": "One memory write a variant decision made, kept to undo it (ARTIST-VARIANTS-12e).",
+        "properties": {
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Counts",
+            "type": "object"
+          },
+          "file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File"
+          },
+          "kind": {
+            "enum": [
+              "remember",
+              "known_name",
+              "different",
+              "preferred"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "new": {
+            "default": "",
+            "title": "New",
+            "type": "string"
+          },
+          "old": {
+            "default": "",
+            "title": "Old",
+            "type": "string"
+          },
+          "pairs": {
+            "items": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Pairs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "VariantEdit",
+        "type": "object"
+      },
+      "VariantForgetBody": {
+        "additionalProperties": false,
+        "properties": {
+          "different": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 2,
+                "minItems": 2,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Different"
+          },
+          "preferred": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preferred"
+          }
+        },
+        "title": "VariantForgetBody",
+        "type": "object"
+      },
+      "VariantMemoryOut": {
+        "additionalProperties": false,
+        "description": "Remembered artist-variant decisions (F-ARTIST-VARIANTS ARTIST-VARIANTS-15).",
+        "properties": {
+          "different": {
+            "description": "Pairs remembered as different artists",
+            "items": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Different",
+            "type": "array"
+          },
+          "file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The memory file; null when none is configured",
+            "title": "File"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What a forget changed",
+            "title": "Message"
+          },
+          "preferred": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Spelling key -> the spelling chosen",
+            "title": "Preferred",
+            "type": "object"
+          }
+        },
+        "required": [
+          "file",
+          "different",
+          "preferred"
+        ],
+        "title": "VariantMemoryOut",
+        "type": "object"
+      },
+      "VariantMove": {
+        "additionalProperties": false,
+        "description": "One library album folder a rename moves (ARTIST-VARIANTS-12b).",
+        "properties": {
+          "album_id": {
+            "title": "Album Id",
+            "type": "string"
+          },
+          "dst_dir": {
+            "title": "Dst Dir",
+            "type": "string"
+          },
+          "files": {
+            "default": 0,
+            "title": "Files",
+            "type": "integer"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "src_dir": {
+            "title": "Src Dir",
+            "type": "string"
+          }
+        },
+        "required": [
+          "album_id",
+          "label",
+          "src_dir",
+          "dst_dir"
+        ],
+        "title": "VariantMove",
+        "type": "object"
+      },
       "WebhookSecret": {
         "additionalProperties": false,
         "description": "A new webhook secret. It is shown only in this response (TRIGGERS-17).",
@@ -15261,6 +15681,180 @@
           }
         },
         "summary": "Add Artist Name",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/api/profiles/{profile}/artist-variants/memory": {
+      "delete": {
+        "description": "Forget a different pair or a preferred spelling; changes no album\n(ARTIST-VARIANTS-15).",
+        "operationId": "forget_artist_variant_api_profiles__profile__artist_variants_memory_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profile",
+            "required": true,
+            "schema": {
+              "title": "Profile",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VariantForgetBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VariantMemoryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Forget Artist Variant",
+        "tags": [
+          "library"
+        ]
+      },
+      "get": {
+        "description": "Remembered artist-variant decisions (ARTIST-VARIANTS-15).",
+        "operationId": "artist_variant_memory_api_profiles__profile__artist_variants_memory_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profile",
+            "required": true,
+            "schema": {
+              "title": "Profile",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VariantMemoryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Gateway Timeout"
+          }
+        },
+        "summary": "Artist Variant Memory",
         "tags": [
           "library"
         ]

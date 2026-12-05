@@ -1,0 +1,287 @@
+"""The options a ``tags.choose`` step with ``options_from_variants`` offers
+(F-ARTIST-VARIANTS ARTIST-VARIANTS-10 .. -12e). Built from the backend's variants of the
+album's value; the tag changes to *other* albums, the folder moves and the memory writes
+happen when the option is chosen (``worker/variants.py``)."""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from rifferr.backends.base import CapabilityError, LibraryBackend, QueryError, TemplateError
+from rifferr.choice_memory import load_memory, lookup
+from rifferr.choice_rules import RulesError, resolve_rules
+from rifferr.core.artist_variants import SORT_FIELD, ArtistVariant, VariantRules
+from rifferr.core.choices import (
+    ChoiceOffer,
+    ChoicePreview,
+    VariantCarry,
+    VariantChoice,
+    VariantMove,
+)
+from rifferr.core.moves import MoveSettings
+from rifferr.core.selection import Selection
+from rifferr.core.snapshot import AlbumSnapshot, FieldValue, label
+from rifferr.tagscript.evaluator import run_script
+from rifferr.tagscript.models import TagScript
+
+#: Library albums named on a rename option (ARTIST-VARIANTS-12).
+SHOWN_ALBUMS = 10
+
+
+@dataclass
+class VariantOffers:
+    offers: list[ChoiceOffer] = field(default_factory=list[ChoiceOffer])
+    suggested: str | None = None
+    value: str | None = None
+
+
+def _entries(value: FieldValue) -> list[str]:
+    if isinstance(value, list):
+        return [v for v in value if v.strip()]
+    if value is None or str(value).strip() == "":
+        return []
+    return [str(value)]
+
+
+def _replaced(value: FieldValue, old: str, new: str) -> FieldValue:
+    """The field's value with ``old`` spelled ``new`` (one entry of a list field)."""
+    if isinstance(value, list):
+        return [new if v == old else v for v in value]
+    return new
+
+
+def _preview(
+    backend: LibraryBackend, album: AlbumSnapshot, actions: list[dict[str, Any]]
+) -> list[ChoicePreview]:
+    if not actions:
+        return []
+    script = TagScript.model_validate({"idempotence": "off", "actions": actions})
+    result = run_script(script, album, backend)
+    return [
+        ChoicePreview(
+            target=d.target, field=d.field, before=d.before, after=d.after, deleted=d.deleted
+        )
+        for d in result.diffs()
+    ]
+
+
+def carry_preview(
+    backend: LibraryBackend,
+    rules: VariantRules,
+    profile_dir: Path | None,
+    carry_files: Sequence[str],
+    old: str,
+) -> list[VariantCarry]:
+    """What is remembered under ``old`` and would move to the new spelling (-12e)."""
+    out: list[VariantCarry] = []
+    for name in carry_files:
+        if profile_dir is None:
+            break
+        try:
+            counts = lookup(load_memory(resolve_rules(profile_dir, name, must_exist=False)), old)
+        except RulesError:
+            continue
+        if counts:
+            out.append(VariantCarry(kind="remember", file=name, count=sum(counts.values())))
+    if backend.artist_names().is_known(old):
+        out.append(VariantCarry(kind="known_name"))
+    key = rules.key(old)
+    pairs = [p for p in backend.variant_memory().different if key in {rules.key(x) for x in p}]
+    if pairs:
+        out.append(VariantCarry(kind="different", count=len(pairs)))
+    return out
+
+
+def _under(path: str, root: str) -> bool:
+    try:
+        return os.path.commonpath([os.path.realpath(path), os.path.realpath(root)]) == (
+            os.path.realpath(root)
+        )
+    except ValueError:
+        return False
+
+
+def move_preview(
+    backend: LibraryBackend,
+    settings: MoveSettings,
+    album_ids: Sequence[str],
+    overrides: Mapping[str, FieldValue] | None,
+) -> tuple[list[VariantMove], list[str]]:
+    """Folders a rename would move, and why it can't (ARTIST-VARIANTS-12b, -12d)."""
+    roots = [settings.directory] if settings.directory else [str(d) for d in backend.library_dirs()]
+    try:
+        plans = backend.plan_moves(
+            Selection(ids=tuple(album_ids), scope="album"),
+            mode=settings.mode,
+            formats=settings.formats,
+            directory=Path(settings.directory) if settings.directory else None,
+            artifacts=settings.artifacts,
+            overrides=overrides,
+        )
+    except (QueryError, TemplateError, CapabilityError) as exc:
+        return [], [str(exc)]
+    moves: list[VariantMove] = []
+    problems: list[str] = []
+    for plan in plans:
+        problems += [f"{plan.label}: {c}" for c in plan.conflicts]
+        if plan.src_dir and roots and not any(_under(plan.src_dir, r) for r in roots):
+            problems.append(f"{plan.label}: outside the library folder ({plan.src_dir})")
+        if plan.files:
+            moves.append(
+                VariantMove(
+                    album_id=plan.album.id,
+                    label=plan.label,
+                    src_dir=plan.src_dir,
+                    dst_dir=plan.dst_dir,
+                    files=len(plan.files),
+                )
+            )
+    return moves, problems
+
+
+def build(
+    backend: LibraryBackend,
+    album: AlbumSnapshot,
+    field_name: str,
+    *,
+    move_settings: MoveSettings,
+    carry_files: Sequence[str],
+    profile_dir: Path | None,
+) -> VariantOffers:
+    """The variant options for one album; none when it has no variant of the field."""
+    rules = backend.artist_variant_rules()
+    found = backend.album_variants(album)
+    out = VariantOffers()
+    if rules is None or found is None:
+        return out
+    item_field = field_name not in album.fields  # an item field: "on all tracks"
+    current = album.fields.get(field_name)
+    entries = (
+        list(dict.fromkeys(e for i in album.items for e in _entries(i.fields.get(field_name))))
+        if item_field
+        else _entries(current)
+    )
+    out.value = "; ".join(entries) or None
+    preferred = backend.variant_memory().preferred
+    # The sort field goes with a scalar field: the library's sort name with its spelling,
+    # this album's own with a rename (ARTIST-VARIANTS-10).
+    sort_field = SORT_FIELD.get(field_name) if not isinstance(current, list) else None
+    own_sort = album.fields.get(sort_field) if sort_field and not item_field else None
+    own_sort = str(own_sort) if own_sort not in (None, "") else None
+    pairs: list[list[str]] = []
+    seen: set[tuple[str, str, str]] = set()
+
+    def add(offer: ChoiceOffer, spelling: str) -> None:
+        out.offers.append(offer)
+        if out.suggested is None and preferred.get(rules.key(spelling)) == spelling:
+            out.suggested = offer.key
+            out.offers[-1] = offer.model_copy(update={"remembered": 1})
+
+    def use(own: str, other: ArtistVariant, within: bool) -> None:
+        if ("use", own, other.value) in seen:
+            return
+        seen.add(("use", own, other.value))
+        sets: dict[str, Any] = {}
+        if sort_field and other.sort:
+            sets[sort_field] = backend.escape_template(other.sort)
+        if item_field:
+            actions: list[dict[str, Any]] = [
+                {"scope": "item",
+                 "set": {field_name: backend.escape_template(other.value), **sets}}
+            ]  # fmt: skip
+            text = f"Use {other.value} on all tracks"
+        else:
+            value = _replaced(current, own, other.value)
+            literal: Any = (
+                [backend.escape_template(v) for v in value]
+                if isinstance(value, list)
+                else backend.escape_template(str(value))
+            )
+            actions = [{"set": {field_name: literal, **sets}}]
+            text = f"Use {other.value}"
+        n = len(out.offers)
+        add(
+            ChoiceOffer(
+                key=f"v{n}",
+                label=text,
+                actions=actions,
+                preview=_preview(backend, album, actions),
+                description=None if within else f"{other.albums} album(s) in the library",
+                variant=VariantChoice(
+                    kind="use",
+                    field=field_name,
+                    scope="item" if item_field else "album",
+                    old=own,
+                    new=other.value,
+                    sort_field=sort_field if other.sort else None,
+                    sort=other.sort,
+                    matched_by=other.matched_by,
+                    ratio=other.ratio,
+                    carry=carry_preview(backend, rules, profile_dir, carry_files, own),
+                ),
+            ),
+            other.value,
+        )
+
+    for own in entries:
+        for other in found.library.get(own, []):
+            use(own, other, within=False)
+            pairs.append([own, other.value])
+            if item_field or ("rename", own, other.value) in seen:
+                continue
+            seen.add(("rename", own, other.value))
+            ids = other.album_ids
+            shown = backend.query(Selection(ids=tuple(ids[:SHOWN_ALBUMS]), scope="album"))
+            override = None if isinstance(current, list) else {field_name: own}
+            moves, problems = move_preview(backend, move_settings, ids, override)
+            n = len(out.offers)
+            add(
+                ChoiceOffer(
+                    key=f"v{n}",
+                    label=f"Keep {own}, rename {len(ids)} album(s)",
+                    description=f"{len(ids)} album(s) spelled {other.value} change to {own}; "
+                    f"{len(moves)} folder(s) move",
+                    variant=VariantChoice(
+                        kind="rename",
+                        field=field_name,
+                        old=other.value,
+                        new=own,
+                        sort_field=sort_field if own_sort else None,
+                        sort=own_sort,
+                        matched_by=other.matched_by,
+                        ratio=other.ratio,
+                        album_ids=list(ids),
+                        albums=[label(a) for a in shown],
+                        moves=moves,
+                        move_problems=problems,
+                        move_settings=move_settings,
+                        carry=carry_preview(backend, rules, profile_dir, carry_files, other.value),
+                    ),
+                ),
+                own,
+            )
+        for other in found.within.get(own, []):
+            if other.value in entries:
+                continue  # another entry of the same list field: not a spelling question
+            use(own, other, within=True)
+            pairs.append([own, other.value])
+    if out.offers:
+        out.offers.append(
+            ChoiceOffer(
+                key="vd",
+                label="Different artists",
+                description="Remember these names as different artists",
+                variant=VariantChoice(
+                    kind="different",
+                    field=field_name,
+                    old=entries[0] if entries else "",
+                    new=", ".join(p[1] for p in pairs),
+                    pairs=pairs,
+                ),
+            )
+        )
+    return out

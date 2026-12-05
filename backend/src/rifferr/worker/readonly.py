@@ -272,6 +272,8 @@ class ReadOnlyWorker:
             return album_cover_query(self.backend, request)
         if kind in ("names.list", "names.add", "names.remove"):  # ALBUM-FACTS-7a
             return artist_names(self.backend, kind, request)
+        if kind in ("variants.memory", "variants.forget"):  # ARTIST-VARIANTS-15
+            return variant_memory(self.backend, kind, request)
         if kind == "library.stats":  # LIBRARY-HUB-4
             return library_stats(self.backend, request)
         if kind == "library.duplicates":  # LIBRARY-HUB-5
@@ -398,6 +400,39 @@ def artist_names(
     except Exception as exc:  # a broken names file: say so, don't die
         raise RequestFailed("bad_names_file", str(exc)) from None
     return {"file": file, "names": cast(JsonValue, names), "message": message}
+
+
+def variant_memory(
+    backend: LibraryBackend, kind: str, request: dict[str, JsonValue]
+) -> dict[str, JsonValue]:
+    """List or forget remembered artist-variant decisions (ARTIST-VARIANTS-15). A rules
+    file, not the library: the read-only worker may write it."""
+    message: str | None = None
+    try:
+        if kind == "variants.forget":
+            payload = request.get("payload")
+            body = payload if isinstance(payload, dict) else {}
+            pair = body.get("different")
+            key = body.get("preferred")
+            if isinstance(pair, list) and len(pair) == 2 and all(isinstance(x, str) for x in pair):
+                lines = backend.edit_variant_memory(
+                    different=[(str(pair[0]), str(pair[1]))], remove=True
+                )
+            elif isinstance(key, str) and key:
+                lines = backend.edit_variant_memory(preferred={key: ""}, remove=True)
+            else:
+                raise RequestFailed("bad_request", "give different: [a, b] or preferred: key")
+            message = "; ".join(lines) or "nothing changed"
+        memory = backend.variant_memory()
+        file = backend.artist_variants_file()
+    except ValueError as exc:  # no or a broken rules or memory file
+        raise RequestFailed("no_variants_file", str(exc)) from None
+    return {
+        "file": file,
+        "different": cast(JsonValue, memory.different),
+        "preferred": cast(JsonValue, memory.preferred),
+        "message": message,
+    }
 
 
 def library_stats(backend: LibraryBackend, request: dict[str, JsonValue]) -> dict[str, JsonValue]:

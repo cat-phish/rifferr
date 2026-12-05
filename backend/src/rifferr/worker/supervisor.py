@@ -70,6 +70,7 @@ from rifferr.worker.protocol import (
     encode,
     printable,
 )
+from rifferr.worker.variants import check_choosable
 
 log = logging.getLogger("rifferr.worker")
 
@@ -1008,6 +1009,8 @@ class WorkerSupervisor:
             raise KeyError(review_id)
         if not checked:
             self.choice_decidable(found)
+        if decision == "choose" and option is not None:
+            check_choosable(found.option(option))  # ARTIST-VARIANTS-12b
         if decision == "choose" and borrowed is None:
             decision_actions(
                 found,

@@ -22,6 +22,7 @@ import beets
 from beets.library import Album, Item, Library
 
 from rifferr.artist_variant_files import VariantFileError, load_rules
+from rifferr.backends.beets.snapshots import ALBUM_PREFIX
 from rifferr.core.artist_variants import (
     MBID_FIELD,
     SORT_FIELD,
@@ -109,7 +110,7 @@ def read_rows(lib: Library, rules: VariantRules) -> list[ArtistRow]:
                 value = raw[i]
                 kind: Any = model._type(col)  # pyright: ignore[reportPrivateUsage]
                 fields[col] = kind.from_sql(value) if value is not None else None
-            rows += rows_of(fields, name, str(raw[0]))
+            rows += rows_of(fields, name, f"{ALBUM_PREFIX}{raw[0]}")  # the snapshot id
     return rows
 
 

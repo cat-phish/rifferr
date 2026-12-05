@@ -500,11 +500,14 @@ class LibraryBackend(Protocol):
         formats: Sequence[PathFormat] | None,
         directory: Path | None,
         artifacts: Sequence[ArtifactRule],
+        overrides: Mapping[str, FieldValue] | None = None,
     ) -> list[MovePlan]:
         """One plan per selected album: its items, art file and matching artifacts with
         their destinations from the backend's path formats (``formats`` override them),
         sources hashed, files already in place left out, LIBRARY-MOVE-5 conflicts filled
-        in. Only reads the filesystem (LIBRARY-MOVE-4)."""
+        in. Only reads the filesystem (LIBRARY-MOVE-4). ``overrides`` are field values the
+        destinations are computed with instead of the stored ones, never stored: a preview
+        of a change not made yet (F-ARTIST-VARIANTS ARTIST-VARIANTS-12b)."""
         ...
 
     def copy_file(self, effect: FileEffect) -> FileEffect:

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from rifferr.backends.beets import artist_variants as variant_config
 from rifferr.core.selection import Selection
 from tests.backends.beets.conftest import BeetsEnv, seed
@@ -37,6 +39,8 @@ def test_ARTIST_VARIANTS_8_fact_on_beets(beets_env: BeetsEnv) -> None:
     assert [v.value for v in found.library["Merle Haggard and The Strangers"]] == [
         "Merle Haggard & The Strangers"
     ]
+    (variant,) = found.library["Merle Haggard and The Strangers"]
+    assert variant.album_ids == [albums["X0"].id]  # snapshot ids, usable in a Selection
 
 
 def test_ARTIST_VARIANTS_1_no_rules_no_fact(beets_env: BeetsEnv) -> None:
@@ -78,3 +82,31 @@ def test_ARTIST_VARIANTS_13_memory_file_round_trip(beets_env: BeetsEnv) -> None:
     assert backend.album_facts(albums["X0"])["rf_artist_variant"] == 1
     backend.edit_variant_memory(preferred={"merle haggard": "Merle Haggard"})
     assert backend.variant_memory().preferred == {"merle haggard": "Merle Haggard"}
+
+
+def test_ARTIST_VARIANTS_12b_move_preview_uses_the_new_spelling(beets_env: BeetsEnv) -> None:
+    backend, albums = setup(beets_env, "Merle Haggard & The Strangers")
+    album = albums["X0"]
+    (before,) = backend.plan_moves(
+        Selection(ids=(album.id,), scope="album"),
+        mode="move", formats=None, directory=None, artifacts=[],
+    )  # fmt: skip
+    (plan,) = backend.plan_moves(
+        Selection(ids=(album.id,), scope="album"),
+        mode="move", formats=None, directory=None, artifacts=[],
+        overrides={"albumartist": "Merle Haggard and The Strangers"},
+    )  # fmt: skip
+    assert "Merle Haggard and The Strangers" in plan.dst_dir
+    assert plan.dst_dir != before.dst_dir
+    (stored,) = backend.query(Selection(ids=(album.id,), scope="album"))
+    assert stored.fields["albumartist"] == "Merle Haggard & The Strangers"  # nothing stored
+
+
+def test_ARTIST_VARIANTS_16_rebuild_is_logged(
+    beets_env: BeetsEnv, caplog: pytest.LogCaptureFixture
+) -> None:
+    backend, albums = setup(beets_env, "Merle Haggard", "Abba")
+    caplog.set_level("INFO", logger="rifferr.backends.beets.artist_variants")
+    variant_config._cache.clear()  # pyright: ignore[reportPrivateUsage]
+    backend.album_variants(albums["X0"])
+    assert any("artist index: 2 values" in r.getMessage() for r in caplog.records)

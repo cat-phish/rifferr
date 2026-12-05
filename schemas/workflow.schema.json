@@ -2710,6 +2710,19 @@
           "title": "Message",
           "x-rifferr-template": true
         },
+        "move_with": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "With options_from_variants: the library.move step whose settings move renamed library albums' folders (ARTIST-VARIANTS-12a)",
+          "title": "Move With"
+        },
         "offer_unchanged": {
           "default": false,
           "description": "Offer options that would change nothing, marked current (CHOICE-MEMORY-1)",
@@ -2745,6 +2758,19 @@
           "default": null,
           "description": "Rules file with more options, relative to the profile's rules/",
           "title": "Options From"
+        },
+        "options_from_variants": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Offer the other spellings of this field's value that the library or the album holds (F-ARTIST-VARIANTS); such albums always wait for review",
+          "title": "Options From Variants"
         },
         "query": {
           "anyOf": [

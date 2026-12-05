@@ -802,7 +802,9 @@ class FakeBackend:
         preferred: Mapping[str, str] | None = None,
         remove: bool = False,
     ) -> list[str]:
-        rules = self.variant_rules or VariantRules()
+        rules = self.variant_rules
+        if rules is None:
+            raise ValueError("no artist variants rules (FakeBackend)")
         mem = self.variant_memory_data.model_copy(deep=True)
         lines: list[str] = []
         for a, b in different:
@@ -1183,6 +1185,7 @@ class FakeBackend:
         formats: Sequence[PathFormat] | None,
         directory: Path | None,
         artifacts: Sequence[ArtifactRule] = ALL_ARTIFACTS,
+        overrides: Mapping[str, FieldValue] | None = None,
     ) -> list[MovePlan]:
         self._need("move")
         root = posixpath.normpath(str(directory)) if directory is not None else self.directory
@@ -1193,7 +1196,7 @@ class FakeBackend:
             ref = TargetRef(scope="album", id=album.id)
             tracked: list[Tracked] = []
             for item in sorted(album.items, key=_sort_key):
-                env = {**album.fields, **item.fields}
+                env = {**album.fields, **item.fields, **(overrides or {})}
                 fmt = _pick_format(chosen, env)
                 rel = render_template(fmt, env)
                 ext = posixpath.splitext(item.path)[1]

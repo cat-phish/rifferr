@@ -166,6 +166,7 @@ class ArtistVariant(BaseModel):
     matched_by: MatchedBy
     ratio: float | None = None
     album_ids: list[str] = Field(default_factory=list[str])
+    sort: str | None = Field(default=None, description="Its sort name in the library, if any")
 
 
 @dataclass
@@ -175,6 +176,7 @@ class _Entry:
     album_ids: set[str] = field(default_factory=set[str])
     mbids: set[str] = field(default_factory=set[str])
     sort_keys: set[str] = field(default_factory=set[str])
+    sorts: set[str] = field(default_factory=set[str])
 
 
 class ArtistIndex:
@@ -195,6 +197,7 @@ class ArtistIndex:
                 entry.mbids.add(row.mbid)
             if row.sort and row.sort.strip():
                 entry.sort_keys.add(rules.key(row.sort))
+                entry.sorts.add(row.sort.strip())
         self.by_key: dict[str, list[_Entry]] = {}
         self.by_mbid: dict[str, list[_Entry]] = {}
         self.by_sort: dict[str, list[_Entry]] = {}
@@ -260,6 +263,7 @@ class ArtistIndex:
                     matched_by=how,
                     ratio=round(ratio, 3) if ratio is not None else None,
                     album_ids=ids,
+                    sort=min(entry.sorts) if entry.sorts else None,
                 ),
             )
 

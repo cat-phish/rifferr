@@ -32,6 +32,7 @@ STATUS: dict[str, int] = {
     "response_too_large": 400,
     "not_found": 404,
     "no_names_file": 409,  # ALBUM-FACTS-7a
+    "no_variants_file": 409,  # ARTIST-VARIANTS-15
     "bad_names_file": 422,
 }
 

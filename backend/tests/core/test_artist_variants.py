@@ -132,3 +132,15 @@ def test_ARTIST_VARIANTS_8_own_album_and_within() -> None:
     ]
     assert found.any
     assert not album_variants(idx, "7", album, items[:1]).any
+
+
+def test_ARTIST_VARIANTS_4_list_fields_entry_by_entry_and_known_names() -> None:
+    rules = VariantRules(fields=["albumartists"], equivalent=[[" & ", " and "]])
+    idx = ArtistIndex(rules, [ArtistRow("Simon & Garfunkel", "1"), ArtistRow("Abba", "2")])
+    album = {
+        "albumartists": ["Simon and Garfunkel", "Abba"],
+        "mb_albumartistids": ["m1", "m2"],
+    }
+    found = album_variants(idx, "9", album, [])
+    assert [v.value for v in found.library["Simon and Garfunkel"]] == ["Simon & Garfunkel"]
+    assert found.library["Abba"] == []

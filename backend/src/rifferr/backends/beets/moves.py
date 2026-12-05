@@ -9,7 +9,7 @@ Destinations come from beets itself: ``Item.destination()`` with the profile's `
 from __future__ import annotations
 
 import os
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from beets.library import Album, Item, Library
@@ -29,7 +29,7 @@ from rifferr.core.moves import (
     check_conflicts,
     shared_folders,
 )
-from rifferr.core.snapshot import AlbumSnapshot, label
+from rifferr.core.snapshot import AlbumSnapshot, FieldValue, label
 
 
 def _real(path: bytes | str) -> str:
@@ -55,6 +55,7 @@ def plan(
     formats: Sequence[PathFormat] | None,
     directory: Path | None,
     artifacts: Sequence[ArtifactRule],
+    overrides: Mapping[str, FieldValue] | None = None,
 ) -> list[MovePlan]:
     basedir = os.fsencode(str(directory)) if directory is not None else lib.directory
     root = _real(basedir)
@@ -68,6 +69,17 @@ def plan(
         tracked: list[Tracked] = []
         problems: list[str] = []
         for item in album.items():
+            if overrides:  # in memory only: a preview, never stored (ARTIST-VARIANTS-12b)
+                # Paths read album fields from the item's cached album, which beets
+                # re-reads when it is dirty or after a commit: set the values and mark
+                # them clean (never stored; a preview commits nothing).
+                cached: Album | None = item._cached_album  # pyright: ignore[reportPrivateUsage]
+                for name, value in overrides.items():
+                    item[name] = value
+                    if cached is not None:
+                        cached[name] = value
+                if cached is not None:
+                    cached.clear_dirty()
             try:
                 dst = _destination(item, basedir, pairs)
             except TemplateError as exc:

@@ -838,6 +838,7 @@ class BeetsBackend:
         formats: Sequence[PathFormat] | None,
         directory: Path | None,
         artifacts: Sequence[ArtifactRule] = ALL_ARTIFACTS,
+        overrides: Mapping[str, FieldValue] | None = None,
     ) -> list[MovePlan]:
         self._writable("move files")
         albums = self.query(selection.model_copy(update={"scope": "album"}))
@@ -849,6 +850,7 @@ class BeetsBackend:
                 formats=formats,
                 directory=directory,
                 artifacts=artifacts,
+                overrides=overrides,
             )
 
     def copy_file(self, effect: FileEffect) -> FileEffect:

@@ -62,7 +62,7 @@ from rifferr.core.changeset import (
     TargetChange,
     TargetRef,
 )
-from rifferr.core.choices import CUSTOM, ChoiceReview
+from rifferr.core.choices import CUSTOM, ChoiceReview, VariantEdit
 from rifferr.core.covers import ART_FIELD
 from rifferr.core.editions import (
     EDITION_TASK,
@@ -132,7 +132,7 @@ from rifferr.steps.tagscript import proposal as tagscript_proposal
 from rifferr.tagscript.evaluator import run_script
 from rifferr.tagscript.models import TagScript
 from rifferr.trust import workflow_hash
-from rifferr.worker import editions
+from rifferr.worker import editions, variants
 from rifferr.worker.ai import WorkerAI
 from rifferr.worker.cleanup import busy_folders, watched_folders
 from rifferr.worker.gates import (
@@ -1197,6 +1197,8 @@ class Worker:
                     escape=self.backend.escape_template,
                 )
             offer = review.option(option) if isinstance(option, str) else None
+            variants.check_choosable(offer)  # ARTIST-VARIANTS-12b
+            variant = offer.variant if offer is not None and not known_name else None
             remembers = (
                 review.known_name_value
                 if known_name
@@ -1248,6 +1250,21 @@ class Worker:
                         if outcome.state != "applied":
                             raise ValueError(f"the change was {outcome.state}")
                         changeset_id = cs.id
+            vctx = self._variant_context(review, emit, decided_by)
+            edits: list[VariantEdit] = []
+            if variant is not None:  # F-ARTIST-VARIANTS
+                if variant.kind == "rename":
+                    renamed = variants.rename(vctx, review, variant)
+                    changeset_id = changeset_id or (renamed[0] if renamed else None)
+                edits += variants.remember(vctx, variant, self.backend.artist_variant_rules())
+                if variant.kind != "different":
+                    edits += variants.carry(vctx, review, variant.old, variant.new)
+            elif option == CUSTOM and review.variant_field and review.variant_value:
+                typed = (values or {}).get(review.variant_field)
+                if isinstance(typed, str) and typed.strip():  # ARTIST-VARIANTS-12e
+                    edits += variants.carry(vctx, review, review.variant_value, typed.strip())
+            review.variant_edits = edits
+            learned += [_edit_line(e) for e in edits]
             if (
                 option == CUSTOM
                 and not known_name
@@ -1329,11 +1346,60 @@ class Worker:
         """Take back what undone decisions remembered (CHOICE-MEMORY-4): one album's from
         ``steps`` on, or (``None``) every one in the run."""
         for review in self.choices.chosen(run_id, album):
-            if (steps is not None and review.step_id not in steps) or review.remembered is None:
+            if steps is not None and review.step_id not in steps:
+                continue
+            if review.variant_edits:  # ARTIST-VARIANTS-12e
+                emit = self._changeset_emitter(review.run_id, review.step_id)
+                variants.undo(self._variant_context(review, emit, None), review.variant_edits)
+                review.variant_edits = []
+                self.choices.release(review)
+            if review.remembered is None:
                 continue
             if self._remember(review, review.remembered, -1) is not None:
                 review.remembered = None
                 self.choices.release(review)
+
+    def _variant_context(
+        self, review: ChoiceReview, emit: Callable[[str, dict[str, JsonValue]], None],
+        decided_by: str | None,
+    ) -> variants.VariantContext:  # fmt: skip
+        def apply(cs: ChangeSet) -> str | None:
+            self.changesets.add(cs)
+            emit("changeset.proposed", proposed_event(cs))
+            outcome = apply_changeset(
+                cs,
+                backend=self.backend,
+                journal=self.journal,
+                store=self.changesets,
+                new_id=new_ulid,
+                now=lambda: datetime.now(UTC),
+                emit=emit,
+                resolved_by=decided_by,
+            )
+            if outcome.error is not None:
+                return outcome.error
+            return None if outcome.state == "applied" else f"the change was {outcome.state}"
+
+        def log_line(stream: str, line: str) -> None:
+            emit("run.step.log", {"stream": stream, "line": f"{review.label}: {line}"})
+
+        return variants.VariantContext(
+            backend=self.backend, profile_root=self.profile.root, apply=apply, log=log_line
+        )
+
+    def _renamed_targets(self, run_id: str, album: str) -> set[str]:
+        """Library albums (and items) a variant rename of this album's decisions changed,
+        so sending the album back undoes them too (ARTIST-VARIANTS-12c)."""
+        ids: list[str] = []
+        for review in self.choices.chosen(run_id, album):
+            offer = review.option(review.chosen) if review.chosen else None
+            if offer is not None and offer.variant is not None and offer.variant.kind == "rename":
+                ids += offer.variant.album_ids
+        out = set(ids)
+        if ids:
+            for found in self.backend.query(Selection(scope="album", ids=tuple(ids))):
+                out.update(item.id for item in found.items)
+        return out
 
     def _learn(self, review: ChoiceReview, values: dict[str, Any]) -> list[str]:
         """TAGS-CHOOSE-10: the album's rank_by values no rule matched get a rule setting
@@ -1639,6 +1705,7 @@ class Worker:
         try:
             for found in self.backend.query(Selection(scope="album", ids=(album,))):
                 targets.update(item.id for item in found.items)
+            targets |= self._renamed_targets(run_id, album)
         except (CapabilityError, QueryError):
             pass
 
@@ -2481,3 +2548,17 @@ def _remember_label(
         if value not in (None, ""):
             return str(value)
     return label
+
+
+def _edit_line(edit: VariantEdit) -> str:
+    """What a variant decision remembered or carried, for ``learned`` (ARTIST-VARIANTS-12e)."""
+    if edit.kind == "remember":
+        n = sum(edit.counts.values())
+        return f"{edit.file}: moved {n} remembered decision(s) from {edit.old!r} to {edit.new!r}"
+    if edit.kind == "known_name":
+        return f"known artist names: {edit.old!r} is now {edit.new!r}"
+    if edit.kind == "different" and edit.old:
+        return f"artist variants: different pairs moved from {edit.old!r} to {edit.new!r}"
+    if edit.kind == "different":
+        return "artist variants: remembered " + "; ".join(" / ".join(p) for p in edit.pairs)
+    return f"artist variants: remembered the spelling {edit.new!r}"

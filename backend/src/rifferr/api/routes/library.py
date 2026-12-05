@@ -10,11 +10,11 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated, cast
+from typing import Annotated, Self, cast
 
 from fastapi import APIRouter, Header, Query
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 from rifferr.api import sse
 from rifferr.api.errors import ERROR_RESPONSES, ApiError, not_found
@@ -734,6 +734,59 @@ async def _names(state: State, profile: str, kind: str, name: str | None) -> Art
         timeout_code="query_timeout",
     )
     return ArtistNamesOut.model_validate(result)
+
+
+class VariantMemoryOut(BaseModel):
+    """Remembered artist-variant decisions (F-ARTIST-VARIANTS ARTIST-VARIANTS-15)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    file: str | None = Field(description="The memory file; null when none is configured")
+    different: list[list[str]] = Field(description="Pairs remembered as different artists")
+    preferred: dict[str, str] = Field(description="Spelling key -> the spelling chosen")
+    message: str | None = Field(default=None, description="What a forget changed")
+
+
+class VariantForgetBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    different: list[str] | None = Field(default=None, min_length=2, max_length=2)
+    preferred: str | None = Field(default=None, min_length=1, max_length=500)
+
+    @model_validator(mode="after")
+    def _one(self) -> Self:
+        if (self.different is None) == (self.preferred is None):
+            raise ValueError("give exactly one of different or preferred")
+        return self
+
+
+async def _variants(
+    state: State, profile: str, kind: str, body: dict[str, JsonValue]
+) -> VariantMemoryOut:
+    get_profile(state, profile)
+    result = await ask(
+        state, profile, kind, body, timeout=QUERY_TIMEOUT, timeout_code="query_timeout"
+    )
+    return VariantMemoryOut.model_validate(result)
+
+
+@router.get(
+    "/artist-variants/memory", response_model=VariantMemoryOut, responses=READ_ONLY_RESPONSES
+)
+async def artist_variant_memory(profile: str, state: State) -> VariantMemoryOut:
+    """Remembered artist-variant decisions (ARTIST-VARIANTS-15)."""
+    return await _variants(state, profile, "variants.memory", {})
+
+
+@router.delete(
+    "/artist-variants/memory", response_model=VariantMemoryOut, responses=ERROR_RESPONSES
+)
+async def forget_artist_variant(
+    profile: str, body: VariantForgetBody, state: State
+) -> VariantMemoryOut:
+    """Forget a different pair or a preferred spelling; changes no album
+    (ARTIST-VARIANTS-15)."""
+    return await _variants(state, profile, "variants.forget", body.model_dump(exclude_none=True))
 
 
 @router.get("/artist-names", response_model=ArtistNamesOut, responses=READ_ONLY_RESPONSES)
