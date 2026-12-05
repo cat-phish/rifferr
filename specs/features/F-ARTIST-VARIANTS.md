@@ -118,6 +118,22 @@ included, against a cached index rather than a library scan per album.
   chosen (count, and the first 10 by album name), and undo as one unit (F-UNDO-STEP). A
   library album changed by another run since the card was made MUST conflict, not be
   overwritten (CHANGESET conflict rules).
+- ARTIST-VARIANTS-12a (author, 2026-12-04): The rename option MUST also move the renamed
+  library albums' folders, so tags and folders change together and the split folders merge.
+  It applies only to albums already in the library; the album under review is not moved here
+  (the workflow's own `library.move` step places it later). The step MUST set
+  `move_with: <step id>`, naming a `library.move` step of the same workflow whose `paths`,
+  `directory`, `artifacts` and `mode` are used (validation error when missing or not a
+  `library.move` step). Moves are planned and applied by S-LIBRARY-MOVE (LIBRARY-MOVE-3 ..
+  -11): the tag ChangeSet first, then one FileChangeSet per moved album, all from the same
+  decision.
+- ARTIST-VARIANTS-12b: Before the rename option is chosen, the card MUST show how many albums
+  and folders would move and each old → new folder (as LIBRARY-MOVE-16). A planning conflict
+  (LIBRARY-MOVE-5) on any target MUST disable the option, naming the album and the reason.
+  An old artist folder left empty is removed (LIBRARY-MOVE-11).
+- ARTIST-VARIANTS-12c: Undoing the decision MUST move the files back (LIBRARY-MOVE-13 .. -15),
+  then revert the tags, as one unit; a refused file undo (changed file) leaves the tags
+  changed and reports it, as F-UNDO-STEP does.
 
 ### Memory
 - ARTIST-VARIANTS-13: The rules file MAY name a memory file (`memory: <file>`, under
@@ -197,6 +213,7 @@ skip the review.
     query: "rf_artist_variant:1"
     options_from_variants: albumartist
     show: [albumartist, albumartist_sort, mb_albumartistid]
+    move_with: final-move
 ```
 
 ## Extensibility
@@ -223,8 +240,10 @@ Fixed: always reviewed, ChangeSets only, the index is read-only.
   guesses; to be tuned on the author's library.
 - Should a same-text value with *different* MusicBrainz artist IDs (two artists sharing a
   name) also be flagged for review?
-- Should "Keep … rename" also rename the library albums' folders (a `library.move` after the
-  ChangeSet), or leave that to the workflow's later move step?
+- ~~Should "Keep … rename" also move the library albums' folders?~~ Yes, library albums
+  only (author, 2026-12-04; ARTIST-VARIANTS-12a .. -12c).
+- Albums adopted in place (F-IN-PLACE, `beet import -C`) whose files sit outside the
+  library `directory`: should the rename move them into the library, or only retag them?
 - Should within-album track `artist` variants be a separate step/field, or stay in this one
   as ARTIST-VARIANTS-10's last option?
 
@@ -233,6 +252,7 @@ Fixed: always reviewed, ChangeSets only, the index is read-only.
 - [ ] Beets index with cache invalidation; FakeBackend equivalent; `rf_artist_variant` fact
 - [ ] Fuzzy matcher with blocking
 - [ ] `tags.choose` `options_from_variants`, rename ChangeSet, forced review
+- [ ] Rename moves library folders via `move_with`; move preview on the card; undo moves back
 - [ ] Memory file writes, undo, Rules page section, API routes
 - [ ] Regenerate schemas and TS client
 - [ ] `examples/rules/artist-variants.yaml`, `main.yaml` / `listen.yaml` step, `docs/coverage.md`
