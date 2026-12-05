@@ -1,0 +1,41 @@
+# Artist-variant rules (F-ARTIST-VARIANTS), named by rifferr.artist_variants in config.yaml.
+# Two artist values whose spelling key is equal, that share a MusicBrainz artist ID or a
+# sort name, or (with fuzzy) are close enough, are variants of each other; the
+# artist-variants step in workflows/main.yaml asks which spelling to keep. Nothing is
+# built in except upper/lower case and Unicode normalization: every rule below is the
+# author's (2026-12-04) and may be edited.
+#
+# Compared: the album artist, each entry of the multi-valued album artists, and track
+# artists.
+fields: [albumartist, albumartists, artist]
+# "Beyoncé" / "Beyonce", "Mötley Crüe" / "Motley Crue"
+fold_accents: true
+# Each group's texts count as the first one. Texts that start or end with a letter match
+# whole words only; the spaces around joiners are part of them.
+equivalent:
+  - [" & ", " and ", " + ", " 'n' ", " n' ", " 'n "]
+  - [" feat. ", " featuring ", " ft. ", " feat "]
+  - [" vs. ", " vs ", " versus "]
+  - [" with ", " w/ "]
+# Removed before comparing: "R.E.M." / "REM", "Guns N' Roses" / "Guns N Roses".
+strip: [".", "'", "’", ",", "\""]
+# "The Beatles" / "Beatles"; only at the very start of the name.
+ignore_leading: ["the "]
+# The path-characters lookalikes (examples/rules/lookalikes.yaml), so "AC/DC" and
+# "AC／DC" are one name.
+lookalikes:
+  groups:
+    - preferred: "／"
+      variants: ["/", "∕", "⁄", "⧸", "╱", "⟋"]
+    - preferred: "꞉"
+      variants: [":", "∶", "ː", "˸", "﹕", "：", "⁚", "፡", "⦂"]
+    - preferred: "？"
+      variants: ["?", "﹖", "ʔ"]
+    - preferred: "-"
+      variants: ["‐", "‑", "‒", "–", "—"]
+# Typos and transliterations ("Merle Hagard"): names of at least 6 characters whose keys
+# are at least 92 % alike. Raise the threshold if it asks about too many real pairs
+# ("Hank Williams" / "Hank Williams Jr." is 0.89 and not asked).
+fuzzy: { threshold: 0.92, min_length: 6 }
+# Remembered decisions ("Different artists", the chosen spelling), next to this file.
+memory: artist-variants-memory.yaml

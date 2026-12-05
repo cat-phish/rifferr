@@ -87,6 +87,7 @@ rifferr:
     subgenres: { tag: SUBGENRE, multi: true }
     albumkind: ALBUMKIND
   artist_names: artist-names.yaml   # relative to this directory; "This is one artist" writes it
+  artist_variants: artist-variants.yaml   # F-ARTIST-VARIANTS: variant spellings of an artist
   # Vinyl rip notes (C-FOLDER-FACTS): files beside the audio whose text names the
   # turntable chain. cd_log counts CD rip logs (EAC, XLD, CUETools).
   folder_facts:

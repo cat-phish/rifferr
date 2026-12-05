@@ -149,6 +149,24 @@ steps:
             - copy: { from: albumartist, to: albumartists }
             - split: { field: albumartists, by_joiners: true }
       custom: [albumartists]
+  # Variant spellings of an artist (author, 2026-12-04): "Merle Haggard and The Strangers"
+  # next to "Merle Haggard & The Strangers" in the library splits the discography into
+  # two folders. Every album whose album artist (or track artist) has another spelling in
+  # the library or on the album waits here, always: the rules are
+  # `rifferr.artist_variants` in the beets config (joiners, "The", punctuation, accents,
+  # typos). Options: use the library's spelling; keep this one and rename the library's
+  # albums to it, moving their folders with final-move's settings (the card lists every
+  # folder first); or "Different artists", remembered so the pair isn't asked again.
+  # A spelling change also moves the genre-bucket memory and known artist names along.
+  # Before album-kind, which may set the album artist to "Split" or "Collaboration".
+  - id: artist-variants
+    uses: tags.choose
+    with:
+      query: "rf_artist_variant:1"
+      options_from_variants: albumartist
+      move_with: final-move
+      show: [albumartist, albumartist_sort, mb_albumartistid, artist]
+      custom: [albumartist]
   # Checklist lines 7, 9, 10, 18, second question: every album with several album artists
   # and every soundtrack or compilation waits in the review queue for its kind (author,
   # 2026-11-23). The likely one is preselected:

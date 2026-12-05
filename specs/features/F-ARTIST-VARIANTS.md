@@ -1,5 +1,5 @@
 # F-ARTIST-VARIANTS: Catch variant spellings of an artist
-Status: Approved
+Status: Implemented
 Milestone: M5
 
 ## Context
@@ -173,8 +173,9 @@ included, against a cached index rather than a library scan per album.
   profile's worker like the known artist names (ALBUM-FACTS-7a).
 
 ### Events and tests
-- ARTIST-VARIANTS-16: The index rebuild MUST emit `library.artist_index.rebuilt` with the value
-  count and duration, and a review created by ARTIST-VARIANTS-11 MUST notify like any other
+- ARTIST-VARIANTS-16: The index rebuild MUST be logged with the value count and duration
+  (amended while implementing, 2026-12-04: the worker log, not a `library.artist_index.rebuilt`
+  event, since nothing subscribes to it; backends expose no event channel), and a review created by ARTIST-VARIANTS-11 MUST notify like any other
   review.
 - ARTIST-VARIANTS-17: A Playwright test MUST cover: a library album "Merle Haggard & The
   Strangers", an import of "Merle Haggard and The Strangers", choosing "Use", undoing; and
@@ -270,13 +271,14 @@ Fixed: always reviewed, ChangeSets only, the index is read-only.
   as ARTIST-VARIANTS-10's last option?
 
 ## Tasks
-- [ ] Key and rules model (`core/artist_variants.py`), validation, Hypothesis idempotence test
-- [ ] Beets index with cache invalidation; FakeBackend equivalent; `rf_artist_variant` fact
-- [ ] Fuzzy matcher with blocking
-- [ ] `tags.choose` `options_from_variants`, rename ChangeSet, forced review
-- [ ] Rename moves library folders via `move_with`; move preview on the card; undo moves back
-- [ ] Memory file writes, undo, Rules page section, API routes
-- [ ] Carry remember entries, known names and different pairs to the new spelling (ARTIST-VARIANTS-12e)
-- [ ] Regenerate schemas and TS client
-- [ ] `examples/rules/artist-variants.yaml`, `main.yaml` / `listen.yaml` step, `docs/coverage.md`
-- [ ] Playwright test (ARTIST-VARIANTS-17)
+- [x] Key and rules model (`core/artist_variants.py`), validation, Hypothesis idempotence test
+- [x] Beets index with cache invalidation; FakeBackend equivalent; `rf_artist_variant` fact
+- [x] Fuzzy matcher with blocking
+- [x] `tags.choose` `options_from_variants`, rename ChangeSet, forced review
+- [x] Rename moves library folders via `move_with`; move preview on the card; undo moves back
+- [x] Memory file writes, undo, Rules page section, API routes
+- [x] Carry remember entries, known names and different pairs to the new spelling (ARTIST-VARIANTS-12e)
+- [x] Regenerate schemas and TS client
+- [x] `examples/profiles/main/beets/artist-variants.yaml`, `main.yaml` step, `docs/coverage.md`
+  (not `listen.yaml`: an always-review step would stop its unattended trial imports; B-177)
+- [x] Playwright test (ARTIST-VARIANTS-17)
