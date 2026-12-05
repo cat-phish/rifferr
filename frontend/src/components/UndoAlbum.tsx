@@ -597,12 +597,12 @@ function CurrentWorkflow({
       onChange={(e) => {
         onChange(e.currentTarget.checked);
       }}
-      label="Use the current workflow file"
+      label="Use the newest workflow file (changed since this run started)"
       description={
         problem
           ? `Can't: ${problem}. The album goes back with the workflow as it was when the run started.`
-          : "The workflow file changed since the run started. Ticked, the run uses the file as" +
-            " it is now; unticked, its copy from the start." +
+          : "Ticked: steps added or changed since then run too. Unticked: the run keeps the" +
+            " workflow as it was when it started, so new steps are skipped." +
             (bulk ? " Runs that can't switch are listed as not sent back." : "")
       }
     />
