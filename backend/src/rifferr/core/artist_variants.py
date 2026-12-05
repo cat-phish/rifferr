@@ -42,6 +42,10 @@ class VariantRules(BaseModel):
     equivalent: list[list[str]] = Field(default_factory=list[list[str]])
     strip: list[str] = Field(default_factory=list[str])
     ignore_leading: list[str] = Field(default_factory=list[str])
+    ignore: list[str] = Field(
+        default_factory=list[str],
+        description="Values that are never artist names (e.g. Collaboration, Various Artists)",
+    )
     lookalikes: Lookalikes = Field(default_factory=Lookalikes)
     fuzzy: FuzzyRules | None = None
     memory: str | None = Field(
@@ -90,6 +94,10 @@ class VariantRules(BaseModel):
         """The spelling key (ARTIST-VARIANTS-2), run to a fixpoint so it is idempotent."""
         return _Keyer.of(self)(value)
 
+    def is_ignored(self, value: str) -> bool:
+        """Whether ``value`` is one of ``ignore`` (ARTIST-VARIANTS-4a)."""
+        return _Keyer.of(self).is_ignored(value)
+
 
 @dataclass(frozen=True)
 class _Table:
@@ -109,6 +117,10 @@ class _Keyer:
         self.table = rules._table()  # pyright: ignore[reportPrivateUsage]
         self.strip = {ord(c): None for s in rules.strip for c in _fold(s)}
         self.leading = [_fold(t) for t in rules.ignore_leading if t.strip()]
+        self.ignored = frozenset(_fold(t).strip() for t in rules.ignore if t.strip())
+
+    def is_ignored(self, value: str) -> bool:
+        return bool(self.ignored) and _fold(value).strip() in self.ignored
 
     @classmethod
     def of(cls, rules: VariantRules) -> _Keyer:
@@ -154,6 +166,7 @@ class ArtistRow:
     album_id: str
     mbid: str | None = None
     sort: str | None = None
+    multi_credit: bool = False
 
 
 class ArtistVariant(BaseModel):
@@ -174,9 +187,10 @@ class _Entry:
     value: str
     key: str
     album_ids: set[str] = field(default_factory=set[str])
-    mbids: set[str] = field(default_factory=set[str])
-    sort_keys: set[str] = field(default_factory=set[str])
+    mbid_albums: dict[str, set[str]] = field(default_factory=dict[str, set[str]])
+    sort_albums: dict[str, set[str]] = field(default_factory=dict[str, set[str]])
     sorts: set[str] = field(default_factory=set[str])
+    has_multi_credit: bool = False
 
 
 class ArtistIndex:
@@ -187,16 +201,18 @@ class ArtistIndex:
         self.entries: dict[str, _Entry] = {}
         for row in rows:
             value = row.value.strip()
-            if not value:
+            if not value or rules.is_ignored(value):
                 continue
             entry = self.entries.get(value)
             if entry is None:
                 entry = self.entries[value] = _Entry(value, rules.key(value))
             entry.album_ids.add(row.album_id)
+            if row.multi_credit:
+                entry.has_multi_credit = True
             if row.mbid:
-                entry.mbids.add(row.mbid)
+                entry.mbid_albums.setdefault(row.mbid, set()).add(row.album_id)
             if row.sort and row.sort.strip():
-                entry.sort_keys.add(rules.key(row.sort))
+                entry.sort_albums.setdefault(rules.key(row.sort), set()).add(row.album_id)
                 entry.sorts.add(row.sort.strip())
         self.by_key: dict[str, list[_Entry]] = {}
         self.by_mbid: dict[str, list[_Entry]] = {}
@@ -204,10 +220,15 @@ class ArtistIndex:
         self.by_word: dict[str, list[_Entry]] = {}
         for e in self.entries.values():
             self.by_key.setdefault(e.key, []).append(e)
-            for m in e.mbids:
-                self.by_mbid.setdefault(m, []).append(e)
-            for s in e.sort_keys:
-                self.by_sort.setdefault(s, []).append(e)
+            # ARTIST-VARIANTS-5b: match by MBID / sort only on single-value majority consensus
+            if not e.has_multi_credit and len(e.mbid_albums) == 1:
+                mbid, albums = next(iter(e.mbid_albums.items()))
+                if len(albums) * 2 > len(e.album_ids):
+                    self.by_mbid.setdefault(mbid, []).append(e)
+            if len(e.sort_albums) == 1:
+                sort_key, albums = next(iter(e.sort_albums.items()))
+                if len(albums) * 2 > len(e.album_ids):
+                    self.by_sort.setdefault(sort_key, []).append(e)
             if e.key:
                 self.by_word.setdefault(e.key.split(" ", 1)[0], []).append(e)
         ordered = sorted(self.entries.values(), key=lambda e: len(e.key))
@@ -242,7 +263,7 @@ class ArtistIndex:
         key, MusicBrainz ID, sort name, then fuzzy by ratio. ``exclude_album`` is the album
         under review, whose own stored values don't count."""
         value = value.strip()
-        if not value:
+        if not value or self.rules.is_ignored(value):
             return []
         key = self.rules.key(value)
         found: dict[str, tuple[int, ArtistVariant]] = {}
@@ -263,7 +284,7 @@ class ArtistIndex:
                     matched_by=how,
                     ratio=round(ratio, 3) if ratio is not None else None,
                     album_ids=ids,
-                    sort=min(entry.sorts) if entry.sorts else None,
+                    sort=min(entry.sorts) if len(entry.sort_albums) == 1 and entry.sorts else None,
                 ),
             )
 
@@ -304,9 +325,10 @@ SORT_FIELD = {"albumartist": "albumartist_sort", "artist": "artist_sort",
               "albumartists": "albumartists_sort", "artists": "artists_sort"}  # fmt: skip
 MBID_FIELD = {"albumartist": "mb_albumartistid", "artist": "mb_artistid",
               "albumartists": "mb_albumartistids", "artists": "mb_artistids"}  # fmt: skip
-#: Every credited artist's ID, next to a single-valued field's first-artist ID: beets puts
-#: only the first credited artist's ID in ``mb_albumartistid`` / ``mb_artistid``.
+#: Every credited artist's ID and name, next to a single-valued field's first-artist ID:
+#: beets puts only the first credited artist's ID in ``mb_albumartistid`` / ``mb_artistid``.
 CREDIT_MBIDS = {"albumartist": "mb_albumartistids", "artist": "mb_artistids"}
+CREDIT_VALUES = {"albumartist": "albumartists", "artist": "artists"}
 
 
 def _list(value: object) -> list[str]:
@@ -319,19 +341,28 @@ def _list(value: object) -> list[str]:
 
 def rows_of(fields: Mapping[str, object], field_name: str, album_id: str) -> list[ArtistRow]:
     """The rows one object's ``field_name`` gives: one per entry of a list field, with the
-    matching entry of the MusicBrainz ID and sort lists (ARTIST-VARIANTS-4)."""
+    matching entry of the MusicBrainz ID and sort lists (ARTIST-VARIANTS-4, -5a)."""
     values = _list(fields.get(field_name))
     mbids = _list(fields.get(MBID_FIELD.get(field_name, "")))
     sorts = _list(fields.get(SORT_FIELD.get(field_name, "")))
-    credit = _list(fields.get(CREDIT_MBIDS.get(field_name, "")))
-    if len(values) == 1 and (len(mbids) > 1 or len(credit) > 1):
+    credit_mbids = _list(fields.get(CREDIT_MBIDS.get(field_name, "")))
+    credit_values = _list(fields.get(CREDIT_VALUES.get(field_name, "")))
+    multi_credit = False
+    if len(values) == 1 and (len(mbids) > 1 or len(credit_mbids) > 1 or len(credit_values) > 1):
         mbids = []  # a joined credit ("A & B", or a label such as "Collaboration"): no ID fits
+        multi_credit = True
+    elif len(values) > 1:
+        if len(mbids) != len(values):
+            mbids = []
+        if len(sorts) != len(values):
+            sorts = []
     return [
         ArtistRow(
             value=v,
             album_id=album_id,
             mbid=mbids[i] if i < len(mbids) else None,
             sort=sorts[i] if i < len(sorts) else None,
+            multi_credit=multi_credit,
         )
         for i, v in enumerate(values)
     ]
@@ -345,12 +376,12 @@ def album_rows(
 ) -> list[ArtistRow]:
     """Every configured field's rows on one album: album fields from the album, the rest
     from its items, each distinct row once."""
-    out: dict[tuple[str, str | None, str | None], ArtistRow] = {}
+    out: dict[tuple[str, str | None, str | None, bool], ArtistRow] = {}
     for name in rules.fields:
         sources = [album] if name in album else items
         for src in sources:
             for row in rows_of(src, name, album_id):
-                out.setdefault((row.value, row.mbid, row.sort), row)
+                out.setdefault((row.value, row.mbid, row.sort, row.multi_credit), row)
     return list(out.values())
 
 
@@ -377,7 +408,7 @@ def album_variants(
     """ARTIST-VARIANTS-8 over the album's working values."""
     rules = index.rules
     rows = album_rows(rules, album_id, album, items)
-    own = ArtistIndex(rules, [ArtistRow(r.value, f"{album_id}#{i}", r.mbid, r.sort)
+    own = ArtistIndex(rules, [ArtistRow(r.value, f"{album_id}#{i}", r.mbid, r.sort, r.multi_credit)
                               for i, r in enumerate(rows)])  # fmt: skip
     library: dict[str, list[ArtistVariant]] = {}
     within: dict[str, list[ArtistVariant]] = {}
@@ -423,6 +454,7 @@ class VariantMemory(BaseModel):
 
 __all__ = [
     "CREDIT_MBIDS",
+    "CREDIT_VALUES",
     "MBID_FIELD",
     "SORT_FIELD",
     "AlbumVariants",

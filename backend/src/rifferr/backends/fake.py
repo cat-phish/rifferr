@@ -774,7 +774,10 @@ class FakeBackend:
             for a in self._albums
             for row in album_rows(rules, a.id, a.fields, [i.fields for i in a.items])
         ]
-        stamp = (id(rules), *sorted((r.value, r.album_id, r.mbid, r.sort) for r in rows))
+        stamp = (
+            id(rules),
+            *sorted((r.value, r.album_id, r.mbid, r.sort, r.multi_credit) for r in rows),
+        )
         if self._variant_index is None or self._variant_index[0] != stamp:
             self.variant_index_builds += 1
             self._variant_index = (stamp, ArtistIndex(rules, rows))

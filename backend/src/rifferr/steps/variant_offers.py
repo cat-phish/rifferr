@@ -254,27 +254,32 @@ def build(
             if item_field or ("rename", own, other.value) in seen:
                 continue
             seen.add(("rename", own, other.value))
-            ids = other.album_ids
-            shown = backend.query(Selection(ids=tuple(ids[:SHOWN_ALBUMS]), scope="album"))
-            # only albums whose own field holds the old spelling get a new folder name
+            # ARTIST-VARIANTS-12f: count/retag only albums holding the old spelling in an
+            # album field (not track-artist-only matches), and plan moves only for albums
+            # whose step field holds it.
+            albums = backend.query(Selection(ids=tuple(other.album_ids), scope="album"))
+            affected = [
+                a
+                for a in albums
+                if any(
+                    swapped(a.fields.get(f), other.value, own) != a.fields.get(f)
+                    for f in album_fields(rules, field_name, a.fields)
+                )
+            ]
+            if not affected:
+                continue
+            ids = [a.id for a in affected]
+            shown = affected[:SHOWN_ALBUMS]
             holding = (
-                set()
+                []
                 if isinstance(current, list)
-                else {
-                    a.id
-                    for a in backend.query(Selection(ids=tuple(ids), scope="album"))
-                    if a.fields.get(field_name) == other.value
-                }
+                else [a.id for a in affected if a.fields.get(field_name) == other.value]
             )
-            moves, problems = [], []
-            for part, override in (
-                ([i for i in ids if i in holding], {field_name: own}),
-                ([i for i in ids if i not in holding], None),
-            ):
-                if part:
-                    m, p = move_preview(backend, move_settings, part, override, open_albums)
-                    moves += m
-                    problems += p
+            moves, problems = (
+                move_preview(backend, move_settings, holding, {field_name: own}, open_albums)
+                if holding
+                else ([], [])
+            )
             n = len(out.offers)
             add(
                 ChoiceOffer(

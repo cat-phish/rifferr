@@ -73,14 +73,18 @@ def rename(ctx: VariantContext, review: ChoiceReview, v: VariantChoice) -> list[
     albums = ctx.backend.query(Selection(ids=tuple(v.album_ids), scope="album"))
     rules = ctx.backend.artist_variant_rules()
     targets: list[TargetChange] = []
+    moved_ids: list[str] = []
     for album in albums:
         fields = album_fields(rules, v.field, album.fields) if rules else [v.field]
         changes: list[FieldChange] = []
+        own_scalar_changed = False
         for f in fields:
             old = album.fields.get(f)
             new = swapped(old, v.old, v.new)
             if new != old:
                 changes.append(FieldChange(field=f, op="set", old=old, new=new))
+                if f == v.field and not isinstance(old, list):
+                    own_scalar_changed = True
         own_changed = any(c.field == v.field for c in changes)
         if v.sort_field and v.sort and own_changed and album.fields.get(v.sort_field) != v.sort:
             changes.append(
@@ -92,6 +96,8 @@ def rename(ctx: VariantContext, review: ChoiceReview, v: VariantChoice) -> list[
             targets.append(
                 TargetChange(target=TargetRef(scope="album", id=album.id), changes=changes)
             )
+            if own_scalar_changed:
+                moved_ids.append(album.id)
     ids: list[str] = []
     if not targets:
         return ids
@@ -111,10 +117,10 @@ def rename(ctx: VariantContext, review: ChoiceReview, v: VariantChoice) -> list[
         raise VariantError(f"renaming the library albums: {error}")
     ids.append(tags.id)
     settings = v.move_settings
-    if settings is None:
+    if settings is None or not moved_ids:
         return ids
     plans = ctx.backend.plan_moves(
-        Selection(ids=tuple(t.target.id for t in targets), scope="album"),
+        Selection(ids=tuple(moved_ids), scope="album"),
         mode=settings.mode,
         formats=settings.formats,
         directory=Path(settings.directory) if settings.directory else None,

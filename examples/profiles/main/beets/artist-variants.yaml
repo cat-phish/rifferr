@@ -21,6 +21,15 @@ equivalent:
 strip: [".", "'", "’", ",", "\""]
 # "The Beatles" / "Beatles"; only at the very start of the name.
 ignore_leading: ["the "]
+# Bucket labels that are never artist names (ARTIST-VARIANTS-4a): ignored when matching,
+# while each artist in multi-valued albumartists is still compared and fixed in place.
+ignore:
+  - Collaboration
+  - Collaborations
+  - Split
+  - Soundtrack
+  - Compilation
+  - Various Artists
 # The path-characters lookalikes (examples/rules/lookalikes.yaml), so "AC/DC" and
 # "AC／DC" are one name.
 lookalikes:

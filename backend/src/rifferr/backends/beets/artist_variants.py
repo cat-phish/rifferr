@@ -25,6 +25,7 @@ from rifferr.artist_variant_files import VariantFileError, load_rules
 from rifferr.backends.beets.snapshots import ALBUM_PREFIX
 from rifferr.core.artist_variants import (
     CREDIT_MBIDS,
+    CREDIT_VALUES,
     MBID_FIELD,
     SORT_FIELD,
     ArtistIndex,
@@ -99,9 +100,18 @@ def read_rows(lib: Library, rules: VariantRules) -> list[ArtistRow]:
         else:
             _log.warning("artist variants: %s is not a fixed beets field; skipped", name)
             continue
-        extra = [
-            c for c in (MBID_FIELD.get(name), SORT_FIELD.get(name), CREDIT_MBIDS.get(name)) if c
-        ]
+        extra = list(
+            dict.fromkeys(
+                c
+                for c in (
+                    MBID_FIELD.get(name),
+                    SORT_FIELD.get(name),
+                    CREDIT_MBIDS.get(name),
+                    CREDIT_VALUES.get(name),
+                )
+                if c and c != name
+            )
+        )
         extra = [c for c in extra if _columns(model, c)]
         cols = ", ".join([id_col, name, *extra])
         where = f" WHERE {id_col} IS NOT NULL" if id_col == "album_id" else ""

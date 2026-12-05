@@ -161,3 +161,114 @@ def test_ARTIST_VARIANTS_4_list_fields_entry_by_entry_and_known_names() -> None:
     found = album_variants(idx, "9", album, [])
     assert [v.value for v in found.library["Simon and Garfunkel"]] == ["Simon & Garfunkel"]
     assert found.library["Abba"] == []
+
+
+def test_ARTIST_VARIANTS_4a_ignore_skips_label_values_not_albumartists() -> None:
+    rules = VariantRules(
+        fields=["albumartist", "albumartists"],
+        equivalent=[[" & ", " and "]],
+        ignore=["Collaboration", "Collaborations", "Split"],
+    )
+    rows = [
+        ArtistRow("Collaborations", "1", mbid="merle"),
+        ArtistRow("Merle Haggard & The Strangers", "1"),
+        ArtistRow("The Split", "2"),
+    ]
+    idx = ArtistIndex(rules, rows)
+    assert "Collaborations" not in idx.entries
+    assert idx.find("Merle Haggard", mbids=["merle"]) == []
+    assert idx.find("  collaborations ", mbids=["merle"]) == []
+    # ignore matches exact folded text, not spelling key with ignore_leading
+    assert "The Split" in idx.entries
+    # other entries on the same album (albumartists) still match
+    album = {
+        "albumartist": "Collaboration",
+        "albumartists": ["Merle Haggard and The Strangers", "George Jones"],
+        "mb_albumartistid": "merle",
+    }
+    found = album_variants(idx, "9", album, [])
+    assert found.library["Collaboration"] == []
+    assert [v.value for v in found.library["Merle Haggard and The Strangers"]] == [
+        "Merle Haggard & The Strangers"
+    ]
+
+
+def test_ARTIST_VARIANTS_5a_multi_albumartists_and_mismatched_lists_drop_mbid() -> None:
+    legacy_collab = {
+        "albumartist": "Collaborations",
+        "albumartists": ["Collaborations", "Merle Haggard", "George Jones"],
+        "mb_albumartistid": "merle",
+        "mb_albumartistids": ["merle"],
+    }
+    (aa_row,) = rows_of(legacy_collab, "albumartist", "1")
+    assert aa_row.mbid is None
+    assert aa_row.multi_credit is True
+    aas_rows = rows_of(legacy_collab, "albumartists", "1")
+    assert [r.value for r in aas_rows] == ["Collaborations", "Merle Haggard", "George Jones"]
+    assert [r.mbid for r in aas_rows] == [None, None, None]
+
+    aligned = {
+        "albumartists": ["Merle Haggard", "The Strangers"],
+        "mb_albumartistids": ["merle", "strangers"],
+    }
+    assert [r.mbid for r in rows_of(aligned, "albumartists", "2")] == ["merle", "strangers"]
+
+
+def test_ARTIST_VARIANTS_5b_mbid_and_sort_require_consensus() -> None:
+    # Conflicting MBIDs & sorts across a bucket label -> neither matches
+    disagree = ArtistIndex(
+        VariantRules(),
+        [
+            ArtistRow("Collaborations", "1", mbid="merle", sort="Haggard, Merle"),
+            ArtistRow("Collaborations", "2", mbid="dylan", sort="Dylan, Bob"),
+        ],
+    )
+    assert disagree.find("Merle Haggard", mbids=["merle"]) == []
+    assert disagree.find("Merle Haggard", sorts=["Haggard, Merle"]) == []
+
+    # One legacy album carrying Merle's ID among untagged albums -> minority, dropped
+    minority = ArtistIndex(
+        VariantRules(),
+        [
+            ArtistRow("Collaborations", "1", mbid="merle", sort="Haggard, Merle"),
+            ArtistRow("Collaborations", "2"),
+            ArtistRow("Collaborations", "3"),
+        ],
+    )
+    assert minority.find("Merle Haggard", mbids=["merle"]) == []
+    assert minority.find("Merle Haggard", sorts=["Haggard, Merle"]) == []
+
+    # Even if a majority had legacy MBIDs, any multi-credit row disqualifies MBID matching
+    tainted = ArtistIndex(
+        VariantRules(),
+        [
+            ArtistRow("Collaborations", "1", mbid="merle"),
+            ArtistRow("Collaborations", "2", mbid="merle"),
+            ArtistRow("Collaborations", "3", multi_credit=True),
+        ],
+    )
+    assert tainted.find("Merle Haggard", mbids=["merle"]) == []
+
+    # Real artist: 2 MB-tagged albums + 1 untagged album -> single ID with strict majority
+    consensus = ArtistIndex(
+        VariantRules(),
+        [
+            ArtistRow("Prince and the Revolution", "1", mbid="p1", sort="Prince"),
+            ArtistRow("Prince and the Revolution", "2", mbid="p1", sort="Prince"),
+            ArtistRow("Prince and the Revolution", "3"),
+        ],
+    )
+    assert [v.matched_by for v in consensus.find("Prince", mbids=["p1"])] == ["mbid"]
+    assert [v.matched_by for v in consensus.find("The Artist", sorts=["Prince"])] == ["sort"]
+
+    # Conflicting sorts on a key match must not pick an arbitrary unrelated sort name
+    mixed_sorts = ArtistIndex(
+        VariantRules(equivalent=[[" & ", " and "]]),
+        [
+            ArtistRow("A & B", "1", sort="A, First"),
+            ArtistRow("A & B", "2", sort="B, Second"),
+        ],
+    )
+    (hit,) = mixed_sorts.find("A and B")
+    assert hit.matched_by == "key"
+    assert hit.sort is None

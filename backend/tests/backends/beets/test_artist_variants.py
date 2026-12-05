@@ -110,3 +110,35 @@ def test_ARTIST_VARIANTS_16_rebuild_is_logged(
     variant_config._cache.clear()  # pyright: ignore[reportPrivateUsage]
     backend.album_variants(albums["X0"])
     assert any("artist index: 2 values" in r.getMessage() for r in caplog.records)
+
+
+def test_ARTIST_VARIANTS_5a_beets_albumartists_suppresses_single_mbid(beets_env: BeetsEnv) -> None:
+    (beets_env.beetsdir / "artist-variants.yaml").write_text(
+        'fields: [albumartist, albumartists, artist]\nequivalent: [[" & ", " and "]]\n'
+    )
+    backend = beets_env.backend(CONFIG)
+    seed(
+        backend,
+        [
+            {
+                "albumartist": "Collaborations",
+                "albumartists": ["Collaborations", "Merle Haggard", "George Jones"],
+                "mb_albumartistid": "merle-id",
+                "mb_albumartistids": ["merle-id"],
+                "album": "Taste",
+                "items": [{"title": "t", "track": 1, "artist": "Merle Haggard"}],
+            },
+            {
+                "albumartist": "Merle Haggard",
+                "albumartists": ["Merle Haggard"],
+                "mb_albumartistid": "merle-id",
+                "mb_albumartistids": ["merle-id"],
+                "album": "Solo",
+                "items": [{"title": "t", "track": 1, "artist": "Merle Haggard"}],
+            },
+        ],
+    )
+    albums = {a.fields["album"]: a for a in backend.query(Selection())}
+    found = backend.album_variants(albums["Solo"])
+    assert found is not None
+    assert found.library["Merle Haggard"] == []

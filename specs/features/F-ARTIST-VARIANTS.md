@@ -65,6 +65,12 @@ included, against a cached index rather than a library scan per album.
   `[albumartist]`). Multi-valued fields (`albumartists`, `artists`) MUST be compared entry by
   entry. An entry that is one of the artist-name rules' `names` (ALBUM-FACTS-7) is still
   compared; known names only stop joiner splitting, not variant checks.
+- ARTIST-VARIANTS-4a (author, 2026-12-05): The rules file MAY set `ignore: [<name>, …]` for
+  values that are never artist names (for example bucket labels such as `Collaboration`,
+  `Collaborations`, `Split`, `Soundtrack`, `Compilation`, `Various Artists`), matched
+  ignoring case, NFKC compatibility normalization and outer spaces. Ignored values MUST NOT
+  enter the index or match as variants; other fields on the same album (such as each artist
+  in multi-valued `albumartists`) are still compared and fixed in place.
 
 ### Matching
 - ARTIST-VARIANTS-5: Two different values are *variants* when any of these holds: (a) equal
@@ -81,8 +87,17 @@ included, against a cached index rather than a library scan per album.
   `fuzzy` with the ratio) for the review card.
 - ARTIST-VARIANTS-5a (author, 2026-12-05): beets keeps only the first credited artist's ID in
   `mb_albumartistid` / `mb_artistid`. A single value whose full credit list
-  (`mb_albumartistids` / `mb_artistids`) has more than one ID ("Merle Haggard & George
-  Jones", or a kind label such as "Collaboration") MUST NOT match by MusicBrainz ID (5b).
+  (`mb_albumartistids` / `mb_artistids`, or `albumartists` / `artists`) has more than one
+  entry ("Merle Haggard & George Jones", or a kind label such as "Collaboration") MUST NOT
+  match by MusicBrainz ID (5b). On a multi-valued field (`albumartists` / `artists`),
+  positional MusicBrainz IDs and sort names MUST be paired only when their list has the same
+  length as the values list.
+- ARTIST-VARIANTS-5b (author, 2026-12-05): An index entry MUST match by MusicBrainz artist
+  ID (5b) only when no album holding that spelling had a multi-artist credit stripped by 5a,
+  every album holding it with an ID agrees on the same single ID, and strictly more than half
+  of the albums holding that spelling carry that ID. The same single-value majority rule
+  applies to sort-name matching (5c); an entry's offered library sort name is set only when
+  all its sort values share one sort key.
 - ARTIST-VARIANTS-7: A pair remembered as different (ARTIST-VARIANTS-13) MUST NOT be a
   variant, in either order, compared by spelling key.
 
@@ -150,10 +165,12 @@ included, against a cached index rather than a library scan per album.
   MUST change the spelling in every album field the rules compare (`albumartist` and each
   `albumartists` entry), and only where that exact spelling stands: a field holding other
   text (a kind label such as "Collaboration" set by an album-kind step) is never changed.
-  The sort field changes only with its own field. Only albums whose step field holds the
-  old spelling get a new folder. The index and the matching are per profile (each profile has its own library
-  database and worker), so albums of another profile (e.g. the author's `listen` profile,
-  which Navidrome also shows) are never compared or renamed.
+  The sort field changes only with its own field. Only albums holding the old spelling in an
+  album field are counted, listed, and retagged by a rename option (albums matching only on a
+  track `artist` are excluded), and only albums whose step field holds the old spelling get
+  folder moves planned, checked, or executed. The index and the matching are per profile
+  (each profile has its own library database and worker), so albums of another profile (e.g.
+  the author's `listen` profile, which Navidrome also shows) are never compared or renamed.
 - ARTIST-VARIANTS-12e (author, 2026-12-04): A decision that changes a spelling ("Use",
   "Keep … rename", or a custom value) MUST carry what the profile remembers under the old
   spelling over to the new one, so memories don't stay behind:
@@ -208,6 +225,7 @@ equivalent:
   - [" vs. ", " vs "]
 strip: [".", "'", ","]
 ignore_leading: ["the "]
+ignore: [Collaboration, Collaborations, Split, Soundtrack, Compilation, Various Artists]
 fuzzy: { threshold: 0.92, min_length: 6 }
 memory: artist-variants-memory.yaml
 ```

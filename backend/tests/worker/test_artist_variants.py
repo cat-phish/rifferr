@@ -339,3 +339,121 @@ async def test_ARTIST_VARIANTS_13_only_the_picked_pairs_are_remembered(h: Varian
     await h.supervisor.decide_choice(review.id, "choose", option="vd", different=[[NEW, other]])
     await h.until(lambda: h.state() == "succeeded")
     assert h.backend.variant_memory().different == [[NEW, other]]
+
+
+async def test_ARTIST_VARIANTS_5b_collaborations_with_legacy_mbid_not_offered(
+    h: VariantHarness,
+) -> None:
+    h.backend.variant_rules = VariantRules(
+        fields=["albumartist", "albumartists", "artist"], equivalent=[[" & ", " and "]]
+    )
+    h.library_album("Collaborations", "Taste of Wine", mb_albumartistid="merle")
+    h.library_album("Collaborations", "How Fly", mb_albumartistid="currensy")
+    h.library_album("Collaborations", "Golden Ring")
+    h.library_album("Merle Haggard & The Strangers", "Sing Me Back Home")
+    h.library_album("Merle Haggard And The Strangers", "Hag")
+    album = h.backend.add_album(
+        {
+            "album": "Swinging Doors",
+            RUN_MARKER: RUN,
+            "albumartist": NEW,
+            "albumartists": ["Merle Haggard", "The Strangers"],
+            "mb_albumartistid": "merle",
+            "mb_albumartistids": ["merle", "strangers"],
+            "items": [{"title": "n", "track": 1}],
+        }
+    )
+    h.backend.album_files(album.id)
+    review = await waiting(h, flow())
+    labels = [o.label for o in review.options]
+    assert not any("Collaborations" in lbl for lbl in labels)
+    assert "Use Merle Haggard & The Strangers" in labels
+    assert "Use Merle Haggard And The Strangers" in labels
+    for o in review.options:
+        if o.variant and o.variant.kind == "rename":
+            assert not any("Collaborations" in a for a in o.variant.albums)
+
+
+async def test_ARTIST_VARIANTS_4a_ignore_skips_label_and_fixes_albumartists_in_place(
+    h: VariantHarness,
+) -> None:
+    h.backend.variant_rules = VariantRules(
+        fields=["albumartist", "albumartists"],
+        equivalent=[[" & ", " and "]],
+        ignore=["Collaboration", "Collaborations"],
+    )
+    # Even a single Collaborations album with Merle's MBID is ignored
+    h.library_album("Collaborations", "Taste of Wine", mb_albumartistid="merle")
+    # A Collaboration album holding OLD inside albumartists is still matched and fixed in place
+    h.library_album("Collaboration", "Duet", albumartists=[OLD, "George Jones"])  # type: ignore[arg-type]
+    before = h.album_named("Duet")["_path"]
+    album = h.backend.add_album(
+        {
+            "album": "Swinging Doors",
+            RUN_MARKER: RUN,
+            "albumartist": NEW,
+            "albumartists": ["Merle Haggard", "The Strangers"],
+            "mb_albumartistid": "merle",
+            "mb_albumartistids": ["merle", "strangers"],
+            "items": [{"title": "n", "track": 1}],
+        }
+    )
+    h.backend.album_files(album.id)
+    review = await waiting(h, flow())
+    labels = [o.label for o in review.options]
+    assert not any("Collaborations" in lbl for lbl in labels)
+    rename = by_kind(review, "rename")
+    assert rename.variant is not None
+    assert rename.variant.moves == []
+    await h.supervisor.decide_choice(review.id, "choose", option=rename.key)
+    await h.until(lambda: h.state() == "succeeded")
+    duet = h.album_named("Duet")
+    assert duet["albumartist"] == "Collaboration"
+    assert duet["albumartists"] == [NEW, "George Jones"]
+    assert duet["_path"] == before
+
+
+async def test_ARTIST_VARIANTS_12f_track_only_and_non_holding_outside_library_dont_block_rename(
+    h: VariantHarness,
+) -> None:
+    h.backend.variant_rules = VariantRules(
+        fields=["albumartist", "albumartists", "artist"], equivalent=[[" & ", " and "]]
+    )
+    # 1. Real holding album in /library
+    h.library_album(OLD, "Sing Me Back Home")
+    # 2. Outside /library (and NOT in open_albums), matching ONLY on track artist (not album fields)
+    track_only = h.backend.add_album(
+        {
+            "albumartist": f"{OLD} with special guests",
+            "albumartists": ["Merle Haggard", "The Strangers", "Bonnie Owens"],
+            "album": "The Land of Many Churches",
+            "path": "/staging/Land",
+            "items": [{"title": "t", "track": 1, "artist": OLD, "path": "/staging/Land/1 t.flac"}],
+        }
+    )
+    h.backend.album_files(track_only.id)
+    # 3. Outside /library (not in open_albums), holding OLD only in albumartists
+    h.library_album(
+        "Collaboration",
+        "Staged Collab",
+        path="/staging/Staged Collab",
+        albumartists=[OLD, "George Jones"],  # type: ignore[arg-type]
+    )
+    h.incoming()
+    review = await waiting(h, flow())
+    rename = by_kind(review, "rename")
+    assert rename.variant is not None
+    # Track-only album excluded; holding + albumartists album included (2, not 3)
+    assert len(rename.variant.album_ids) == 2
+    assert track_only.id not in rename.variant.album_ids
+    # Only the holding album moves; the non-holding staging album doesn't block rename
+    assert rename.variant.move_problems == []
+    assert len(rename.variant.moves) == 1
+    await h.supervisor.decide_choice(review.id, "choose", option=rename.key)
+    await h.until(lambda: h.state() == "succeeded")
+    assert h.album_named("Sing Me Back Home")["albumartist"] == NEW
+    assert f"/{NEW}/" in str(h.album_named("Sing Me Back Home")["_path"])
+    staged = h.album_named("Staged Collab")
+    assert staged["albumartist"] == "Collaboration"
+    assert staged["albumartists"] == [NEW, "George Jones"]
+    assert str(staged["_path"]).startswith("/staging/Staged Collab/")
