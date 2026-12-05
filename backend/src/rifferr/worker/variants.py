@@ -18,8 +18,9 @@ from rifferr.core.changeset import ChangeSet, ChangeSource, FieldChange, TargetC
 from rifferr.core.choices import ChoiceOffer, ChoiceReview, VariantChoice, VariantEdit
 from rifferr.core.ids import new_ulid
 from rifferr.core.selection import Selection
-from rifferr.core.snapshot import FieldValue
 from rifferr.engine.changesets import file_changeset, new_changeset
+from rifferr.engine.choices import ChoiceDecisionError
+from rifferr.steps.variant_offers import album_fields, swapped, under
 
 #: Applies a ChangeSet through the engine (journal first); returns an error or None.
 Apply = Callable[[ChangeSet], str | None]
@@ -37,12 +38,6 @@ class VariantContext:
     log: Callable[[str, str], None]  # (stream, line)
 
 
-def _replaced(value: FieldValue, old: str, new: str) -> FieldValue:
-    if isinstance(value, list):
-        return [new if v == old else v for v in value]
-    return new
-
-
 def check_choosable(offer: ChoiceOffer | None) -> None:
     """A rename whose moves can't be planned can't be chosen (ARTIST-VARIANTS-12b)."""
     v = offer.variant if offer is not None else None
@@ -50,17 +45,44 @@ def check_choosable(offer: ChoiceOffer | None) -> None:
         raise VariantError("this rename can't move every folder: " + "; ".join(v.move_problems))
 
 
+def check_different(offer: ChoiceOffer | None, pairs: list[list[str]]) -> None:
+    """Picked pairs of a "Different artists" option: at least one, each one it offers
+    (ARTIST-VARIANTS-13)."""
+    v = offer.variant if offer is not None else None
+    if v is None or v.kind != "different":
+        raise ChoiceDecisionError("different pairs go with a Different artists option")
+    if not pairs:
+        raise ChoiceDecisionError("pick at least one pair of different artists")
+    offered = [list(p) for p in v.pairs]
+    if any(list(p) not in offered for p in pairs):
+        raise ChoiceDecisionError("a pair the option doesn't offer")
+
+
+def picked(v: VariantChoice, pairs: object) -> VariantChoice:
+    """The option with only the picked pairs, when the decision named some."""
+    if v.kind != "different" or not isinstance(pairs, list):
+        return v
+    chosen = [[str(x) for x in p] for p in pairs if isinstance(p, list)]
+    return v.model_copy(update={"pairs": [p for p in v.pairs if list(p) in chosen]})
+
+
 def rename(ctx: VariantContext, review: ChoiceReview, v: VariantChoice) -> list[str]:
     """Retag the library albums spelled ``v.old`` (one ChangeSet), then move each one's
     folder with the ``move_with`` step's settings (ARTIST-VARIANTS-12, -12a). Returns the
     ChangeSet ids, tags first."""
     albums = ctx.backend.query(Selection(ids=tuple(v.album_ids), scope="album"))
+    rules = ctx.backend.artist_variant_rules()
     targets: list[TargetChange] = []
     for album in albums:
-        old = album.fields.get(v.field)
-        new = _replaced(old, v.old, v.new)
-        changes = [FieldChange(field=v.field, op="set", old=old, new=new)] if new != old else []
-        if v.sort_field and v.sort and album.fields.get(v.sort_field) != v.sort:
+        fields = album_fields(rules, v.field, album.fields) if rules else [v.field]
+        changes: list[FieldChange] = []
+        for f in fields:
+            old = album.fields.get(f)
+            new = swapped(old, v.old, v.new)
+            if new != old:
+                changes.append(FieldChange(field=f, op="set", old=old, new=new))
+        own_changed = any(c.field == v.field for c in changes)
+        if v.sort_field and v.sort and own_changed and album.fields.get(v.sort_field) != v.sort:
             changes.append(
                 FieldChange(
                     field=v.sort_field, op="set", old=album.fields.get(v.sort_field), new=v.sort
@@ -98,7 +120,14 @@ def rename(ctx: VariantContext, review: ChoiceReview, v: VariantChoice) -> list[
         directory=Path(settings.directory) if settings.directory else None,
         artifacts=settings.artifacts,
     )
+    roots = (
+        [settings.directory] if settings.directory else [str(d) for d in ctx.backend.library_dirs()]
+    )
     for plan in plans:
+        if plan.src_dir and roots and not any(under(plan.src_dir, r) for r in roots):
+            # ARTIST-VARIANTS-12d: an album still in the pipeline; its own move files it
+            ctx.log("info", f"{plan.label}: retagged only, not in the library folder yet")
+            continue
         if plan.conflicts:  # changed since the card was made: the tags stay, reported
             for c in plan.conflicts:
                 ctx.log("error", f"{plan.label}: not moved: {c}")

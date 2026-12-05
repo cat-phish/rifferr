@@ -1010,6 +1010,12 @@ class ChoiceDecisionBody(_Model):
     ai_suggestion: int | None = Field(
         default=None, ge=1, le=10, description="The rank of the AI suggestion chosen (AI-SUGGEST-6)"
     )
+    different: list[list[str]] | None = Field(
+        default=None,
+        max_length=500,
+        description='With an artist-variants "Different artists" option: the offered pairs'
+        " to remember; the rest aren't remembered (ARTIST-VARIANTS-13). Default: all",
+    )
 
 
 class ChoiceGroupDecisionBody(_Model):

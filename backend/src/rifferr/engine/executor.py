@@ -969,6 +969,7 @@ class Engine:
                 profile_settings=state.profile_settings,
                 busy_folders=state.busy,
                 busy_albums=lambda: self.lanes.busy(run.id),
+                open_albums=lambda: self.lanes.open_albums(run.id),
                 seen_albums=lambda: self.lanes.seen(run.id),
                 watched_folders=state.watched,
                 imported_folder=state.imported,

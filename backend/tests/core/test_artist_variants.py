@@ -14,6 +14,7 @@ from rifferr.core.artist_variants import (
     VariantMemory,
     VariantRules,
     album_variants,
+    rows_of,
 )
 
 RULES = VariantRules.model_validate(
@@ -98,6 +99,22 @@ def test_ARTIST_VARIANTS_5_mbid_and_sort() -> None:
     idx = ArtistIndex(VariantRules(), rows)
     assert [v.matched_by for v in idx.find("Prince", mbids=["m1"])] == ["mbid"]
     assert [v.matched_by for v in idx.find("Merle H.", sorts=["Haggard, Merle"])] == ["sort"]
+
+
+def test_ARTIST_VARIANTS_5a_a_joined_credit_has_no_mbid() -> None:
+    # beets keeps only the first credited artist's ID in mb_albumartistid
+    joined = {
+        "albumartist": "Merle Haggard & George Jones",
+        "mb_albumartistid": "merle",
+        "mb_albumartistids": ["merle", "george"],
+    }
+    label = {**joined, "albumartist": "Collaboration"}
+    solo = {"albumartist": "Merle Haggard", "mb_albumartistid": "merle"}
+    assert [r.mbid for r in rows_of(joined, "albumartist", "1")] == [None]
+    assert [r.mbid for r in rows_of(label, "albumartist", "2")] == [None]
+    assert [r.mbid for r in rows_of(solo, "albumartist", "3")] == ["merle"]
+    rows = [*rows_of(joined, "albumartist", "1"), *rows_of(label, "albumartist", "2")]
+    assert ArtistIndex(VariantRules(), rows).find("Merle Haggard", mbids=["merle"]) == []
 
 
 def test_ARTIST_VARIANTS_6_fuzzy_threshold_and_min_length() -> None:

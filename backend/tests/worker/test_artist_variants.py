@@ -15,7 +15,8 @@ from rifferr.choice_memory import load_memory
 from rifferr.core.artist_variants import VariantRules
 from rifferr.core.choices import ChoiceReview
 from rifferr.core.selection import Selection
-from rifferr.engine import StepTypeRegistry
+from rifferr.engine import Lane, StepTypeRegistry
+from rifferr.engine.choices import ChoiceDecisionError
 from rifferr.steps.library_move import LibraryMoveStep
 from rifferr.steps.review import ReviewStep
 from rifferr.steps.tags_choose import TagsChooseParams, TagsChooseStep
@@ -252,3 +253,89 @@ async def test_ARTIST_VARIANTS_10_sort_name_goes_with_the_spelling(h: VariantHar
     await h.supervisor.decide_choice(review.id, "choose", option=use.key)
     await h.until(lambda: h.state() == "succeeded")
     assert h.album_named("New")["albumartist_sort"] == "Haggard, Merle & The Strangers"
+
+
+def album_id(h: VariantHarness, name: str) -> str:
+    (album,) = [a for a in h.backend.query(Selection()) if a.fields["album"] == name]
+    return album.id
+
+
+async def test_ARTIST_VARIANTS_12f_rename_keeps_a_label_and_renames_albumartists(
+    h: VariantHarness,
+) -> None:
+    h.backend.variant_rules = VariantRules(
+        fields=["albumartist", "albumartists"], equivalent=[[" & ", " and "]]
+    )
+    h.library_album("Collaboration", albumartists=[OLD, "George Jones"])  # type: ignore[arg-type]
+    before = h.album_named("Old")["_path"]
+    h.incoming()
+    review = await waiting(h, flow())
+    rename = by_kind(review, "rename")
+    assert rename.variant is not None
+    assert rename.variant.moves == []  # its folder is named by the label, not the artist
+    await h.supervisor.decide_choice(review.id, "choose", option=rename.key)
+    await h.until(lambda: h.state() == "succeeded")
+    old = h.album_named("Old")
+    assert old["albumartist"] == "Collaboration"
+    assert old["albumartists"] == [NEW, "George Jones"]
+    assert old["_path"] == before
+
+
+async def test_ARTIST_VARIANTS_12f_use_changes_albumartists_under_a_label(
+    h: VariantHarness,
+) -> None:
+    h.backend.variant_rules = VariantRules(
+        fields=["albumartist", "albumartists"], equivalent=[[" & ", " and "]]
+    )
+    h.library_album()
+    album = h.backend.add_album(
+        {"album": "New", RUN_MARKER: RUN, "albumartist": "Collaboration",
+         "albumartists": [NEW, "George Jones"], "items": [{"title": "n", "track": 1}]}
+    )  # fmt: skip
+    h.backend.album_files(album.id)
+    review = await waiting(h, flow())
+    await h.supervisor.decide_choice(review.id, "choose", option=by_kind(review, "use").key)
+    await h.until(lambda: h.state() == "succeeded")
+    new = h.album_named("New")
+    assert new["albumartist"] == "Collaboration"
+    assert new["albumartists"] == [OLD, "George Jones"]
+
+
+async def test_ARTIST_VARIANTS_12d_an_album_still_in_a_run_is_only_retagged(
+    h: VariantHarness,
+) -> None:
+    h.library_album(path="/staging/Old")
+    other = h.db.submit("main", {"source": flow(), "vars": {}}, workflow="w").run
+    h.db._conn.execute(  # pyright: ignore[reportPrivateUsage]
+        "UPDATE jobs SET state = 'waiting_review' WHERE run_id = ?", (other,)
+    )
+    AppLanes(h.db).save(other, [Lane(album_id(h, "Old"), "Old", "waiting", "genre")])
+    h.incoming()
+    review = await waiting(h, flow())
+    rename = by_kind(review, "rename")
+    assert rename.variant is not None
+    assert (rename.variant.moves, rename.variant.move_problems) == ([], [])
+    await h.supervisor.decide_choice(review.id, "choose", option=rename.key)
+    await h.until(lambda: h.state() == "succeeded")
+    old = h.album_named("Old")
+    assert old["albumartist"] == NEW
+    assert str(old["_path"]).startswith("/staging/Old/")
+
+
+async def test_ARTIST_VARIANTS_13_only_the_picked_pairs_are_remembered(h: VariantHarness) -> None:
+    other = "Merle Haggard + The Strangers"
+    h.backend.variant_rules = VariantRules(equivalent=[[" & ", " and ", " + "]])
+    h.library_album()
+    h.library_album(other, "Other")
+    h.incoming()
+    review = await waiting(h, flow())
+    different = by_kind(review, "different")
+    assert different.variant is not None
+    assert sorted(map(tuple, different.variant.pairs)) == [(NEW, OLD), (NEW, other)]
+    with pytest.raises(ChoiceDecisionError, match="doesn't offer"):
+        await h.supervisor.decide_choice(review.id, "choose", option="vd", different=[[NEW, "X"]])
+    with pytest.raises(ChoiceDecisionError, match="at least one"):
+        await h.supervisor.decide_choice(review.id, "choose", option="vd", different=[])
+    await h.supervisor.decide_choice(review.id, "choose", option="vd", different=[[NEW, other]])
+    await h.until(lambda: h.state() == "succeeded")
+    assert h.backend.variant_memory().different == [[NEW, other]]

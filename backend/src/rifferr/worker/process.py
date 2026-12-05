@@ -1199,6 +1199,8 @@ class Worker:
             offer = review.option(option) if isinstance(option, str) else None
             variants.check_choosable(offer)  # ARTIST-VARIANTS-12b
             variant = offer.variant if offer is not None and not known_name else None
+            if variant is not None:
+                variant = variants.picked(variant, payload.get("different"))
             remembers = (
                 review.known_name_value
                 if known_name

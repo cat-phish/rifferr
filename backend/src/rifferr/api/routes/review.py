@@ -646,6 +646,7 @@ async def decide_choice(review_id: str, body: ChoiceDecisionBody, state: State) 
             note=body.note,
             by=DECIDER,
             ai_suggestion=body.ai_suggestion,
+            different=body.different,
         )
     except KeyError:
         raise not_found(f"choice review {review_id}") from None

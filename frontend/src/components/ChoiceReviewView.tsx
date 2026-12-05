@@ -21,7 +21,7 @@ import { AI_PREFIX, AISuggestionsSection } from "./AISuggestions";
 import { jobOf, useMarkDecided } from "./Decided";
 import { NoteField } from "./NoteField";
 import { SearchLinks } from "./SearchLinks";
-import { VariantDetails } from "./VariantDetails";
+import { VariantDetails, pairKey } from "./VariantDetails";
 
 const CUSTOM = "custom";
 
@@ -32,6 +32,7 @@ type Body = {
   known_name?: boolean;
   note?: string;
   ai_suggestion?: number;
+  different?: string[][];
 };
 
 /** What a choice card's search links fill from: the artist, album and year only
@@ -64,6 +65,20 @@ export function ChoiceReviewView({ review }: { review: ChoiceReview }) {
   );
   const [values, setValues] = useState<Record<string, FieldValue>>(() => initialValues(review));
   const [note, setNote] = useState("");
+  const [unpicked, setUnpicked] = useState<Set<string>>(() => new Set());
+  const toggle = (key: string) => {
+    setUnpicked((s) => {
+      const next = new Set(s);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+  const pickedVariant = options.find((o) => o.key === picked)?.variant;
+  const differentPairs =
+    pickedVariant?.kind === "different"
+      ? (pickedVariant.pairs ?? []).filter((p) => !unpicked.has(pairKey(p)))
+      : null;
   const decide = useMutation({
     mutationFn: async (body: Body) =>
       ok(
@@ -94,7 +109,12 @@ export function ChoiceReviewView({ review }: { review: ChoiceReview }) {
       return;
     }
     if (picked === CUSTOM) decide.mutate({ decision: "choose", option: CUSTOM, values });
-    else decide.mutate({ decision: "choose", option: picked });
+    else
+      decide.mutate({
+        decision: "choose",
+        option: picked,
+        ...(differentPairs && { different: differentPairs }),
+      });
   };
   const shown = Object.entries(review.shown ?? {});
 
@@ -164,7 +184,9 @@ export function ChoiceReviewView({ review }: { review: ChoiceReview }) {
                     asked again
                   </Text>
                 )}
-                {o.variant && <VariantDetails variant={o.variant} />}
+                {o.variant && (
+                  <VariantDetails variant={o.variant} unpicked={unpicked} onToggle={toggle} />
+                )}
                 {(o.preview ?? []).map((p) => (
                   <Text key={`${p.target.id}:${p.field}`} size="xs" c="dimmed" ff="monospace">
                     {p.target.scope === "item" ? `${p.target.id} ` : ""}
@@ -254,7 +276,7 @@ export function ChoiceReviewView({ review }: { review: ChoiceReview }) {
           <Group gap="xs" justify="flex-end">
             <Button
               size="xs"
-              disabled={decide.isPending || picked === ""}
+              disabled={decide.isPending || picked === "" || differentPairs?.length === 0}
               loading={decide.isPending && decide.variables.decision === "choose"}
               onClick={choose}
             >

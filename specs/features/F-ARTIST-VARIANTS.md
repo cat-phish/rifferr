@@ -79,6 +79,10 @@ included, against a cached index rather than a library scan per album.
   first word of the key, or whose key length is within 20 % of it, are scored. No `fuzzy`
   means no fuzzy matching. Each found variant records how it matched (`key`, `mbid`, `sort`,
   `fuzzy` with the ratio) for the review card.
+- ARTIST-VARIANTS-5a (author, 2026-12-05): beets keeps only the first credited artist's ID in
+  `mb_albumartistid` / `mb_artistid`. A single value whose full credit list
+  (`mb_albumartistids` / `mb_artistids`) has more than one ID ("Merle Haggard & George
+  Jones", or a kind label such as "Collaboration") MUST NOT match by MusicBrainz ID (5b).
 - ARTIST-VARIANTS-7: A pair remembered as different (ARTIST-VARIANTS-13) MUST NOT be a
   variant, in either order, compared by spelling key.
 
@@ -139,7 +143,15 @@ included, against a cached index rather than a library scan per album.
 - ARTIST-VARIANTS-12d (author, 2026-12-04): Every library album is expected inside the
   library `directory`. A rename target whose files lie outside it MUST disable the rename
   option, naming the album ("outside the library folder"); it is never moved in or retagged
-  alone. The index and the matching are per profile (each profile has its own library
+  alone. *Amended (author, 2026-12-05):* except an album with an unfinished lane in any
+  run of the profile (still in the pipeline, e.g. in a staging folder): it is retagged
+  only, never moved; its own `library.move` step files it later.
+- ARTIST-VARIANTS-12f (author, 2026-12-05): A spelling decision ("Use", "Keep … rename")
+  MUST change the spelling in every album field the rules compare (`albumartist` and each
+  `albumartists` entry), and only where that exact spelling stands: a field holding other
+  text (a kind label such as "Collaboration" set by an album-kind step) is never changed.
+  The sort field changes only with its own field. Only albums whose step field holds the
+  old spelling get a new folder. The index and the matching are per profile (each profile has its own library
   database and worker), so albums of another profile (e.g. the author's `listen` profile,
   which Navidrome also shows) are never compared or renamed.
 - ARTIST-VARIANTS-12e (author, 2026-12-04): A decision that changes a spelling ("Use",
@@ -161,7 +173,10 @@ included, against a cached index rather than a library scan per album.
   name next to the rules file; amended while implementing, 2026-12-04, so the backend that
   computes the fact can read the `different` pairs). Choosing "Different artists" MUST append each offered pair to `different:`;
   choosing a "Use" or "Keep … rename" option MUST set `preferred: {<spelling key>: <chosen
-  spelling>}`. Writes round-trip with ruamel.yaml (comments and order kept), are journaled
+  spelling>}`. *Amended (author, 2026-12-05):* the card lists the "Different artists"
+  pairs with a checkbox each, all ticked; only the ticked pairs are remembered (the decision's
+  `different`, each an offered pair, at least one), so a real spelling difference on the
+  same card is still caught later. Writes round-trip with ruamel.yaml (comments and order kept), are journaled
   like `learn` writes, and undoing the decision takes them back.
 - ARTIST-VARIANTS-14: When a review is created for a variant whose key has a `preferred`
   spelling, the option producing that spelling MUST be the suggestion (preselected), marked

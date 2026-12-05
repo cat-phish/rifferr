@@ -70,7 +70,7 @@ from rifferr.worker.protocol import (
     encode,
     printable,
 )
-from rifferr.worker.variants import check_choosable
+from rifferr.worker.variants import check_choosable, check_different
 
 log = logging.getLogger("rifferr.worker")
 
@@ -990,6 +990,7 @@ class WorkerSupervisor:
         learn_unmatched: list[str] | None = None,
         checked: bool = False,
         settle_run: bool = True,
+        different: list[list[str]] | None = None,
     ) -> str | None:
         """Answer a choice review (TAGS-CHOOSE-5, -6). A grouped decision
         (F-CHOICE-GROUPS CHOICE-GROUPS-6, -8) may pass ``borrowed`` (label, actions) for an
@@ -1011,6 +1012,8 @@ class WorkerSupervisor:
             self.choice_decidable(found)
         if decision == "choose" and option is not None:
             check_choosable(found.option(option))  # ARTIST-VARIANTS-12b
+        if different is not None:
+            check_different(found.option(option) if option is not None else None, different)
         if decision == "choose" and borrowed is None:
             decision_actions(
                 found,
@@ -1038,6 +1041,8 @@ class WorkerSupervisor:
                 "by": by,
                 "ai_suggestion": ai_suggestion,
             }
+            if different is not None:
+                payload["different"] = cast(JsonValue, different)
             if borrowed is not None:
                 payload["borrowed"] = {
                     "label": borrowed[0],

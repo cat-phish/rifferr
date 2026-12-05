@@ -564,6 +564,7 @@ class TagsChooseStep:
                 move_settings=variants.move,
                 carry_files=variants.carry,
                 profile_dir=ctx.profile_dir,
+                open_albums=ctx.open_albums(),
             )
             if not found.offers:  # ARTIST-VARIANTS-11: no variant, no review
                 ctx.log(f"{album.id}: no other spelling", target=album.id)

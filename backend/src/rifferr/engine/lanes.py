@@ -83,6 +83,11 @@ class LaneStore(Protocol):
         (F-IN-PLACE IN-PLACE-4)."""
         ...
 
+    def open_albums(self, run_id: str) -> set[str]:
+        """Albums with an ``active`` or ``waiting`` lane in any unfinished run of the
+        profile, this one included (F-ARTIST-VARIANTS ARTIST-VARIANTS-12d)."""
+        ...
+
     def seen(self, run_id: str) -> set[str]:
         """Albums that had a lane, not cancelled, in an earlier run of the same workflow
         and profile (F-IN-PLACE IN-PLACE-6a, ``skip_seen``)."""
@@ -120,6 +125,14 @@ class InMemoryLaneStore:
             key: other
             for other, lanes in self._runs.items()
             if other != run_id
+            for key, lane in lanes.items()
+            if lane.state in ("active", "waiting")
+        }
+
+    def open_albums(self, run_id: str) -> set[str]:
+        return {
+            key
+            for lanes in self._runs.values()
             for key, lane in lanes.items()
             if lane.state in ("active", "waiting")
         }

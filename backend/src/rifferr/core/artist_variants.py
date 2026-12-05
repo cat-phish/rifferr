@@ -304,6 +304,9 @@ SORT_FIELD = {"albumartist": "albumartist_sort", "artist": "artist_sort",
               "albumartists": "albumartists_sort", "artists": "artists_sort"}  # fmt: skip
 MBID_FIELD = {"albumartist": "mb_albumartistid", "artist": "mb_artistid",
               "albumartists": "mb_albumartistids", "artists": "mb_artistids"}  # fmt: skip
+#: Every credited artist's ID, next to a single-valued field's first-artist ID: beets puts
+#: only the first credited artist's ID in ``mb_albumartistid`` / ``mb_artistid``.
+CREDIT_MBIDS = {"albumartist": "mb_albumartistids", "artist": "mb_artistids"}
 
 
 def _list(value: object) -> list[str]:
@@ -320,8 +323,9 @@ def rows_of(fields: Mapping[str, object], field_name: str, album_id: str) -> lis
     values = _list(fields.get(field_name))
     mbids = _list(fields.get(MBID_FIELD.get(field_name, "")))
     sorts = _list(fields.get(SORT_FIELD.get(field_name, "")))
-    if len(values) == 1 and len(mbids) > 1:  # a joined credit: no single ID fits
-        mbids = []
+    credit = _list(fields.get(CREDIT_MBIDS.get(field_name, "")))
+    if len(values) == 1 and (len(mbids) > 1 or len(credit) > 1):
+        mbids = []  # a joined credit ("A & B", or a label such as "Collaboration"): no ID fits
     return [
         ArtistRow(
             value=v,
@@ -418,6 +422,7 @@ class VariantMemory(BaseModel):
 
 
 __all__ = [
+    "CREDIT_MBIDS",
     "MBID_FIELD",
     "SORT_FIELD",
     "AlbumVariants",

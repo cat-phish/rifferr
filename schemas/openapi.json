@@ -1736,6 +1736,25 @@
             "title": "Decision",
             "type": "string"
           },
+          "different": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "maxItems": 500,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With an artist-variants \"Different artists\" option: the offered pairs to remember; the rest aren't remembered (ARTIST-VARIANTS-13). Default: all",
+            "title": "Different"
+          },
           "known_name": {
             "default": false,
             "title": "Known Name",

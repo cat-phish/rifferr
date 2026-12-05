@@ -348,3 +348,50 @@ test("ARTIST_VARIANTS_12b rename shows the moves; one that can't move is disable
   expect(blocked).toHaveTextContent("outside the library folder");
   expect(within(blocked as HTMLElement).getByRole("radio")).toBeDisabled();
 });
+
+test("ARTIST_VARIANTS_13 Different artists remembers only the ticked pairs", async () => {
+  const { calls } = setup(
+    review({
+      known_name: null,
+      known_name_value: null,
+      known_name_option: null,
+      custom: [],
+      suggested: null,
+      options: [
+        {
+          ...VARIANT,
+          key: "vd",
+          label: "Different artists",
+          variant: {
+            kind: "different",
+            field: "albumartist",
+            scope: "album",
+            old: "A and B",
+            new: "A & B, Collaboration",
+            matched_by: "key",
+            pairs: [
+              ["A and B", "A & B"],
+              ["A and B", "Collaboration"],
+            ],
+          },
+        },
+      ],
+    }),
+  );
+  renderApp("/review?profile=main");
+  const card = await screen.findByTestId("choice-review");
+  fireEvent.click(within(card).getByRole("radio", { name: "Different artists" }));
+  const pairs = within(card).getByTestId("variant-pairs");
+  fireEvent.click(within(pairs).getByLabelText("A and B / A & B"));
+  fireEvent.click(within(pairs).getByLabelText("A and B / Collaboration"));
+  expect(within(card).getByRole("button", { name: "Apply" })).toBeDisabled();
+  fireEvent.click(within(pairs).getByLabelText("A and B / Collaboration"));
+  fireEvent.click(within(card).getByRole("button", { name: "Apply" }));
+  await waitFor(() => {
+    expect(bodies(calls)).toHaveLength(1);
+  });
+  expect(bodies(calls)[0]).toMatchObject({
+    option: "vd",
+    different: [["A and B", "Collaboration"]],
+  });
+});

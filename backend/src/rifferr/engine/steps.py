@@ -458,6 +458,7 @@ class StepContext:
         profile_settings: ProfileFile | None = None,
         busy_folders: Callable[[], list[BusyFolder]] | None = None,
         busy_albums: Callable[[], Mapping[str, str]] | None = None,
+        open_albums: Callable[[], set[str]] | None = None,
         seen_albums: Callable[[], set[str]] | None = None,
         watched_folders: Callable[[], list[Path]] | None = None,
         imported_folder: Callable[[str], None] | None = None,
@@ -516,6 +517,7 @@ class StepContext:
         """The run's profile settings (``profile.yaml``), when the worker knows them."""
         self._busy_folders: Callable[[], list[BusyFolder]] = busy_folders or list[BusyFolder]
         self._busy_albums: Callable[[], Mapping[str, str]] = busy_albums or dict[str, str]
+        self._open_albums: Callable[[], set[str]] = open_albums or set[str]
         self._seen_albums: Callable[[], set[str]] = seen_albums or set[str]
         self._watched_folders: Callable[[], list[Path]] = watched_folders or list[Path]
         self._imported_folder: Callable[[str], None] = imported_folder or _no_imported
@@ -682,6 +684,11 @@ class StepContext:
         """Album id -> run id of albums with an unfinished lane in another run of this
         profile (F-IN-PLACE IN-PLACE-4)."""
         return self._busy_albums()
+
+    def open_albums(self) -> set[str]:
+        """Albums with an unfinished lane in any run of this profile, this run included
+        (F-ARTIST-VARIANTS ARTIST-VARIANTS-12d)."""
+        return self._open_albums()
 
     def seen_albums(self) -> set[str]:
         """Albums an earlier run of this workflow already had a lane for, not cancelled

@@ -6,7 +6,7 @@ happen when the option is chosen (``worker/variants.py``)."""
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -47,11 +47,20 @@ def _entries(value: FieldValue) -> list[str]:
     return [str(value)]
 
 
-def _replaced(value: FieldValue, old: str, new: str) -> FieldValue:
-    """The field's value with ``old`` spelled ``new`` (one entry of a list field)."""
+def swapped(value: FieldValue, old: str, new: str) -> FieldValue:
+    """The field's value with ``old`` spelled ``new``: matching entries of a list field, a
+    single value only when it is ``old`` (a label such as "Collaboration" stays)."""
     if isinstance(value, list):
         return [new if v == old else v for v in value]
-    return new
+    return new if value == old else value
+
+
+def album_fields(
+    rules: VariantRules, field_name: str, fields: Mapping[str, FieldValue]
+) -> list[str]:
+    """The album fields a spelling changes in: the step's field, then the rules' other
+    compared album fields (``albumartists`` next to ``albumartist``, ARTIST-VARIANTS-10)."""
+    return list(dict.fromkeys([field_name, *(f for f in rules.fields if f in fields)]))
 
 
 def _preview(
@@ -96,7 +105,7 @@ def carry_preview(
     return out
 
 
-def _under(path: str, root: str) -> bool:
+def under(path: str, root: str) -> bool:
     try:
         return os.path.commonpath([os.path.realpath(path), os.path.realpath(root)]) == (
             os.path.realpath(root)
@@ -110,8 +119,11 @@ def move_preview(
     settings: MoveSettings,
     album_ids: Sequence[str],
     overrides: Mapping[str, FieldValue] | None,
+    open_albums: Set[str] = frozenset(),
 ) -> tuple[list[VariantMove], list[str]]:
-    """Folders a rename would move, and why it can't (ARTIST-VARIANTS-12b, -12d)."""
+    """Folders a rename would move, and why it can't (ARTIST-VARIANTS-12b, -12d). An album
+    of an unfinished run outside the library folder is only retagged: its own move step
+    files it later."""
     roots = [settings.directory] if settings.directory else [str(d) for d in backend.library_dirs()]
     try:
         plans = backend.plan_moves(
@@ -128,8 +140,10 @@ def move_preview(
     problems: list[str] = []
     for plan in plans:
         problems += [f"{plan.label}: {c}" for c in plan.conflicts]
-        if plan.src_dir and roots and not any(_under(plan.src_dir, r) for r in roots):
-            problems.append(f"{plan.label}: outside the library folder ({plan.src_dir})")
+        if plan.src_dir and roots and not any(under(plan.src_dir, r) for r in roots):
+            if plan.album.id not in open_albums:
+                problems.append(f"{plan.label}: outside the library folder ({plan.src_dir})")
+            continue
         if plan.files:
             moves.append(
                 VariantMove(
@@ -151,6 +165,7 @@ def build(
     move_settings: MoveSettings,
     carry_files: Sequence[str],
     profile_dir: Path | None,
+    open_albums: Set[str] = frozenset(),
 ) -> VariantOffers:
     """The variant options for one album; none when it has no variant of the field."""
     rules = backend.artist_variant_rules()
@@ -160,10 +175,11 @@ def build(
         return out
     item_field = field_name not in album.fields  # an item field: "on all tracks"
     current = album.fields.get(field_name)
+    fields = [] if item_field else album_fields(rules, field_name, album.fields)
     entries = (
         list(dict.fromkeys(e for i in album.items for e in _entries(i.fields.get(field_name))))
         if item_field
-        else _entries(current)
+        else list(dict.fromkeys(e for f in fields for e in _entries(album.fields.get(f))))
     )
     out.value = "; ".join(entries) or None
     preferred = backend.variant_memory().preferred
@@ -186,7 +202,7 @@ def build(
             return
         seen.add(("use", own, other.value))
         sets: dict[str, Any] = {}
-        if sort_field and other.sort:
+        if sort_field and other.sort and (item_field or current == own):
             sets[sort_field] = backend.escape_template(other.sort)
         if item_field:
             actions: list[dict[str, Any]] = [
@@ -195,13 +211,17 @@ def build(
             ]  # fmt: skip
             text = f"Use {other.value} on all tracks"
         else:
-            value = _replaced(current, own, other.value)
-            literal: Any = (
-                [backend.escape_template(v) for v in value]
-                if isinstance(value, list)
-                else backend.escape_template(str(value))
-            )
-            actions = [{"set": {field_name: literal, **sets}}]
+            for f in fields:
+                old_value = album.fields.get(f)
+                value = swapped(old_value, own, other.value)
+                if value == old_value:
+                    continue
+                sets[f] = (
+                    [backend.escape_template(v) for v in value]
+                    if isinstance(value, list)
+                    else backend.escape_template(str(value))
+                )
+            actions = [{"set": sets}]
             text = f"Use {other.value}"
         n = len(out.offers)
         add(
@@ -217,7 +237,7 @@ def build(
                     scope="item" if item_field else "album",
                     old=own,
                     new=other.value,
-                    sort_field=sort_field if other.sort else None,
+                    sort_field=sort_field if sort_field in sets else None,
                     sort=other.sort,
                     matched_by=other.matched_by,
                     ratio=other.ratio,
@@ -236,8 +256,25 @@ def build(
             seen.add(("rename", own, other.value))
             ids = other.album_ids
             shown = backend.query(Selection(ids=tuple(ids[:SHOWN_ALBUMS]), scope="album"))
-            override = None if isinstance(current, list) else {field_name: own}
-            moves, problems = move_preview(backend, move_settings, ids, override)
+            # only albums whose own field holds the old spelling get a new folder name
+            holding = (
+                set()
+                if isinstance(current, list)
+                else {
+                    a.id
+                    for a in backend.query(Selection(ids=tuple(ids), scope="album"))
+                    if a.fields.get(field_name) == other.value
+                }
+            )
+            moves, problems = [], []
+            for part, override in (
+                ([i for i in ids if i in holding], {field_name: own}),
+                ([i for i in ids if i not in holding], None),
+            ):
+                if part:
+                    m, p = move_preview(backend, move_settings, part, override, open_albums)
+                    moves += m
+                    problems += p
             n = len(out.offers)
             add(
                 ChoiceOffer(
@@ -250,8 +287,8 @@ def build(
                         field=field_name,
                         old=other.value,
                         new=own,
-                        sort_field=sort_field if own_sort else None,
-                        sort=own_sort,
+                        sort_field=sort_field if own_sort and current == own else None,
+                        sort=own_sort if current == own else None,
                         matched_by=other.matched_by,
                         ratio=other.ratio,
                         album_ids=list(ids),

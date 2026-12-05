@@ -2108,6 +2108,18 @@ class AppLanes:
         ).fetchall()
         return {row["key"]: row["run_id"] for row in rows}
 
+    def open_albums(self, run_id: str) -> set[str]:
+        """Albums with an ``active`` or ``waiting`` lane in any unfinished run of the same
+        profile, this one included (F-ARTIST-VARIANTS ARTIST-VARIANTS-12d)."""
+        rows = self._conn.execute(
+            "SELECT l.key FROM run_lanes AS l JOIN jobs AS j ON j.run_id = l.run_id"
+            " WHERE l.state IN ('active', 'waiting')"
+            " AND j.state IN ('queued', 'running', 'waiting_review')"
+            " AND j.profile = (SELECT profile FROM jobs WHERE run_id = ?)",
+            (run_id,),
+        ).fetchall()
+        return {row["key"] for row in rows}
+
     def seen(self, run_id: str) -> set[str]:
         """Albums with a lane, not cancelled, in another run of the same workflow and
         profile (F-IN-PLACE IN-PLACE-6a)."""

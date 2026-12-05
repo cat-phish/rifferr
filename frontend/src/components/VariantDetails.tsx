@@ -1,4 +1,4 @@
-import { Alert, List, Stack, Text } from "@mantine/core";
+import { Alert, Checkbox, List, Stack, Text } from "@mantine/core";
 import type { VariantChoice } from "../api/types";
 
 const CARRY = {
@@ -10,7 +10,18 @@ const CARRY = {
 /** F-ARTIST-VARIANTS ARTIST-VARIANTS-10 .. -12e: what a variant option does beyond this
  * album: the library albums it renames, the folders that move, what it can't move, and the
  * memories that follow the new spelling. */
-export function VariantDetails({ variant }: { variant: VariantChoice }) {
+export const pairKey = (p: readonly string[]) => p.join("\u0000");
+
+export function VariantDetails({
+  variant,
+  unpicked,
+  onToggle,
+}: {
+  variant: VariantChoice;
+  /** "Different artists": pairs ticked off, so not remembered (ARTIST-VARIANTS-13). */
+  unpicked?: ReadonlySet<string>;
+  onToggle?: (key: string) => void;
+}) {
   const how =
     variant.matched_by === "fuzzy" && variant.ratio != null
       ? `similar spelling (${variant.ratio.toFixed(2)})`
@@ -68,9 +79,22 @@ export function VariantDetails({ variant }: { variant: VariantChoice }) {
         </Text>
       )}
       {variant.kind === "different" && (variant.pairs ?? []).length > 0 && (
-        <Text size="xs" c="dimmed">
-          Not asked again for: {(variant.pairs ?? []).map((p) => p.join(" / ")).join("; ")}
-        </Text>
+        <Stack gap={2} data-testid="variant-pairs">
+          <Text size="xs" c="dimmed">
+            Not asked again for the ticked pairs. Untick a real spelling difference so it is still
+            caught:
+          </Text>
+          {(variant.pairs ?? []).map((p) => (
+            <Checkbox
+              key={pairKey(p)}
+              size="xs"
+              label={p.join(" / ")}
+              checked={!unpicked?.has(pairKey(p))}
+              disabled={onToggle === undefined}
+              onChange={() => onToggle?.(pairKey(p))}
+            />
+          ))}
+        </Stack>
       )}
     </Stack>
   );

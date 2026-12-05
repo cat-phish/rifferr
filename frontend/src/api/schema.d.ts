@@ -2996,6 +2996,11 @@ export interface components {
              */
             decision: "choose" | "skip" | "reject";
             /**
+             * Different
+             * @description With an artist-variants "Different artists" option: the offered pairs to remember; the rest aren't remembered (ARTIST-VARIANTS-13). Default: all
+             */
+            different?: string[][] | null;
+            /**
              * Known Name
              * @default false
              */
