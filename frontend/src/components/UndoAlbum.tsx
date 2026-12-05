@@ -120,8 +120,9 @@ function SentBack({
       {forceable.length > 0 && (
         <>
           <Text size="sm" mt="xs">
-            A changed file's content is not what was moved, for example because a later step rewrote
-            its tags. Sending back anyway moves those files back as they are now.
+            These files changed since they were moved. Usually a later step rewrote their tags, but
+            the change could also come from outside Rifferr, like a tag editor or another program.
+            Sending back anyway moves the files back as they are now, keeping any such changes.
           </Text>
           <Button
             size="xs"
