@@ -134,6 +134,12 @@ included, against a cached index rather than a library scan per album.
 - ARTIST-VARIANTS-12c: Undoing the decision MUST move the files back (LIBRARY-MOVE-13 .. -15),
   then revert the tags, as one unit; a refused file undo (changed file) leaves the tags
   changed and reports it, as F-UNDO-STEP does.
+- ARTIST-VARIANTS-12d (author, 2026-12-04): Every library album is expected inside the
+  library `directory`. A rename target whose files lie outside it MUST disable the rename
+  option, naming the album ("outside the library folder"); it is never moved in or retagged
+  alone. The index and the matching are per profile (each profile has its own library
+  database and worker), so albums of another profile (e.g. the author's `listen` profile,
+  which Navidrome also shows) are never compared or renamed.
 
 ### Memory
 - ARTIST-VARIANTS-13: The rules file MAY name a memory file (`memory: <file>`, under
@@ -242,8 +248,8 @@ Fixed: always reviewed, ChangeSets only, the index is read-only.
   name) also be flagged for review?
 - ~~Should "Keep … rename" also move the library albums' folders?~~ Yes, library albums
   only (author, 2026-12-04; ARTIST-VARIANTS-12a .. -12c).
-- Albums adopted in place (F-IN-PLACE, `beet import -C`) whose files sit outside the
-  library `directory`: should the rename move them into the library, or only retag them?
+- ~~Albums whose files sit outside the library `directory`?~~ None should exist (author,
+  2026-12-04): ARTIST-VARIANTS-12d.
 - Should within-album track `artist` variants be a separate step/field, or stay in this one
   as ARTIST-VARIANTS-10's last option?
 
