@@ -35,7 +35,10 @@ test("ARTIST_VARIANTS_17 rename the library's spelling; its folder moves", async
   expect(existsSync(join(library, "Variant & Band", "Variant Old"))).toBe(true);
 
   await rename.getByRole("radio").check();
-  await card.getByRole("button", { name: "Apply" }).click();
+  await expect(card.getByTestId("variant-rename-warning")).toContainText(
+    "retag 1 existing library album(s) and move 1 folder(s)",
+  );
+  await card.getByRole("button", { name: "Rename 1 library album(s)" }).click();
   await expect(card).toHaveCount(0, { timeout: 30_000 });
   await expect
     .poll(() => existsSync(join(library, "Variant and Band", "Variant Old")), {

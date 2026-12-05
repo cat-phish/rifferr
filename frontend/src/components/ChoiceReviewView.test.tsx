@@ -395,3 +395,97 @@ test("ARTIST_VARIANTS_13 Different artists remembers only the ticked pairs", asy
     different: [["A and B", "Collaboration"]],
   });
 });
+
+test("ARTIST_VARIANTS_12g rename shows warning badge, selection alert, submit label and collapses moves", async () => {
+  const moves = Array.from({ length: 7 }, (_, i) => ({
+    album_id: `album:${String(i + 1)}`,
+    label: `A & B - Album ${String(i + 1)}`,
+    src_dir: `/m/A & B/Album ${String(i + 1)}`,
+    dst_dir: `/m/A and B/Album ${String(i + 1)}`,
+    files: 2,
+  }));
+  const { calls } = setup(
+    review({
+      known_name: null,
+      known_name_value: null,
+      known_name_option: null,
+      custom: [],
+      suggested: "v0",
+      options: [
+        {
+          ...VARIANT,
+          key: "v0",
+          label: "Use A & B",
+          variant: {
+            kind: "use",
+            field: "albumartist",
+            scope: "album",
+            old: "A and B",
+            new: "A & B",
+            matched_by: "key",
+            album_ids: [],
+            albums: [],
+            moves: [],
+            move_problems: [],
+            carry: [],
+            pairs: [],
+          },
+        },
+        {
+          ...VARIANT,
+          key: "v1",
+          label: "Keep A and B, rename 7 album(s)",
+          variant: {
+            kind: "rename",
+            field: "albumartist",
+            scope: "album",
+            old: "A & B",
+            new: "A and B",
+            matched_by: "key",
+            album_ids: moves.map((m) => m.album_id),
+            albums: moves.map((m) => m.label),
+            moves,
+            move_problems: [],
+            carry: [],
+            pairs: [],
+          },
+        },
+      ],
+    }),
+  );
+  renderApp("/review?profile=main");
+  const card = await screen.findByTestId("choice-review");
+  const [useOpt, renameOpt] = within(card).getAllByTestId("choice-option") as [
+    HTMLElement,
+    HTMLElement,
+  ];
+  expect(within(useOpt).queryByTestId("variant-rename-badge")).toBeNull();
+  expect(within(renameOpt).getByTestId("variant-rename-badge")).toHaveTextContent(
+    "renames library · 7 folder(s)",
+  );
+  // Preselected "Use" option has no rename warning and normal Apply button
+  expect(within(card).queryByTestId("variant-rename-warning")).toBeNull();
+  expect(within(card).getByRole("button", { name: "Apply" })).toBeEnabled();
+
+  // Only first 5 moves shown initially; toggle expands to all 7 and collapses back
+  expect(within(renameOpt).getAllByRole("listitem")).toHaveLength(5);
+  const toggle = within(renameOpt).getByTestId("variant-moves-toggle");
+  expect(toggle).toHaveTextContent("Show all 7 folder moves");
+  fireEvent.click(toggle);
+  expect(within(renameOpt).getAllByRole("listitem")).toHaveLength(7);
+  expect(toggle).toHaveTextContent("Show fewer folder moves");
+  fireEvent.click(toggle);
+  expect(within(renameOpt).getAllByRole("listitem")).toHaveLength(5);
+
+  // Selecting the rename option shows warning alert and explicit submit label
+  fireEvent.click(within(renameOpt).getByRole("radio"));
+  expect(within(card).getByTestId("variant-rename-warning")).toHaveTextContent(
+    "This will retag 7 existing library album(s) and move 7 folder(s) in the library.",
+  );
+  const submit = within(card).getByRole("button", { name: "Rename 7 library album(s)" });
+  fireEvent.click(submit);
+  await waitFor(() => {
+    expect(bodies(calls)).toHaveLength(1);
+  });
+  expect(bodies(calls)[0]).toMatchObject({ decision: "choose", option: "v1" });
+});

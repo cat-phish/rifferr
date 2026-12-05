@@ -75,6 +75,9 @@ export function ChoiceReviewView({ review }: { review: ChoiceReview }) {
     });
   };
   const pickedVariant = options.find((o) => o.key === picked)?.variant;
+  const isRename = pickedVariant?.kind === "rename";
+  const renameAlbums = isRename ? (pickedVariant.album_ids?.length ?? 0) : 0;
+  const renameMoves = isRename ? (pickedVariant.moves?.length ?? 0) : 0;
   const differentPairs =
     pickedVariant?.kind === "different"
       ? (pickedVariant.pairs ?? []).filter((p) => !unpicked.has(pairKey(p)))
@@ -158,6 +161,18 @@ export function ChoiceReviewView({ review }: { review: ChoiceReview }) {
                     <Text size="sm" fw={500}>
                       {o.label}
                     </Text>
+                    {o.variant?.kind === "rename" && (
+                      <Badge
+                        size="xs"
+                        color="yellow"
+                        variant="light"
+                        data-testid="variant-rename-badge"
+                      >
+                        {(o.variant.moves?.length ?? 0) > 0
+                          ? `renames library · ${String(o.variant.moves?.length ?? 0)} folder(s)`
+                          : "renames library"}
+                      </Badge>
+                    )}
                     {o.key === review.suggested && (
                       <Badge size="xs" variant="light">
                         suggested
@@ -273,14 +288,25 @@ export function ChoiceReviewView({ review }: { review: ChoiceReview }) {
       ) : (
         <>
           <NoteField value={note} onChange={setNote} disabled={decide.isPending} />
+          {isRename && (pickedVariant.move_problems ?? []).length === 0 && (
+            <Alert color="yellow" p="xs" data-testid="variant-rename-warning">
+              <Text size="xs">
+                This will retag {renameAlbums} existing library album(s)
+                {renameMoves > 0
+                  ? ` and move ${String(renameMoves)} folder(s) in the library.`
+                  : " (no folders move)."}
+              </Text>
+            </Alert>
+          )}
           <Group gap="xs" justify="flex-end">
             <Button
               size="xs"
+              color={isRename ? "yellow" : undefined}
               disabled={decide.isPending || picked === "" || differentPairs?.length === 0}
               loading={decide.isPending && decide.variables.decision === "choose"}
               onClick={choose}
             >
-              Apply
+              {isRename ? `Rename ${String(renameAlbums)} library album(s)` : "Apply"}
             </Button>
             <Button
               size="xs"

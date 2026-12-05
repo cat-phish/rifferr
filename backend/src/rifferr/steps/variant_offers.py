@@ -114,6 +114,16 @@ def under(path: str, root: str) -> bool:
         return False
 
 
+def _in_library(album: AlbumSnapshot, roots: Sequence[str]) -> bool:
+    """Whether ``album``'s files live inside any library root (ARTIST-VARIANTS-14a)."""
+    if not roots:
+        return False
+    path = album.path or (
+        os.path.dirname(album.items[0].path) if album.items and album.items[0].path else ""
+    )
+    return bool(path) and any(under(path, r) for r in roots)
+
+
 def move_preview(
     backend: LibraryBackend,
     settings: MoveSettings,
@@ -190,6 +200,7 @@ def build(
     own_sort = str(own_sort) if own_sort not in (None, "") else None
     pairs: list[list[str]] = []
     seen: set[tuple[str, str, str]] = set()
+    library_uses: list[tuple[str, ArtistVariant]] = []
 
     def add(offer: ChoiceOffer, spelling: str) -> None:
         out.offers.append(offer)
@@ -224,9 +235,10 @@ def build(
             actions = [{"set": sets}]
             text = f"Use {other.value}"
         n = len(out.offers)
+        offer_key = f"v{n}"
         add(
             ChoiceOffer(
-                key=f"v{n}",
+                key=offer_key,
                 label=text,
                 actions=actions,
                 preview=_preview(backend, album, actions),
@@ -246,6 +258,8 @@ def build(
             ),
             other.value,
         )
+        if not within:
+            library_uses.append((offer_key, other))
 
     for own in entries:
         for other in found.library.get(own, []):
@@ -311,6 +325,19 @@ def build(
                 continue  # another entry of the same list field: not a spelling question
             use(own, other, within=True)
             pairs.append([own, other.value])
+    # ARTIST-VARIANTS-14a: without a remembered preference, preselect a single unambiguous
+    # key-matched library spelling whose files actually live in the library folder.
+    if out.suggested is None and len(library_uses) == 1:
+        offer_key, variant = library_uses[0]
+        if variant.matched_by == "key":
+            roots = (
+                [move_settings.directory]
+                if move_settings.directory
+                else [str(d) for d in backend.library_dirs()]
+            )
+            candidate_albums = backend.query(Selection(ids=tuple(variant.album_ids), scope="album"))
+            if any(_in_library(a, roots) for a in candidate_albums):
+                out.suggested = offer_key
     if out.offers:
         out.offers.append(
             ChoiceOffer(

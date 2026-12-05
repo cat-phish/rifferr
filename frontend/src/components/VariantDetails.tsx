@@ -1,5 +1,8 @@
-import { Alert, Checkbox, List, Stack, Text } from "@mantine/core";
+import { Alert, Anchor, Checkbox, List, Stack, Text } from "@mantine/core";
+import { useState } from "react";
 import type { VariantChoice } from "../api/types";
+
+const SHOWN_MOVES = 5;
 
 const CARRY = {
   remember: "remembered decisions",
@@ -31,6 +34,8 @@ export function VariantDetails({
           sort: "same sort name",
         }[variant.matched_by] ?? variant.matched_by);
   const moves = variant.moves ?? [];
+  const [showAllMoves, setShowAllMoves] = useState(false);
+  const visibleMoves = showAllMoves ? moves : moves.slice(0, SHOWN_MOVES);
   const problems = variant.move_problems ?? [];
   const carry = variant.carry ?? [];
   const albums = variant.albums ?? [];
@@ -49,15 +54,33 @@ export function VariantDetails({
         </Text>
       )}
       {moves.length > 0 && (
-        <List size="xs" c="dimmed" data-testid="variant-moves">
-          {moves.map((m) => (
-            <List.Item key={m.album_id}>
-              <Text size="xs" c="dimmed" ff="monospace">
-                {m.src_dir} → {m.dst_dir} ({m.files} files)
-              </Text>
-            </List.Item>
-          ))}
-        </List>
+        <>
+          <List size="xs" c="dimmed" data-testid="variant-moves">
+            {visibleMoves.map((m) => (
+              <List.Item key={m.album_id}>
+                <Text size="xs" c="dimmed" ff="monospace">
+                  {m.src_dir} → {m.dst_dir} ({m.files} files)
+                </Text>
+              </List.Item>
+            ))}
+          </List>
+          {moves.length > SHOWN_MOVES && (
+            <Anchor
+              component="button"
+              type="button"
+              size="xs"
+              w="fit-content"
+              data-testid="variant-moves-toggle"
+              onClick={() => {
+                setShowAllMoves((v) => !v);
+              }}
+            >
+              {showAllMoves
+                ? "Show fewer folder moves"
+                : `Show all ${String(moves.length)} folder moves`}
+            </Anchor>
+          )}
+        </>
       )}
       {problems.length > 0 && (
         <Alert color="red" p={6} data-testid="variant-problems">

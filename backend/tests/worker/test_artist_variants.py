@@ -12,7 +12,7 @@ from pydantic import ValidationError
 from rifferr.appdb import AppLanes
 from rifferr.backends.base import RUN_MARKER
 from rifferr.choice_memory import load_memory
-from rifferr.core.artist_variants import VariantRules
+from rifferr.core.artist_variants import FuzzyRules, VariantRules
 from rifferr.core.choices import ChoiceReview
 from rifferr.core.selection import Selection
 from rifferr.engine import Lane, StepTypeRegistry
@@ -457,3 +457,61 @@ async def test_ARTIST_VARIANTS_12f_track_only_and_non_holding_outside_library_do
     assert staged["albumartist"] == "Collaboration"
     assert staged["albumartists"] == [NEW, "George Jones"]
     assert str(staged["_path"]).startswith("/staging/Staged Collab/")
+
+
+async def test_ARTIST_VARIANTS_14a_single_key_library_match_is_suggested(h: VariantHarness) -> None:
+    h.library_album()
+    h.incoming()
+    review = await waiting(h, flow())
+    use = by_kind(review, "use")
+    assert review.suggested == use.key
+    assert use.remembered == 0
+
+
+async def test_ARTIST_VARIANTS_14a_no_fallback_when_ambiguous_fuzzy_mbid_or_staging(
+    tmp_path: Path,
+) -> None:
+    # 1. Competing library spellings -> nothing preselected
+    h1 = VariantHarness(tmp_path / "ambiguous")
+    h1.backend.variant_rules = VariantRules(equivalent=[[" & ", " and ", " + "]])
+    async with serving(h1):
+        h1.library_album(OLD, "A")
+        h1.library_album("Merle Haggard + The Strangers", "B")
+        h1.incoming()
+        assert (await waiting(h1, flow())).suggested is None
+    h1.db.close()
+
+    # 2. Fuzzy match only -> nothing preselected
+    h2 = VariantHarness(tmp_path / "fuzzy")
+    h2.backend.variant_rules = VariantRules(fuzzy=FuzzyRules(threshold=0.9, min_length=6))
+    async with serving(h2):
+        h2.library_album("Merle Haggard", "A")
+        h2.incoming("Merle Hagard")
+        assert (await waiting(h2, flow())).suggested is None
+    h2.db.close()
+
+    # 3. MBID match only -> nothing preselected
+    h3 = VariantHarness(tmp_path / "mbid")
+    h3.backend.variant_rules = VariantRules()
+    async with serving(h3):
+        h3.library_album("Prince and the Revolution", "A", mb_albumartistid="p1")
+        album = h3.backend.add_album(
+            {
+                "album": "New",
+                RUN_MARKER: RUN,
+                "albumartist": "Prince",
+                "mb_albumartistid": "p1",
+                "items": [{"title": "n", "track": 1}],
+            }
+        )
+        h3.backend.album_files(album.id)
+        assert (await waiting(h3, flow())).suggested is None
+    h3.db.close()
+
+    # 4. Album only in staging (outside /library) -> nothing preselected
+    h4 = VariantHarness(tmp_path / "staging")
+    async with serving(h4):
+        h4.library_album(path="/staging/Old")
+        h4.incoming()
+        assert (await waiting(h4, flow())).suggested is None
+    h4.db.close()

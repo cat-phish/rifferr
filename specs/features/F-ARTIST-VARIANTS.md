@@ -184,6 +184,18 @@ included, against a cached index rather than a library scan per album.
   bucket memory, 3 decisions; known name") and in the decision's `learned` line. The writes
   are journaled with the decision and undoing it puts every entry back exactly. A file that
   can't be written is reported in the run log; the decision itself stands.
+- ARTIST-VARIANTS-12g (author, 2026-12-05): Because a "Keep …
+  rename" option modifies existing library albums rather than only the incoming album, the
+  review card MUST flag it visibly:
+  1. every `rename` option carries a warning badge next to its label (e.g. "renames library"
+     or the number of library folders moved);
+  2. when a `rename` option is selected, the card shows a warning alert above the action
+     buttons stating how many existing library albums will be retagged and how many folders
+     will move, and the submit button uses warning styling with an explicit label ("Rename N
+     library album(s)");
+  3. when a `rename` option has more than 5 folder moves, the card shows the first 5 and
+     collapses the rest behind a "Show all N folder moves" toggle so the card stays usable
+     while still letting the reviewer inspect every move (ARTIST-VARIANTS-12b).
 
 ### Memory
 - ARTIST-VARIANTS-13: The rules file MAY name a memory file (`memory: <file>`, a plain file
@@ -200,6 +212,18 @@ included, against a cached index rather than a library scan per album.
   "remembered". It is only preselected: the review still waits for a person
   (ARTIST-VARIANTS-11). A preferred spelling that no option produces is offered as a custom
   value.
+- ARTIST-VARIANTS-14a (author, 2026-12-05): When no `preferred`
+  spelling in memory applies (ARTIST-VARIANTS-14 always takes precedence), the step MUST
+  preselect a `"Use <spelling>"` option (marked "suggested", not "remembered") if and only
+  if:
+  1. there is exactly one library `"Use"` option on the card (unambiguous: competing library
+     spellings leave nothing preselected);
+  2. it matched by spelling rules (`matched_by == "key"`, never `fuzzy`, `mbid` or `sort`);
+  3. at least one album holding that spelling has its files inside the library folder
+     (`move_settings.directory`, else `backend.library_dirs()`), so albums only sitting in
+     staging do not count as an established library spelling.
+  A `rename` option MUST NOT be preselected by this fallback. As with ARTIST-VARIANTS-14, it
+  is only preselected: the review still waits for a person (ARTIST-VARIANTS-11).
 - ARTIST-VARIANTS-15: The Rules page MUST have an "Artist variants" section listing
   `different` pairs and `preferred` spellings with a remove button each, writing through the
   profile's worker like the known artist names (ALBUM-FACTS-7a).
@@ -315,3 +339,5 @@ Fixed: always reviewed, ChangeSets only, the index is read-only.
 - [x] `examples/profiles/main/beets/artist-variants.yaml`, `main.yaml` step, `docs/coverage.md`
   (not `listen.yaml`: an always-review step would stop its unattended trial imports; B-177)
 - [x] Playwright test (ARTIST-VARIANTS-17)
+- [x] Review card warning badge, selection alert, submit button label and collapsible moves for `rename` options (ARTIST-VARIANTS-12g)
+- [x] Fallback preselection of a single unambiguous `key`-matched library spelling when no `preferred` memory applies (ARTIST-VARIANTS-14a)
