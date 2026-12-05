@@ -174,7 +174,14 @@ def test_LIBRARY_MOVE_3_reference_workflow_paths_match_the_pattern(env: Env) -> 
     moves = {s.id: s for s in workflow.steps if s.uses == "library.move"}
     assert set(moves) == {"to-staging", "final-move"}
     formats = [PathFormat.model_validate(p) for p in moves["final-move"].with_["paths"]]
-    assert [f.format for f in formats] == [SPLIT, REGULAR]
+    kind_tail = SPLIT.split("/", 1)[1]
+    assert [(f.query, f.format) for f in formats] == [
+        ("albumkind:collab", f"ᐧCollaborations/{kind_tail}"),
+        ("albumkind:compilation", f"ᐧCompilations/{kind_tail}"),
+        ("albumkind:split", f"ᐧSplits/{kind_tail}"),
+        ("albumkind:soundtrack", SPLIT),
+        ("default", REGULAR),
+    ]
     # Staging uses the same names, so the final move only changes the root folder.
     assert moves["to-staging"].with_["paths"] == moves["final-move"].with_["paths"]
     env.set(disctotal=2)
@@ -182,6 +189,16 @@ def test_LIBRARY_MOVE_3_reference_workflow_paths_match_the_pattern(env: Env) -> 
     assert env.rel(env.plan(formats=formats))[0] == (
         "Beatles, The/(1969) Abbey Road [FLAC]/Disc 1/01. Come Together.flac"
     )
+    for kind, folder in (
+        ("collab", "ᐧCollaborations"),
+        ("compilation", "ᐧCompilations"),
+        ("split", "ᐧSplits"),
+        ("soundtrack", "Soundtrack"),
+    ):
+        env.set(albumkind=kind, albumartist="Soundtrack" if kind == "soundtrack" else "The Beatles")
+        assert env.rel(env.plan(formats=formats))[0] == (
+            f"{folder}/Abbey Road (1969) [FLAC]/Disc 1/01. Come Together.flac"
+        )
 
 
 def test_LIBRARY_MOVE_3_beets_replace_rules_apply(env: Env) -> None:

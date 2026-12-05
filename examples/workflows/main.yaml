@@ -76,9 +76,25 @@ steps:
       mode: move
       directory: "{{ vars.staging }}"
       paths: &album-paths
-        # Splits, collaborations, soundtracks and compilations (album-kind): under the
-        # kind's label, with the year after the album name.
-        - query: "albumkind::^(split|collab|soundtrack|compilation)$"
+        # Collaborations, compilations and splits (album-kind): under a leading-dot
+        # folder (U+1427 ᐧ) so they sort together in the library, with the year after the
+        # album name. Soundtracks stay under their album artist label.
+        - query: "albumkind:collab"
+          format: >-
+            ᐧCollaborations/$album%if{$original_year, ($original_year)}
+            [%if{%ifgreater{$bitdepth,16,1},24-bit }$format]/%ifgreater{$disctotal,1,Disc
+            %unpad{$disc}/}$track. $title
+        - query: "albumkind:compilation"
+          format: >-
+            ᐧCompilations/$album%if{$original_year, ($original_year)}
+            [%if{%ifgreater{$bitdepth,16,1},24-bit }$format]/%ifgreater{$disctotal,1,Disc
+            %unpad{$disc}/}$track. $title
+        - query: "albumkind:split"
+          format: >-
+            ᐧSplits/$album%if{$original_year, ($original_year)}
+            [%if{%ifgreater{$bitdepth,16,1},24-bit }$format]/%ifgreater{$disctotal,1,Disc
+            %unpad{$disc}/}$track. $title
+        - query: "albumkind:soundtrack"
           format: >-
             %the{$albumartist}/$album%if{$original_year, ($original_year)}
             [%if{%ifgreater{$bitdepth,16,1},24-bit }$format]/%ifgreater{$disctotal,1,Disc

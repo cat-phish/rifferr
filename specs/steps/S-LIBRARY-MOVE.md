@@ -219,16 +219,23 @@ Workflow YAML:
 ## Examples
 The author's foobar2000 pattern (2026-11-18), for the profile's beets config:
 
-Regular albums are sorted by original year inside the artist folder; splits and compilations
-put the year after the album name (author, 2026-11-18). Proposed beets `paths:` (needs the `the`
-plugin and the `ifgreater` and `unpad` template functions, C-TEMPLATE-FUNCTIONS; `albumkind` is the
-flexible attribute the classification rules set):
+Regular albums are sorted by original year inside the artist folder; splits, collaborations,
+compilations and soundtracks put the year after the album name (author, 2026-11-18).
+Collaborations, compilations and splits file under leading-dot plural folders using U+1427
+`ᐧ` (`ᐧCollaborations/`, `ᐧCompilations/`, `ᐧSplits/`) so they sort together in the library
+without being hidden dotfiles or stripped by beets' leading-period replace rule (author,
+2026-12-05). Proposed beets `paths:` (needs the `the` plugin and the `ifgreater` and `unpad`
+template functions, C-TEMPLATE-FUNCTIONS; `albumkind` is the flexible attribute the
+classification rules set):
 
 ```yaml
 plugins: [the]
 the: { a: no, format: "{0}, {1}" }
 paths:
-  "albumkind::^(split|compilation)$": "%the{$albumartist}/$album%if{$original_year, ($original_year)} [%if{%ifgreater{$bitdepth,16,1}, 24-bit }$format]/%ifgreater{$disctotal,1,Disc %unpad{$disc}/}$track. $title"
+  "albumkind:collab": "ᐧCollaborations/$album%if{$original_year, ($original_year)} [%if{%ifgreater{$bitdepth,16,1},24-bit }$format]/%ifgreater{$disctotal,1,Disc %unpad{$disc}/}$track. $title"
+  "albumkind:compilation": "ᐧCompilations/$album%if{$original_year, ($original_year)} [%if{%ifgreater{$bitdepth,16,1},24-bit }$format]/%ifgreater{$disctotal,1,Disc %unpad{$disc}/}$track. $title"
+  "albumkind:split": "ᐧSplits/$album%if{$original_year, ($original_year)} [%if{%ifgreater{$bitdepth,16,1},24-bit }$format]/%ifgreater{$disctotal,1,Disc %unpad{$disc}/}$track. $title"
+  "albumkind:soundtrack": "%the{$albumartist}/$album%if{$original_year, ($original_year)} [%if{%ifgreater{$bitdepth,16,1},24-bit }$format]/%ifgreater{$disctotal,1,Disc %unpad{$disc}/}$track. $title"
   default: "%the{$albumartist}/%if{$original_year,($original_year) }$album [%if{%ifgreater{$bitdepth,16,1},24-bit }$format]/%ifgreater{$disctotal,1,Disc %unpad{$disc}/}$track. $title"
 ```
 

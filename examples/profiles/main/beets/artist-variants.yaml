@@ -26,9 +26,15 @@ ignore_leading: ["the "]
 ignore:
   - Collaboration
   - Collaborations
+  - ᐧCollaborations
   - Split
+  - Splits
+  - ᐧSplits
   - Soundtrack
+  - Soundtracks
   - Compilation
+  - Compilations
+  - ᐧCompilations
   - Various Artists
 # The path-characters lookalikes (examples/rules/lookalikes.yaml), so "AC/DC" and
 # "AC／DC" are one name.
