@@ -287,7 +287,10 @@ def undo_run(
     """
     done: list[UndoOutcome] = []
     for entry in run_entries(ctx.journal, run_id):
-        if targets is not None and not any(t.target.id in targets for t in entry.intended):
+        if targets is not None and not (
+            any(t.target.id in targets for t in entry.intended)
+            or any(f.target.id in targets for f in entry.files)  # a move without a stamp
+        ):
             continue
         if steps is not None:
             stored = ctx.store.get(entry.changeset_id)
