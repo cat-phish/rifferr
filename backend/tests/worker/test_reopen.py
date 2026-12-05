@@ -12,6 +12,7 @@ import pytest
 from rifferr.appdb import AppDecisions, AppLanes
 from rifferr.core.changeset import ChangeSet, ChangeSource, FieldChange, TargetChange, TargetRef
 from rifferr.core.selection import Selection
+from rifferr.trust import workflow_hash
 from tests.worker.conftest import wf
 from tests.worker.test_gates import RUN, Harness, serving
 
@@ -148,3 +149,41 @@ async def test_UNDO_STEP_11_two_albums_of_one_run_both_go_back(h: Harness) -> No
     assert all(h.db.job(j).state == "succeeded" for j in jobs)  # type: ignore[union-attr]
     assert not first & set(pending(h))
     assert [a.fields.get("year") for a in h.backend.query(Selection())] == [2001, 2001]
+
+
+YEAR_2003 = "{id: year, uses: test.propose, apply: review, with: {set: {year: 2003}}}"
+
+
+async def test_UNDO_STEP_17_a_waiting_run_reopens_with_the_current_workflow(h: Harness) -> None:
+    h.album("A")
+    h.submit(wf(TAG, YEAR))
+    await h.until(lambda: h.state() == "waiting_review" and len(pending(h)) == 1)
+    (album,) = AppLanes(h.db).load(RUN)
+    new = wf(TAG, YEAR_2003)
+    await h.supervisor.reopen(RUN, album, "year", ["year"], by="ui", current=(new, {}))
+    await h.until(lambda: h.state() == "waiting_review" and h.events("run.lane.reopened"))
+    await h.until(lambda: len(pending(h)) == 1)
+    await h.supervisor.decide(pending(h)[0], accept=True, by="ui")
+    await h.until(lambda: h.state() == "succeeded")
+    assert year(h) == 2003  # the new text's step ran
+    job = h.db.job_for_run(RUN)
+    assert job is not None
+    assert job.payload["source"] == new
+    assert job.workflow_hash == workflow_hash(new)
+    (reopened,) = h.events("run.lane.reopened")
+    assert reopened.data["workflow"] == "current"
+    assert reopened.data["new_hash"] == workflow_hash(new)
+    assert reopened.data["old_hash"] == workflow_hash(wf(TAG, YEAR))
+
+
+async def test_UNDO_STEP_17_a_finished_run_reopens_with_the_current_workflow(h: Harness) -> None:
+    album = await accepted_run(h)
+    new = wf(TAG, YEAR_2003)
+    await h.supervisor.reopen(RUN, album, "year", ["year"], by="ui", current=(new, {}))
+    await h.until(lambda: h.state() == "waiting_review" and len(pending(h)) == 1)
+    await h.supervisor.decide(pending(h)[0], accept=True, by="ui")
+    await h.until(lambda: h.state() == "succeeded")
+    assert year(h) == 2003
+    job = h.db.job_for_run(RUN)
+    assert job is not None
+    assert job.payload["source"] == new

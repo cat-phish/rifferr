@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import contextlib
+import functools
+import json
+from collections.abc import Iterable
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any, cast
@@ -434,11 +437,18 @@ def summary(job: Job, lane_counts: dict[str, int] | None = None) -> RunSummary:
 
 def _run_steps(job: Job) -> list[Any]:
     """The run's steps from its stored workflow text, called workflows expanded."""
+    called = job.payload.get("called")
+    return list(_parse_run_steps(str(job.payload.get("source", "")), json.dumps(called)))
+
+
+@functools.lru_cache(maxsize=64)
+def _parse_run_steps(source: str, called: str) -> tuple[Any, ...]:
+    # cached: a bulk check of 100+ albums would parse the same text once per album (B-176)
     try:
-        wf, doc = load_workflow(str(job.payload.get("source", "")), "<run>")
+        wf, doc = load_workflow(source, "<run>")
     except WorkflowLoadError:
-        return []
-    return list(expand(wf, stored_calls(wf, doc, job.payload)).steps)
+        return ()
+    return tuple(expand(wf, stored_calls(wf, doc, {"called": json.loads(called)})).steps)
 
 
 def _job_lane(state: ServerState, run_id: str, album: str) -> tuple[Job, Lane]:
@@ -494,9 +504,28 @@ def _current(state: ServerState, job: Job) -> Checked | None:
     return check(state, profile, job.workflow, path, known, for_start=True)
 
 
-def current_check(state: ServerState, job: Job, step: str) -> tuple[RetryCurrent, Checked | None]:
-    """LANE-RETRY-2a: whether the workflow file as it is now can run the retry."""
-    c = _current(state, job)
+#: ``_current`` per (profile, workflow, run vars), for one request's many albums.
+CurrentCache = dict[tuple[str, str, str], "Checked | None"]
+
+
+def current_check(
+    state: ServerState,
+    job: Job,
+    step: str,
+    *,
+    others: Iterable[str] = (),
+    cache: CurrentCache | None = None,
+) -> tuple[RetryCurrent, Checked | None]:
+    """LANE-RETRY-2a: whether the workflow file as it is now can run the retry; also
+    for a reopen at ``step`` while the run's other open lanes sit at ``others``
+    (UNDO-STEP-17)."""
+    if cache is None:
+        c = _current(state, job)
+    else:
+        key = (job.profile, job.workflow or "", json.dumps(job.payload.get("vars"), default=str))
+        if key not in cache:
+            cache[key] = _current(state, job)
+        c = cache[key]
     if c is None or (c.workflow is None and not c.errors):
         return RetryCurrent(changed=False, allowed=False, reason="the workflow file is gone"), None
     stored_called = called_hashes(job.payload)
@@ -515,10 +544,11 @@ def current_check(state: ServerState, job: Job, step: str) -> tuple[RetryCurrent
     stored = {s.id: s.uses for s in _run_steps(job)}
     wf = expand(c.workflow, c.calls) if c.calls is not None else c.workflow
     now = {s.id: s.uses for s in wf.steps}
-    if step not in now:
-        return no(f"the current workflow has no step {step}")
-    if now[step] != stored.get(step):
-        return no(f"step {step} is now {now[step]}, not {stored.get(step)}")
+    for s in dict.fromkeys([step, *others]):
+        if s not in now:
+            return no(f"the current workflow has no step {s}")
+        if now[s] != stored.get(s):
+            return no(f"step {s} is now {now[s]}, not {stored.get(s)}")
     return RetryCurrent(changed=True, allowed=True), c
 
 

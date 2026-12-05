@@ -41,10 +41,11 @@ async def test_UNDO_STEP_5_targets_are_per_album_steps_first_is_start_over(
     assert r.status_code == 200
     assert r.json() == {
         "steps": [
-            {"id": "p", "start_over": True, "not_undone": []},
-            {"id": "q", "start_over": False, "not_undone": []},
+            {"id": "p", "start_over": True, "not_undone": [], "current_problem": None},
+            {"id": "q", "start_over": False, "not_undone": [], "current_problem": None},
         ],
         "problem": None,
+        "workflow_changed": False,
     }
 
 
@@ -225,3 +226,94 @@ async def test_UNDO_STEP_12_a_bulk_check_parses_each_workflow_once(
     assert r.status_code == 200, r.text
     assert r.json()["steps"]
     assert len(parsed) == 1  # five runs of the same workflow text
+
+
+def tagging_run(api: Api, *lanes: Lane, state: str = "succeeded") -> str:
+    db = api.state.db
+    run = db.submit(
+        "main",
+        {"source": SOURCE, "vars": {}},
+        workflow="tagging",
+        workflow_hash=workflow_hash(SOURCE),
+    ).run
+    AppLanes(db).save(run, list(lanes))
+    db._conn.execute(  # pyright: ignore[reportPrivateUsage]
+        "UPDATE jobs SET state = ? WHERE run_id = ?", (state, run)
+    )
+    return run
+
+
+async def test_UNDO_STEP_17_reopen_with_the_current_workflow(api: Api) -> None:
+    path = api.add_workflow("tagging", SOURCE)
+    run = tagging_run(api, Lane("album-1", "X - One", "done", None, steps=DONE))
+    url = f"/api/runs/{run}/lanes/album-1/reopen"
+    # unchanged: the stored text is the current one, so the reopen runs it as stored
+    r = await api.client.post(url, json={"to_step": "q", "workflow": "current"})
+    assert r.status_code == 202, r.text
+    job = api.state.db.job(r.json()["job_id"])
+    assert job is not None
+    assert "current" not in job.payload
+
+    changed = SOURCE.replace("id: q, uses: test.per-album", "id: q2, uses: test.per-album")
+    path.write_text(changed, encoding="utf-8")
+    targets = (await api.client.get(url)).json()
+    assert targets["workflow_changed"] is True
+    assert [s["current_problem"] for s in targets["steps"]] == [
+        "the current workflow isn't trusted",
+        "the current workflow isn't trusted",
+    ]
+    r = await api.client.post(url, json={"to_step": "p", "workflow": "current"})
+    assert r.status_code == 409
+    assert "isn't trusted" in r.json()["error"]["message"]
+
+    api.state.db.trust(workflow_hash(changed), "tagging.yaml", "test", "main")
+    targets = (await api.client.get(url)).json()
+    assert [s["current_problem"] for s in targets["steps"]] == [
+        None,
+        "the current workflow has no step q",
+    ]
+    r = await api.client.post(url, json={"to_step": "p", "workflow": "current"})
+    assert r.status_code == 202, r.text
+    job = api.state.db.job(r.json()["job_id"])
+    assert job is not None
+    assert job.payload["current"] == {"source": changed, "called": {}}
+
+
+async def test_UNDO_STEP_17_other_open_lanes_must_keep_their_step(api: Api) -> None:
+    path = api.add_workflow("tagging", SOURCE)
+    run = tagging_run(
+        api,
+        Lane("album-1", "X - One", "waiting", "q", steps={"a": "succeeded", "p": "succeeded"}),
+        Lane("album-2", "Y - Two", "waiting", "p", steps={"a": "succeeded", "p": "waiting"}),
+        state="waiting_review",
+    )
+    changed = SOURCE.replace("id: q, uses: test.per-album", "id: q2, uses: test.per-album")
+    path.write_text(changed, encoding="utf-8")
+    api.state.db.trust(workflow_hash(changed), "tagging.yaml", "test", "main")
+    # album-1 sits at q, which the current workflow dropped: album-2 can't switch the run
+    r = await api.client.post(
+        f"/api/runs/{run}/lanes/album-2/reopen", json={"to_step": "p", "workflow": "current"}
+    )
+    assert r.status_code == 409, r.text
+    assert "no step q" in r.json()["error"]["message"]
+
+
+async def test_UNDO_STEP_17_bulk_skips_runs_that_cant_switch(api: Api) -> None:
+    path = api.add_workflow("tagging", SOURCE)
+    ok = tagging_run(api, Lane("album-1", "X - One", "done", None, steps=DONE))
+    other = run_with(api, Lane("album-1", "Z - Three", "done", None, steps=DONE))
+    changed = SOURCE + "  - {id: more, uses: test.echo, with: {message: more}}\n"
+    path.write_text(changed, encoding="utf-8")
+    api.state.db.trust(workflow_hash(changed), "tagging.yaml", "test", "main")
+    albums = [{"run_id": ok, "album_id": "album-1"}, {"run_id": other, "album_id": "album-1"}]
+    check = await api.client.post("/api/reopen/check", json={"albums": albums})
+    assert check.json()["workflow_changed"] is True
+    r = await api.client.post(
+        "/api/reopen", json={"albums": albums, "start_over": True, "workflow": "current"}
+    )
+    assert r.status_code == 202, r.text
+    out = r.json()
+    assert len(out["jobs"]) == 1
+    (skipped,) = out["skipped"]
+    assert skipped["run_id"] == other
+    assert "workflow file is gone" in skipped["reason"]

@@ -1,4 +1,4 @@
-import { Alert, Button, Group, List, Menu, Modal, Stack, Text } from "@mantine/core";
+import { Alert, Button, Checkbox, Group, List, Menu, Modal, Stack, Text } from "@mantine/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, ok } from "../api/client";
@@ -50,7 +50,9 @@ export function UndoAlbumMenu({
     id: string;
     startOver: boolean;
     notUndone: string[];
+    currentProblem: string | null;
   } | null>(null);
+  const [useCurrent, setUseCurrent] = useState(true);
   const refresh = useRefresh();
   const targets = useQuery({
     queryKey: ["reopen-targets", runId, album],
@@ -64,11 +66,11 @@ export function UndoAlbumMenu({
       ),
   });
   const reopen = useMutation({
-    mutationFn: async (to: string) =>
+    mutationFn: async ({ to, current }: { to: string; current: boolean }) =>
       ok(
         await api.POST("/api/runs/{run_id}/lanes/{album_id}/reopen", {
           params: { path: { run_id: runId, album_id: album } },
-          body: { to_step: to },
+          body: { to_step: to, workflow: current ? "current" : "stored" },
         }),
       ),
     onSuccess: () => {
@@ -103,7 +105,13 @@ export function UndoAlbumMenu({
               data-testid={s.start_over ? "undo-start-over" : `undo-from-${s.id}`}
               onClick={() => {
                 reopen.reset();
-                setStep({ id: s.id, startOver: s.start_over, notUndone: s.not_undone ?? [] });
+                setUseCurrent(true);
+                setStep({
+                  id: s.id,
+                  startOver: s.start_over,
+                  notUndone: s.not_undone ?? [],
+                  currentProblem: s.current_problem ?? null,
+                });
               }}
             >
               {s.start_over ? "Start this album over" : `Undo from ${s.id}`}
@@ -126,6 +134,13 @@ export function UndoAlbumMenu({
         <Stack gap="sm">
           <Text size="sm">{UNDO_SAYS}</Text>
           <NotUndone steps={step?.notUndone ?? []} />
+          {targets.data?.workflow_changed && (
+            <CurrentWorkflow
+              checked={useCurrent && !step?.currentProblem}
+              problem={step?.currentProblem ?? null}
+              onChange={setUseCurrent}
+            />
+          )}
           {reopen.error && (
             <Text size="sm" style={{ color: tc("danger") }} data-testid="undo-album-error">
               {reopen.error.message}
@@ -136,7 +151,11 @@ export function UndoAlbumMenu({
               loading={reopen.isPending}
               data-testid="undo-album-confirm"
               onClick={() => {
-                if (step) reopen.mutate(step.id);
+                if (step)
+                  reopen.mutate({
+                    to: step.id,
+                    current: !!targets.data?.workflow_changed && useCurrent && !step.currentProblem,
+                  });
               }}
             >
               {step?.startOver ? "Start over" : "Undo and send back"}
@@ -248,6 +267,7 @@ export function BulkUndoMenu({
 }) {
   const [opened, setOpened] = useState(false);
   const [step, setStep] = useState<string | null>(null);
+  const [useCurrent, setUseCurrent] = useState(true);
   const refresh = useRefresh();
   const refs = albums.map((a) => ({ run_id: a.run_id, album_id: a.album_id }));
   const check = useQuery({
@@ -257,15 +277,17 @@ export function BulkUndoMenu({
     queryFn: async () => ok(await api.POST("/api/reopen/check", { body: { albums: refs } })),
   });
   const reopen = useMutation({
-    mutationFn: async (to: string) =>
-      ok(
+    mutationFn: async (to: string) => {
+      const workflow = check.data?.workflow_changed && useCurrent ? "current" : "stored";
+      return ok(
         await api.POST("/api/reopen", {
           body:
             to === START_OVER
-              ? { albums: refs, start_over: true }
-              : { albums: refs, start_over: false, to_step: to },
+              ? { albums: refs, start_over: true, workflow }
+              : { albums: refs, start_over: false, to_step: to, workflow },
         }),
-      ),
+      );
+    },
     onSuccess: (out) => {
       refresh();
       if (out.skipped.length === 0) setStep(null);
@@ -298,6 +320,7 @@ export function BulkUndoMenu({
               data-testid="undo-bulk-start-over"
               onClick={() => {
                 reopen.reset();
+                setUseCurrent(true);
                 setStep(START_OVER);
               }}
             >
@@ -311,6 +334,7 @@ export function BulkUndoMenu({
                 data-testid={`undo-bulk-from-${s}`}
                 onClick={() => {
                   reopen.reset();
+                  setUseCurrent(true);
                   setStep(s);
                 }}
               >
@@ -339,6 +363,9 @@ export function BulkUndoMenu({
                 : []
             }
           />
+          {check.data?.workflow_changed && (
+            <CurrentWorkflow checked={useCurrent} problem={null} onChange={setUseCurrent} bulk />
+          )}
           <List
             size="sm"
             data-testid="undo-bulk-albums"
@@ -380,5 +407,37 @@ export function BulkUndoMenu({
         </Stack>
       </Modal>
     </>
+  );
+}
+
+/** UNDO-STEP-17: send back with the workflow file as it is now, not the run's copy. */
+function CurrentWorkflow({
+  checked,
+  problem,
+  onChange,
+  bulk = false,
+}: {
+  checked: boolean;
+  problem: string | null;
+  onChange: (value: boolean) => void;
+  bulk?: boolean;
+}) {
+  return (
+    <Checkbox
+      data-testid="undo-current-workflow"
+      checked={checked}
+      disabled={problem !== null}
+      onChange={(e) => {
+        onChange(e.currentTarget.checked);
+      }}
+      label="Use the current workflow file"
+      description={
+        problem
+          ? `Can't: ${problem}. The album goes back with the workflow as it was when the run started.`
+          : "The workflow file changed since the run started. Ticked, the run uses the file as" +
+            " it is now; unticked, its copy from the start." +
+            (bulk ? " Runs that can't switch are listed as not sent back." : "")
+      }
+    />
   );
 }

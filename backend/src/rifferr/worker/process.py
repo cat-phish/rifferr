@@ -131,6 +131,7 @@ from rifferr.steps.registry import load_step_types
 from rifferr.steps.tagscript import proposal as tagscript_proposal
 from rifferr.tagscript.evaluator import run_script
 from rifferr.tagscript.models import TagScript
+from rifferr.trust import workflow_hash
 from rifferr.worker import editions
 from rifferr.worker.ai import WorkerAI
 from rifferr.worker.cleanup import busy_folders, watched_folders
@@ -142,6 +143,7 @@ from rifferr.worker.gates import (
     reject_gate_lanes,
     reopen_lane,
     settle,
+    use_workflow,
 )
 from rifferr.worker.import_undo import recover_removals, undo_import
 from rifferr.worker.protocol import HEARTBEAT_INTERVAL, WorkerCommand, WorkerMessage, encode
@@ -1659,14 +1661,29 @@ class Worker:
             run = self.db.job_for_run(run_id)
             if run is None:
                 raise ReopenError(f"run {run_id} is gone")
+            run_payload = dict(run.payload)
+            digest, old_hash = run.workflow_hash or "", None
+            current = p.get("current")
+            if isinstance(current, dict):  # UNDO-STEP-17
+                called = current.get("called")
+                texts = (
+                    {str(k): str(v) for k, v in called.items()} if isinstance(called, dict) else {}
+                )
+                source = (str(current.get("source", "")), texts)
+                digest = use_workflow(self.db, run.profile, run_payload, source)
+                keys = ("source", "called")
+                # no change when an earlier album's reopen of this run swapped it already
+                if any(run_payload.get(k) != run.payload.get(k) for k in keys):
+                    old_hash = workflow_hash(str(run.payload.get("source", "")))
             reopen_lane(
                 self.db,
                 run_id,
                 album,
                 to_step,
                 emit_run,
-                payload=dict(run.payload),
-                workflow_hash=run.workflow_hash or "",
+                payload=run_payload,
+                workflow_hash=digest,
+                old_hash=old_hash,
             )
         except (ReopenError, KeyError, UndoError) as exc:
             self._finish_job(job, "failed", str(exc), result)

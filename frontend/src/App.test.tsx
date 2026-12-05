@@ -604,6 +604,7 @@ test("UNDO_STEP_13 run page: tick albums, a failed one can't be ticked, send the
           { run_id: "R1", album_id: "a2" },
         ],
         start_over: true,
+        workflow: "stored",
       },
     ]);
   });

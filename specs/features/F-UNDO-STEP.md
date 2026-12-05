@@ -103,6 +103,22 @@ waiting at a step (e.g. the whole genre bucket) back at once.
   (`not_undone` per step) and the bulk check (`not_undone` per step and `start_over`)
   MUST list such steps from the target step on, and every confirm dialog MUST show "Not
   undone, and run again: <steps>". Unknown step types count as such steps.
+- UNDO-STEP-17 (author, 2026-12-04, B-176): reopen (UNDO-STEP-1, -11) MAY take
+  `workflow: "current"`. After the undo, the run's stored workflow text MUST become the
+  workflow file as it is now, as LANE-RETRY-2a does for retry; the run's later resumes,
+  other lanes included, use it. A file that equals the stored text reopens as stored (an
+  earlier album of the same run may have switched it). Otherwise it is allowed per run only
+  when all of these hold, else that run's albums are skipped naming the first that fails
+  (`409` for the single-album route):
+  - the current file is trusted (by content hash, SECURITY-10) and valid (WORKFLOW-5);
+  - `to_step` (with `start_over`, each album's first per-album step) still exists after
+    calls are expanded, with the same `uses`;
+  - every other lane of the run that is not done sits at a step that also still exists
+    with the same `uses`.
+  A `run.lane.reopened` event records the album, the step, `workflow: current` and both
+  content hashes. When the file
+  changed since the run started, the reopen dialogs MUST offer "with the current workflow"
+  and make it the default when allowed, else say why not (B-171's lesson).
 
 ## Interfaces
 ```python
@@ -179,3 +195,6 @@ Proposed with this spec, tracked here (2026-12-04):
       group's; Vitest
 - [x] C-ALBUM-FACTS ALBUM-FACTS-7a: Known artist names in Settings (list, add, remove);
       beets contract test (comments kept); API and Vitest tests
+- [x] UNDO-STEP-17: reopen and bulk reopen with `workflow: current`; targets and bulk check
+      say whether the file changed and why a step can't switch; dialogs offer it ticked by
+      default; API, worker and Vitest tests

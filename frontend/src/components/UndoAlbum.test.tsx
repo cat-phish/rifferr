@@ -38,7 +38,7 @@ test("UNDO_STEP_4_and_5 undo from here lists steps, start over first, and reopen
   fireEvent.click(await screen.findByTestId("undo-album-confirm"));
   await waitFor(() => {
     expect(calls.filter((c) => c.method === "POST").map((c) => c.body)).toEqual([
-      { to_step: "year" },
+      { to_step: "year", workflow: "stored" },
     ]);
   });
 });
@@ -176,4 +176,42 @@ test("UNDO_STEP_16 the confirm dialog names the steps undo can't revert", async 
   expect((await screen.findByTestId("undo-not-undone")).textContent).toContain(
     "Not undone, and run again: replaygain.",
   );
+});
+
+test("UNDO_STEP_17 a changed workflow file is used by default, unless the step can't", async () => {
+  const { calls } = mockApi({
+    [`GET ${REOPEN}`]: () => ({
+      steps: [
+        { id: "kind", start_over: true, current_problem: null },
+        { id: "year", start_over: false, current_problem: "the current workflow has no step year" },
+      ],
+      problem: null,
+      workflow_changed: true,
+    }),
+    [`POST ${REOPEN}`]: () => ({ status: 202, body: { job_id: "j1" } }),
+  });
+  menu();
+  fireEvent.click(screen.getByTestId("undo-album"));
+  fireEvent.click(await screen.findByTestId("undo-from-year"));
+  const box = await screen.findByTestId<HTMLInputElement>("undo-current-workflow");
+  expect(box.checked).toBe(false);
+  expect(box.disabled).toBe(true);
+  expect(screen.getByText(/no step year/)).toBeTruthy();
+  fireEvent.click(screen.getByTestId("undo-album-confirm"));
+  await waitFor(() => {
+    expect(calls.filter((c) => c.method === "POST").at(-1)?.body).toEqual({
+      to_step: "year",
+      workflow: "stored",
+    });
+  });
+  fireEvent.click(screen.getByTestId("undo-album"));
+  fireEvent.click(await screen.findByTestId("undo-start-over"));
+  expect((await screen.findByTestId<HTMLInputElement>("undo-current-workflow")).checked).toBe(true);
+  fireEvent.click(screen.getByTestId("undo-album-confirm"));
+  await waitFor(() => {
+    expect(calls.filter((c) => c.method === "POST").at(-1)?.body).toEqual({
+      to_step: "kind",
+      workflow: "current",
+    });
+  });
 });

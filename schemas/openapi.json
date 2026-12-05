@@ -849,6 +849,12 @@
             },
             "title": "Steps",
             "type": "array"
+          },
+          "workflow_changed": {
+            "default": false,
+            "description": "Some album's workflow file differs from its run's text (UNDO-STEP-17)",
+            "title": "Workflow Changed",
+            "type": "boolean"
           }
         },
         "required": [
@@ -987,6 +993,16 @@
               }
             ],
             "title": "To Step"
+          },
+          "workflow": {
+            "default": "stored",
+            "description": "``current``: the run then uses the workflow file as it is now (UNDO-STEP-17)",
+            "enum": [
+              "stored",
+              "current"
+            ],
+            "title": "Workflow",
+            "type": "string"
           }
         },
         "required": [
@@ -9120,6 +9136,16 @@
             "minLength": 1,
             "title": "To Step",
             "type": "string"
+          },
+          "workflow": {
+            "default": "stored",
+            "description": "``current``: the run then uses the workflow file as it is now (UNDO-STEP-17)",
+            "enum": [
+              "stored",
+              "current"
+            ],
+            "title": "Workflow",
+            "type": "string"
           }
         },
         "required": [
@@ -9131,6 +9157,18 @@
       "ReopenStep": {
         "additionalProperties": false,
         "properties": {
+          "current_problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the current workflow can't be used from this step, when the file changed (UNDO-STEP-17)",
+            "title": "Current Problem"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -9178,6 +9216,12 @@
             },
             "title": "Steps",
             "type": "array"
+          },
+          "workflow_changed": {
+            "default": false,
+            "description": "The workflow file differs from the run's (UNDO-STEP-17)",
+            "title": "Workflow Changed",
+            "type": "boolean"
           }
         },
         "required": [
@@ -20633,7 +20677,7 @@
     },
     "/api/runs/{run_id}/lanes/{album_id}/reopen": {
       "get": {
-        "description": "The steps the album can be sent back to (UNDO-STEP-4, -5).",
+        "description": "The steps the album can be sent back to (UNDO-STEP-4, -5, -17).",
         "operationId": "reopen_targets_api_runs__run_id__lanes__album_id__reopen_get",
         "parameters": [
           {

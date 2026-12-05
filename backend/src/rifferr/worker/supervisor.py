@@ -60,6 +60,7 @@ from rifferr.worker.gates import (
     retry_lanes,
     send_lane_back,
     settle,
+    use_workflow,
 )
 from rifferr.worker.protocol import (
     HUNG_AFTER,
@@ -69,7 +70,6 @@ from rifferr.worker.protocol import (
     encode,
     printable,
 )
-from rifferr.workflow_calls import called_hashes
 
 log = logging.getLogger("rifferr.worker")
 
@@ -300,11 +300,14 @@ class WorkerSupervisor:
         by: str | None = None,
         force: Sequence[str] = (),
         decision_id: str | None = None,
+        current: tuple[str, Mapping[str, str]] | None = None,
     ) -> str:
         """Queue a reopen job (F-UNDO-STEP UNDO-STEP-1): undo ``album``'s changes from
-        ``steps`` (``to_step`` and later), then put its lane back at ``to_step``. The
-        caller has checked the steps. Raises ``KeyError`` (unknown run) or ``ValueError``
-        while the run is queued or running (UNDO-STEP-2)."""
+        ``steps`` (``to_step`` and later), then put its lane back at ``to_step``. With
+        ``current`` (the workflow file's text now and the texts it calls) the run then
+        uses that text (UNDO-STEP-17). The caller has checked the steps. Raises
+        ``KeyError`` (unknown run) or ``ValueError`` while the run is queued or running
+        (UNDO-STEP-2)."""
         if self._shutting_down:
             raise RuntimeError("server is shutting down")
         job = self.db.job_for_run(run_id)
@@ -323,6 +326,8 @@ class WorkerSupervisor:
             payload["force"] = list[JsonValue](force)
         if decision_id is not None:
             payload["decision_id"] = decision_id
+        if current is not None:
+            payload["current"] = {"source": current[0], "called": dict(current[1])}
         queued = self.db.submit_job(job.profile, "reopen", payload, run_id)
         await self._wake(job.profile)
         return queued.id
@@ -632,18 +637,7 @@ class WorkerSupervisor:
             raise KeyError(run_id)
         payload = dict(job.payload)
         old_hash = job.workflow_hash
-        if current is not None:
-            source, called = current
-            payload["source"] = source
-            payload.pop("called", None)
-            if called:
-                payload["called"] = [
-                    {"path": path, "source": text, "sha256": workflow_hash(text)}
-                    for path, text in sorted(called.items())
-                ]
-        digest = workflow_hash(str(payload.get("source", "")))
-        hashes = [digest, *called_hashes(payload).values()]
-        payload["trusted"] = all(self.db.is_trusted(h, job.profile) for h in hashes)
+        digest = use_workflow(self.db, job.profile, payload, current)
         steps = retry_lanes(
             self.db,
             run_id,

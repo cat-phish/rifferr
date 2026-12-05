@@ -396,6 +396,17 @@ class AppDB:
         )
         return cur.rowcount == 1
 
+    def replace_workflow(
+        self, run_id: str, payload: dict[str, JsonValue], workflow_hash: str
+    ) -> bool:
+        """A waiting or queued run's workflow text becomes ``payload``'s (UNDO-STEP-17)."""
+        cur = self._conn.execute(
+            "UPDATE jobs SET workflow_hash = ?, payload = ?"
+            " WHERE run_id = ? AND kind = 'run' AND state IN ('waiting_review', 'queued')",
+            (workflow_hash, json.dumps(payload), run_id),
+        )
+        return cur.rowcount == 1
+
     def requeue(self, run_id: str) -> bool:
         """waiting_review -> queued, so a worker resumes the run (RUN-14)."""
         cur = self._conn.execute(

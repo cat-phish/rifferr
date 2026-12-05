@@ -1998,7 +1998,7 @@ export interface paths {
         };
         /**
          * Reopen Targets
-         * @description The steps the album can be sent back to (UNDO-STEP-4, -5).
+         * @description The steps the album can be sent back to (UNDO-STEP-4, -5, -17).
          */
         get: operations["reopen_targets_api_runs__run_id__lanes__album_id__reopen_get"];
         put?: never;
@@ -2593,6 +2593,12 @@ export interface components {
             };
             /** Steps */
             steps: string[];
+            /**
+             * Workflow Changed
+             * @description Some album's workflow file differs from its run's text (UNDO-STEP-17)
+             * @default false
+             */
+            workflow_changed: boolean;
         };
         /** BulkField */
         BulkField: {
@@ -2637,6 +2643,13 @@ export interface components {
             start_over: boolean;
             /** To Step */
             to_step?: string | null;
+            /**
+             * Workflow
+             * @description ``current``: the run then uses the workflow file as it is now (UNDO-STEP-17)
+             * @default stored
+             * @enum {string}
+             */
+            workflow: "stored" | "current";
         };
         /** BulkReopenOut */
         BulkReopenOut: {
@@ -5967,9 +5980,21 @@ export interface components {
             force?: string[];
             /** To Step */
             to_step: string;
+            /**
+             * Workflow
+             * @description ``current``: the run then uses the workflow file as it is now (UNDO-STEP-17)
+             * @default stored
+             * @enum {string}
+             */
+            workflow: "stored" | "current";
         };
         /** ReopenStep */
         ReopenStep: {
+            /**
+             * Current Problem
+             * @description Why the current workflow can't be used from this step, when the file changed (UNDO-STEP-17)
+             */
+            current_problem?: string | null;
             /** Id */
             id: string;
             /**
@@ -5995,6 +6020,12 @@ export interface components {
             problem?: string | null;
             /** Steps */
             steps: components["schemas"]["ReopenStep"][];
+            /**
+             * Workflow Changed
+             * @description The workflow file differs from the run's (UNDO-STEP-17)
+             * @default false
+             */
+            workflow_changed: boolean;
         };
         /** Retried */
         Retried: {

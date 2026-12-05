@@ -7,14 +7,19 @@ import hashlib
 import json
 from collections.abc import Iterable
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 from rifferr.api.errors import ERROR_RESPONSES, ApiError, not_found
 from rifferr.api.models import JobQueued
-from rifferr.api.routes.runs import _job_lane, _run_steps  # pyright: ignore[reportPrivateUsage]
+from rifferr.api.routes.runs import (  # pyright: ignore[reportPrivateUsage]
+    CurrentCache,
+    _job_lane,  # pyright: ignore[reportPrivateUsage]
+    _run_steps,  # pyright: ignore[reportPrivateUsage]
+    current_check,
+)
 from rifferr.api.routes.workflows import get_profile
 from rifferr.api.state import ServerState, State
 from rifferr.appdb import AppDecisions, AppLanes, DecisionKind, DecisionLogEntry, Job
@@ -39,6 +44,11 @@ class ReopenStep(_Model):
         description="Steps from this one on whose effects undo can't revert; they run again"
         " (UNDO-STEP-16)",
     )
+    current_problem: str | None = Field(
+        default=None,
+        description="Why the current workflow can't be used from this step, when the file"
+        " changed (UNDO-STEP-17)",
+    )
 
 
 class ReopenTargets(_Model):
@@ -46,6 +56,13 @@ class ReopenTargets(_Model):
 
     steps: list[ReopenStep]
     problem: str | None = Field(default=None, description="Why it can't be reopened now")
+    workflow_changed: bool = Field(
+        default=False, description="The workflow file differs from the run's (UNDO-STEP-17)"
+    )
+
+
+WorkflowChoice = Literal["stored", "current"]
+WORKFLOW_DOC = "``current``: the run then uses the workflow file as it is now (UNDO-STEP-17)"
 
 
 class ReopenBody(_Model):
@@ -53,6 +70,7 @@ class ReopenBody(_Model):
     force: list[str] = Field(
         default_factory=list[str], description="Changed files to move back anyway"
     )
+    workflow: WorkflowChoice = Field(default="stored", description=WORKFLOW_DOC)
 
 
 class DecisionOut(_Model):
@@ -152,16 +170,50 @@ def _later(state: ServerState, job: Job, to_step: str) -> list[str]:
     responses=ERROR_RESPONSES,
 )
 async def reopen_targets(run_id: str, album_id: str, state: State) -> ReopenTargets:
-    """The steps the album can be sent back to (UNDO-STEP-4, -5)."""
+    """The steps the album can be sent back to (UNDO-STEP-4, -5, -17)."""
     job, lane = _job_lane(state, run_id, album_id)
     steps = reopen_steps(state, job, lane)
+    cache: CurrentCache = {}
+    others = _open_positions(state, job, album_id)
+    checks = [current_check(state, job, s, others=others, cache=cache)[0] for s in steps]
     return ReopenTargets(
         steps=[
-            ReopenStep(id=s, start_over=i == 0, not_undone=not_undone(state, job, s))
-            for i, s in enumerate(steps)
+            ReopenStep(
+                id=s,
+                start_over=i == 0,
+                not_undone=not_undone(state, job, s),
+                current_problem=c.reason if c.changed and not c.allowed else None,
+            )
+            for i, (s, c) in enumerate(zip(steps, checks, strict=True))
         ],
         problem=reopen_problem(job, lane),
+        workflow_changed=any(c.changed for c in checks),
     )
+
+
+def _open_positions(state: ServerState, job: Job, album_id: str) -> list[str]:
+    """Where the run's other lanes that aren't finished sit (UNDO-STEP-17)."""
+    lanes = AppLanes(state.db).load(job.run)
+    return [
+        lane.position
+        for key, lane in lanes.items()
+        if key != album_id and lane.state not in ("done", "rejected") and lane.position
+    ]
+
+
+def _current_for(
+    state: ServerState, job: Job, album_id: str, to_step: str, cache: CurrentCache
+) -> tuple[str, dict[str, str]] | None:
+    """The workflow text a ``workflow: current`` reopen switches the run to; ``None``
+    when the file is the run's text already (UNDO-STEP-17)."""
+    others = _open_positions(state, job, album_id)
+    checked, c = current_check(state, job, to_step, others=others, cache=cache)
+    if c is not None and not checked.changed:
+        return None
+    if not checked.allowed or c is None:
+        reason = checked.reason or "can't use the current workflow"
+        raise ApiError(409, "not_reopenable", f"current workflow: {reason}")
+    return c.text, c.calls.texts() if c.calls is not None else {}
 
 
 async def _reopen(
@@ -171,13 +223,16 @@ async def _reopen(
     to_step: str,
     force: list[str],
     decision_id: str | None = None,
+    current: CurrentCache | None = None,
 ) -> str:
+    """``current`` (a cache, maybe empty) asks for ``workflow: current`` (UNDO-STEP-17)."""
     job, lane = _job_lane(state, run_id, album_id)
     problem = reopen_problem(job, lane)
     if problem is not None:
         raise ApiError(409, "not_reopenable", problem)
     if to_step not in reopen_steps(state, job, lane):
         raise ApiError(400, "bad_request", f"{to_step} isn't a step this album can go back to")
+    text = None if current is None else _current_for(state, job, album_id, to_step, current)
     try:
         return await state.supervisor.reopen(
             run_id,
@@ -187,6 +242,7 @@ async def _reopen(
             by=DECIDER,
             force=force,
             decision_id=decision_id,
+            current=text,
         )
     except ValueError as exc:
         raise ApiError(409, "not_reopenable", str(exc)) from None
@@ -201,7 +257,10 @@ async def _reopen(
 async def reopen(run_id: str, album_id: str, body: ReopenBody, state: State) -> JobQueued:
     """Undo the album's changes from ``to_step`` on, then send it back there
     (UNDO-STEP-1 .. -3). The job goes before every other queued job (UNDO-STEP-10)."""
-    return JobQueued(job_id=await _reopen(state, run_id, album_id, body.to_step, body.force))
+    current = {} if body.workflow == "current" else None
+    return JobQueued(
+        job_id=await _reopen(state, run_id, album_id, body.to_step, body.force, current=current)
+    )
 
 
 def _groups(entries: list[DecisionLogEntry]) -> list[list[DecisionLogEntry]]:
@@ -284,6 +343,7 @@ class BulkReopenBody(_Model):
     albums: list[AlbumRef] = Field(min_length=1, max_length=500)
     to_step: str | None = None
     start_over: bool = False
+    workflow: WorkflowChoice = Field(default="stored", description=WORKFLOW_DOC)
 
 
 class SkippedAlbum(_Model):
@@ -312,6 +372,10 @@ class BulkCheckOut(_Model):
         default_factory=dict[str, list[str]],
         description="Per offered step: later steps undo can't revert, of any album's run;"
         " ``start_over`` for each album's own first step (UNDO-STEP-16)",
+    )
+    workflow_changed: bool = Field(
+        default=False,
+        description="Some album's workflow file differs from its run's text (UNDO-STEP-17)",
     )
 
 
@@ -348,7 +412,11 @@ async def bulk_check(body: BulkCheckBody, state: State) -> BulkCheckOut:
 
     outside = {s: union((job, s) for job in jobs.values()) for s in common or []}
     outside["start_over"] = union((jobs[run], to) for run, to in firsts)
-    return BulkCheckOut(steps=common or [], blocked=blocked, not_undone=outside)
+    cache: CurrentCache = {}
+    changed = any(current_check(state, j, "", cache=cache)[0].changed for j in jobs.values())
+    return BulkCheckOut(
+        steps=common or [], blocked=blocked, not_undone=outside, workflow_changed=changed
+    )
 
 
 @router.post("/reopen", status_code=202, response_model=BulkReopenOut, responses=ERROR_RESPONSES)
@@ -359,6 +427,7 @@ async def bulk_reopen(body: BulkReopenBody, state: State) -> BulkReopenOut:
         raise ApiError(400, "bad_request", "give to_step or start_over, not both")
     jobs: list[str] = []
     skipped: list[SkippedAlbum] = []
+    current: CurrentCache | None = {} if body.workflow == "current" else None
     for ref in dict.fromkeys((r.run_id, r.album_id) for r in body.albums):
         album = AlbumRef(run_id=ref[0], album_id=ref[1])
         steps, label, problem = _album_steps(state, album)
@@ -367,7 +436,9 @@ async def bulk_reopen(body: BulkReopenBody, state: State) -> BulkReopenOut:
             problem = "no step to go back to"
         if problem is None and to is not None:
             try:
-                jobs.append(await _reopen(state, album.run_id, album.album_id, to, []))
+                jobs.append(
+                    await _reopen(state, album.run_id, album.album_id, to, [], current=current)
+                )
                 continue
             except ApiError as exc:
                 problem = exc.message

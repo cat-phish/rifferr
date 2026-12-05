@@ -7,7 +7,7 @@ the gate's albums for ``on_reject: undo``.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Final, Literal, cast
@@ -30,6 +30,8 @@ from rifferr.appdb import (
 from rifferr.core.choices import ChoiceReview
 from rifferr.core.review import REJECTED_AT_REVIEW, ReviewGate
 from rifferr.engine.lanes import FINAL_LANE_STATES, Lane, failed_step, lane_json
+from rifferr.trust import workflow_hash
+from rifferr.workflow_calls import called_hashes
 
 #: (event type, step id, data) -> None; puts an event on the run's stream.
 EmitRun = Callable[[str, str | None, dict[str, JsonValue]], None]
@@ -149,6 +151,30 @@ class ReopenError(ValueError):
 REOPEN_HOLDS: Final = frozenset({"changeset", "choice", "cover", "move"})
 
 
+def use_workflow(
+    db: AppDB,
+    profile: str,
+    payload: dict[str, JsonValue],
+    current: tuple[str, Mapping[str, str]] | None,
+) -> str:
+    """Put ``current`` (the workflow file's text now and the texts it calls) into a run
+    job's ``payload`` (LANE-RETRY-2a, UNDO-STEP-17), or keep its stored text without it.
+    Trust is decided again from the hashes, as for a new run. Returns the text's hash."""
+    if current is not None:
+        source, called = current
+        payload["source"] = source
+        payload.pop("called", None)
+        if called:
+            payload["called"] = [
+                {"path": path, "source": text, "sha256": workflow_hash(text)}
+                for path, text in sorted(called.items())
+            ]
+    digest = workflow_hash(str(payload.get("source", "")))
+    hashes = [digest, *called_hashes(payload).values()]
+    payload["trusted"] = all(db.is_trusted(h, profile) for h in hashes)
+    return digest
+
+
 def reopen_lane(
     db: AppDB,
     run_id: str,
@@ -158,10 +184,12 @@ def reopen_lane(
     *,
     payload: dict[str, JsonValue],
     workflow_hash: str,
+    old_hash: str | None = None,
 ) -> None:
     """Put a lane back at ``to_step`` after its changes from there on were undone
     (UNDO-STEP-1): its holds are closed (``resolved_by: reopen:<step>``), and the run
-    resumes it (a waiting run) or is queued again (a finished one, as LANE-RETRY-1)."""
+    resumes it (a waiting run) or is queued again (a finished one, as LANE-RETRY-1).
+    With ``old_hash`` the run's workflow text becomes ``payload``'s (UNDO-STEP-17)."""
     store = AppLanes(db)
     lane = store.load(run_id).get(key)
     if lane is None:
@@ -211,6 +239,22 @@ def reopen_lane(
         store.save(run_id, [before])
         state = job.state if job else "gone"
         raise ReopenError(f"run {run_id} is {state}; reopen it once it waits or has finished")
+    elif old_hash is not None and not db.replace_workflow(run_id, payload, workflow_hash):
+        store.save(run_id, [before])
+        raise ReopenError(f"run {run_id} changed state; try again")
+    if old_hash is not None:
+        emit(
+            "run.lane.reopened",
+            to_step,
+            {
+                "album": lane.key,
+                "label": lane.label,
+                "step_id": to_step,
+                "workflow": "current",
+                "old_hash": old_hash,
+                "new_hash": workflow_hash,
+            },
+        )
     emit(
         "run.step.log", to_step, {"stream": "info", "line": f"{lane.label}: reopened at {to_step}"}
     )
