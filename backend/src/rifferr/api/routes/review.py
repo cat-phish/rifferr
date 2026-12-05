@@ -568,6 +568,7 @@ async def decide_choice_group(body: ChoiceGroupDecisionBody, state: State) -> Ch
                 by=DECIDER,
                 borrowed=borrowed,
                 grouped_by=review.group_by,
+                ai_suggestion=_ai_rank(review, body.ai_label),
                 learn=learner is None or learner == review_id,
                 learn_unmatched=union if learner == review_id else None,
                 checked=True,
@@ -590,6 +591,14 @@ async def decide_choice_group(body: ChoiceGroupDecisionBody, state: State) -> Ch
     for run_id, profile in settle.items():
         await state.supervisor.settle_run(run_id, profile)
     return ChoiceGroupDecided(results=results)
+
+
+def _ai_rank(review: ChoiceReview, label: str | None) -> int | None:
+    """The rank of the album's own AI suggestion with ``label`` (CHOICE-MEMORY-7)."""
+    if label is None or review.ai is None:
+        return None
+    wanted = label.casefold()
+    return next((s.rank for s in review.ai.suggestions if s.label.casefold() == wanted), None)
 
 
 @router.get("/choices/{review_id}", response_model=ChoiceReview, responses=ERROR_RESPONSES)

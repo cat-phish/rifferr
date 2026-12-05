@@ -71,7 +71,7 @@ and asks again about holiday albums.
   any AI request" part of CHOICE-GROUPS-10 together with -8.
 - CHOICE-MEMORY-8: A group card of a step with `with.ai` MUST have **Ask AI for the group**.
   It sends the step's allowlisted fields (AI-SUGGEST-2) for up to 50 ticked albums, from any
-  runs, in `choice.suggest` requests of at most 25 albums each, and stores the answer on each ticked review as an AI suggestion
+  runs, in `choice.suggest_group` requests of at most 25 albums each, and stores the answer on each ticked review as an AI suggestion
   marked "for the group". The mode settings (AI-SUGGEST-7) never start it on their own.
 - CHOICE-MEMORY-8a: With `remember` set, every `choice.suggest` request (one album or a group)
   MUST also send the album's remembered counts as context ("this album artist so far: Hip Hop
@@ -118,8 +118,12 @@ class TagsChooseParams:          # additions
     group_default: bool = False
 ```
 
-`ChoiceOffer` gains `current: bool` and `remembered: bool`. `POST /api/choices/ai-suggest`
-gains `{group: true, ids}` for CHOICE-MEMORY-8.
+`ChoiceOffer` gains `current: bool` and `remembered: int` (the count). `ChoiceReview` gains
+`remember`, `remembered` and `group_default`. CHOICE-MEMORY-8 is
+`POST /api/choices/ai-suggest-group {ids, refresh}` (an AI job, one `choice.suggest_group`
+request per 25 albums; `ChoiceAI.group` marks the stored answers). CHOICE-MEMORY-7:
+`POST /api/choices/decisions` gains `ai_label`; each album whose own AI suggestions include
+that label is decided as that suggestion (AI-SUGGEST-6).
 
 `rules/artist-genres.yaml`:
 ```yaml
@@ -172,9 +176,9 @@ The group AI request sends only allowlisted fields and is subject to the provide
 
 ## Tasks
 
-- [ ] Author approves
-- [ ] TAGS-CHOOSE: `offer_unchanged`, `remember`, `group_default`; tests per behavior
-- [ ] Group card: AI suggestions as options, disagreement warning, Ask AI for the group;
+- [x] Author approves
+- [x] TAGS-CHOOSE: `offer_unchanged`, `remember`, `group_default`; tests per behavior
+- [x] Group card: AI suggestions as options, disagreement warning, Ask AI for the group;
       Playwright
 - [ ] Rules page: file list, remember editor, known artist names moved from Settings;
       Playwright; amend ALBUM-FACTS-7a to point here

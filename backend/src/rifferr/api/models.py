@@ -1022,6 +1022,12 @@ class ChoiceGroupDecisionBody(_Model):
     option: str | None = Field(default=None, max_length=200)
     values: dict[str, FieldValue] | None = Field(default=None, max_length=100)
     note: str | None = Field(default=None, max_length=2000)
+    ai_label: str | None = Field(
+        default=None,
+        max_length=200,
+        description="The choice is the AI suggestion with this label: each album whose own "
+        "AI suggestions include it is decided as that suggestion (CHOICE-MEMORY-7)",
+    )
 
 
 ChoiceGroupOutcome = Literal["queued", "decided", "failed", "already_resolved"]

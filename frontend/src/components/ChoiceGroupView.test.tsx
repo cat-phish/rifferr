@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { beforeEach, expect, test } from "vitest";
 import type { components } from "../api/schema";
 import { type Call, FakeEventSource, mockApi, renderApp } from "../test-utils";
-import { groupChoices, groupLinks, groupOptions } from "./ChoiceGroupView";
+import { disagreement, groupChoices, groupLinks, groupOptions } from "./ChoiceGroupView";
 
 type S = components["schemas"];
 const PROFILES = [{ name: "main", backend: "beets", vars: [], secrets: [], error: null }];
@@ -57,6 +57,7 @@ function review(
     note: null,
     changeset_id: null,
     learned: null,
+    group_default: false,
     ...over,
   };
 }
@@ -158,7 +159,14 @@ test("CHOICE_GROUPS_4_6 unticked albums stay out; the decision names the label",
     expect(posted(calls)).toHaveLength(1);
   });
   expect(posted(calls)).toEqual([
-    { ids: ["c1", "c2"], decision: "choose", option: "Punk", values: null, note: null },
+    {
+      ids: ["c1", "c2"],
+      decision: "choose",
+      option: "Punk",
+      values: null,
+      ai_label: null,
+      note: null,
+    },
   ]);
 });
 
@@ -221,6 +229,7 @@ test("CHOICE_GROUPS_10 AI suggestions show per album, never preselected", async 
     usage: {},
     cached: false,
     auto: true,
+    group: false,
     at: null,
     error: null,
   };
@@ -234,6 +243,114 @@ test("CHOICE_GROUPS_10 AI suggestions show per album, never preselected", async 
   expect(within(group).getByTestId("choice-group-ai")).toHaveTextContent("AI suggests: Skate Punk");
   const [punk] = within(group).getAllByTestId("choice-group-option");
   expect(within(punk as HTMLElement).getByRole("radio")).toBeChecked(); // the rules' Punk
+});
+
+function aiSays(...labels: string[]): S["ChoiceAI"] {
+  return {
+    suggestions: labels.map((label, i) => ({
+      rank: i + 1,
+      label,
+      option: null,
+      rule: null,
+      values: { genres: [label] },
+      new: true,
+      confidence: 0.6,
+      rationale: "",
+    })),
+    provider: "fake",
+    model: "m",
+    prompt_version: 1,
+    usage: {},
+    cached: false,
+    auto: false,
+    group: false,
+    at: null,
+    error: null,
+  };
+}
+
+test("CHOICE_MEMORY_6a group options keep current and remembered marks", () => {
+  const rock = { ...offer("r1", "Rock"), current: true, remembered: 3 };
+  const { options } = groupOptions([
+    review("c1", "A", [rock]),
+    review("c2", "A", [offer("r1", "Rock")]),
+  ]);
+  expect(options.map((o) => [o.label, o.offered, o.current, o.remembered])).toEqual([
+    ["Rock", 2, 1, 3],
+  ]);
+});
+
+test("CHOICE_MEMORY_6b disagreeing suggestions are counted, AI first when no rule", () => {
+  const reviews = [
+    review("c1", "A", [offer("r0", "Hip Hop")]),
+    review("c2", "A", [offer("r0", "Hip Hop")]),
+    review("c3", "A", [], { suggested: null, ai: aiSays("Country") }),
+  ];
+  expect(disagreement(reviews)).toEqual([
+    ["Hip Hop", 2],
+    ["Country", 1],
+  ]);
+  expect(disagreement(reviews.slice(0, 2))).toEqual([]);
+});
+
+test("CHOICE_MEMORY_6b_7 the card warns and offers AI suggestions as options", async () => {
+  const { calls } = setup([
+    review("c1", "Bad Religion", [offer("r0", "Punk")]),
+    review("c2", "Bad Religion", [offer("r0", "Punk")], { ai: aiSays("Skate Punk") }),
+    review("c3", "Bad Religion", [offer("r1", "Rock")], { ai: aiSays("Skate Punk") }),
+  ]);
+  grouped();
+  renderApp("/review?profile=main");
+  const group = await screen.findByTestId("choice-group");
+  expect(within(group).getByTestId("choice-group-conflict")).toHaveTextContent(
+    "The albums disagree: 2 suggest Punk, 1 suggests Rock",
+  );
+  const ai = within(group).getByTestId("choice-group-ai-option");
+  expect(ai).toHaveTextContent("Skate Punk2 of 3");
+  expect(within(ai).getByRole("radio")).not.toBeChecked(); // never preselected
+  fireEvent.click(within(ai).getByRole("radio"));
+  fireEvent.click(within(group).getByRole("button", { name: "Apply to 3 albums" }));
+  await waitFor(() => {
+    expect(posted(calls)).toHaveLength(1);
+  });
+  expect(posted(calls)[0]).toMatchObject({
+    option: "custom",
+    values: { genres: ["Skate Punk"] },
+    ai_label: "Skate Punk",
+  });
+});
+
+test("CHOICE_MEMORY_8 Ask AI for the group sends the ticked albums", async () => {
+  const input = { ai_input: { album: "x", custom: ["genres"] } as S["ChoiceSuggestInput"] };
+  const reviews = THREE.slice(0, 3).map((r) => ({ ...r, ...input }));
+  const { calls } = mockApi({
+    "GET /api/profiles": () => PROFILES,
+    "GET /api/review": () => reviews.map(item),
+    "POST /api/choices/ai-suggest-group": () => ({ job: "j", total: 1 }),
+  });
+  grouped();
+  renderApp("/review?profile=main");
+  const group = await screen.findByTestId("choice-group");
+  fireEvent.click(within(group).getByRole("checkbox", { name: "Include Album c3" }));
+  fireEvent.click(within(group).getByTestId("choice-group-ask-ai"));
+  await waitFor(() => {
+    expect(calls.some((c) => c.path === "/api/choices/ai-suggest-group")).toBe(true);
+  });
+  const sent = calls.find((c) => c.path === "/api/choices/ai-suggest-group");
+  expect(sent?.body).toEqual({ ids: ["c1", "c2"], refresh: false });
+});
+
+test("CHOICE_MEMORY_9 group_default starts grouped; a saved choice wins", async () => {
+  const on = THREE.map((r) => ({ ...r, group_default: true }));
+  setup(on);
+  const view = renderApp("/review?profile=main");
+  expect(await screen.findByTestId("choice-group")).toBeInTheDocument();
+  view.unmount();
+  window.localStorage.setItem("rifferr.review.group.genre-bucket", "0");
+  setup(on);
+  renderApp("/review?profile=main");
+  expect(await screen.findAllByTestId("choice-review")).toHaveLength(4);
+  expect(screen.queryByTestId("choice-group")).toBeNull();
 });
 
 test("CHOICE_GROUPS_12 a card lists its matching tracks", async () => {

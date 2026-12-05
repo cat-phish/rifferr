@@ -74,6 +74,7 @@ function review(over: Partial<S["ChoiceReview"]> = {}): S["ChoiceReview"] {
     note: null,
     changeset_id: null,
     learned: null,
+    group_default: false,
     ...over,
   };
 }

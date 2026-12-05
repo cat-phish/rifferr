@@ -1538,6 +1538,12 @@
             ],
             "title": "Error"
           },
+          "group": {
+            "default": false,
+            "description": "Asked for the whole group card (CHOICE-MEMORY-8)",
+            "title": "Group",
+            "type": "boolean"
+          },
           "model": {
             "anyOf": [
               {
@@ -1799,6 +1805,19 @@
         "additionalProperties": false,
         "description": "Decide several choice reviews of one step together (F-CHOICE-GROUPS CHOICE-GROUPS-6,\n-7). ``option`` is an option's **label** (the reviews' keys differ), or ``custom`` with\n``values``. Each review is decided as if alone.",
         "properties": {
+          "ai_label": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The choice is the AI suggestion with this label: each album whose own AI suggestions include it is decided as that suggestion (CHOICE-MEMORY-7)",
+            "title": "Ai Label"
+          },
           "decision": {
             "enum": [
               "choose",
@@ -2227,6 +2246,12 @@
             "description": "Album field the review queue can group by (CHOICE-GROUPS-1)",
             "title": "Group By"
           },
+          "group_default": {
+            "default": false,
+            "description": "The step's review tab starts grouped (CHOICE-MEMORY-9)",
+            "title": "Group Default",
+            "type": "boolean"
+          },
           "group_value": {
             "anyOf": [
               {
@@ -2636,6 +2661,31 @@
           "max_output_tokens"
         ],
         "title": "ChoiceSuggestEstimate",
+        "type": "object"
+      },
+      "ChoiceSuggestGroupBody": {
+        "additionalProperties": false,
+        "description": "The ticked albums of one group card (CHOICE-MEMORY-8).",
+        "properties": {
+          "ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Ids",
+            "type": "array"
+          },
+          "refresh": {
+            "default": false,
+            "title": "Refresh",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "title": "ChoiceSuggestGroupBody",
         "type": "object"
       },
       "ChoiceSuggestInput": {
@@ -12512,6 +12562,78 @@
           }
         },
         "summary": "Suggest Bulk",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/choices/ai-suggest-group": {
+      "post": {
+        "description": "Ask the AI about a group card's ticked albums (CHOICE-MEMORY-8): up to 50 waiting\nreviews of one step, from any runs, in requests of at most 25. Nothing is decided and\nnothing is preselected (AI-SUGGEST-15). Progress as for ``/choices/ai-suggest``.",
+        "operationId": "suggest_group_api_choices_ai_suggest_group_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChoiceSuggestGroupBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChoiceSuggestStarted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Suggest Group",
         "tags": [
           "ai"
         ]

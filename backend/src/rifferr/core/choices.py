@@ -259,6 +259,9 @@ class ChoiceReview(BaseModel):
     )
     ai: ChoiceAI | None = Field(default=None, description="AI suggestions (AI-SUGGEST-9)")
     remember: RememberSettings | None = None
+    group_default: bool = Field(
+        default=False, description="The step's review tab starts grouped (CHOICE-MEMORY-9)"
+    )
     remembered: str | None = Field(
         default=None,
         description="The label the decision added to the remember file; cleared when it is "
@@ -327,6 +330,23 @@ class ChoiceSuggestInput(BaseModel):
     allow_new: bool = True
 
 
+#: The AI task that suggests options for a group of choice reviews (CHOICE-MEMORY-8).
+SUGGEST_GROUP_TASK = "choice.suggest_group"
+#: Albums per ``choice.suggest_group`` request, and per group card ask (CHOICE-MEMORY-8).
+GROUP_REQUEST_MAX = 25
+GROUP_ASK_MAX = 50
+
+
+class ChoiceGroupSuggestInput(BaseModel):
+    """The ``choice.suggest_group`` task's input: the ticked albums' own inputs."""
+
+    model_config = _FROZEN
+
+    group_by: str | None = None
+    group_value: str | None = None
+    albums: list[ChoiceSuggestInput] = Field(min_length=1, max_length=GROUP_REQUEST_MAX)
+
+
 class ChoiceAISuggestion(BaseModel):
     """One ranked AI suggestion (AI-SUGGEST-4, -5). Exactly one of ``option`` (an offered
     option's key, or a rule the AI named) and ``values`` (a new custom value) is set."""
@@ -355,6 +375,9 @@ class ChoiceAI(BaseModel):
     usage: dict[str, JsonValue] = Field(default_factory=dict[str, JsonValue])
     cached: bool = False
     auto: bool = Field(default=False, description="Asked when the review opened (AI-SUGGEST-8)")
+    group: bool = Field(
+        default=False, description="Asked for the whole group card (CHOICE-MEMORY-8)"
+    )
     at: datetime | None = None
     error: str | None = None
 

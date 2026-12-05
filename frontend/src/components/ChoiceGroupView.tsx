@@ -55,6 +55,10 @@ export type GroupOption = {
   suggested: number;
   bestRank: number;
   order: number;
+  /** Albums it would change nothing for (CHOICE-MEMORY-1, -6a). */
+  current: number;
+  /** The most it was remembered for any of the albums (CHOICE-MEMORY-5, -6a). */
+  remembered: number;
 };
 
 export function groupOptions(reviews: readonly ChoiceReview[]): {
@@ -71,8 +75,12 @@ export function groupOptions(reviews: readonly ChoiceReview[]): {
         suggested: 0,
         bestRank: rank,
         order: byLabel.size,
+        current: 0,
+        remembered: 0,
       };
       g.offered += 1;
+      if (o.current) g.current += 1;
+      g.remembered = Math.max(g.remembered, o.remembered);
       g.bestRank = Math.min(g.bestRank, rank);
       if (o.key === r.suggested) g.suggested += 1;
       byLabel.set(o.label, g);
@@ -98,6 +106,39 @@ export function suggestionFlag(r: ChoiceReview, group: string | null): string | 
   if (own === group) return null;
   return own === null ? "no suggestion" : `suggests ${own}`;
 }
+
+/** One AI suggestion on a group card, by label: how many ticked albums' AI suggests it, and
+ * the values a new one sets (F-CHOICE-MEMORY CHOICE-MEMORY-7). */
+export type GroupAISuggestion = {
+  label: string;
+  albums: number;
+  values: Record<string, string[]>;
+};
+
+export function groupAI(reviews: readonly ChoiceReview[]): GroupAISuggestion[] {
+  const byLabel = new Map<string, GroupAISuggestion>();
+  for (const r of reviews) {
+    for (const s of r.ai?.suggestions ?? []) {
+      const g = byLabel.get(s.label) ?? { label: s.label, albums: 0, values: s.values ?? {} };
+      g.albums += 1;
+      byLabel.set(s.label, g);
+    }
+  }
+  return [...byLabel.values()].sort((a, b) => b.albums - a.albums);
+}
+
+/** CHOICE-MEMORY-6b: each ticked album's own suggestion (its rules or memory, else its AI's
+ * first), counted by label, most first; empty when they all agree. */
+export function disagreement(reviews: readonly ChoiceReview[]): [string, number][] {
+  const counts = new Map<string, number>();
+  for (const r of reviews) {
+    const own = ownSuggestion(r) ?? r.ai?.suggestions?.[0]?.label ?? null;
+    if (own !== null) counts.set(own, (counts.get(own) ?? 0) + 1);
+  }
+  return counts.size > 1 ? [...counts].sort((a, b) => b[1] - a[1]) : [];
+}
+
+const AI = "ai:";
 
 type Decision = "choose" | "skip" | "reject";
 
@@ -167,19 +208,44 @@ export function ChoiceGroupCard({
   const [failed, setFailed] = useState<Map<string, string>>(() => new Map());
   const show_ = group.items[0]?.choice_review?.shown ?? {};
   const shownFields = Object.keys(show_);
-  const decide = useMutation({
-    mutationFn: async (decision: Decision) =>
+  const aiSuggestions = groupAI(reviews);
+  const differ = disagreement(reviews);
+  const asksAI = reviews.some((r) => r.ai_input != null);
+  const askAI = useMutation({
+    mutationFn: async () =>
       ok(
+        await api.POST("/api/choices/ai-suggest-group", {
+          body: { ids: chosen.slice(0, 50).map((i) => i.id), refresh: false },
+        }),
+      ),
+  });
+  /** What "Apply" sends: an AI suggestion is its option when one of the albums offers that
+   * label, else its new values (CHOICE-MEMORY-7). */
+  const decision = (): { option: string; values: Record<string, FieldValue> | null } => {
+    if (!current.startsWith(AI)) {
+      return { option: current, values: current === CUSTOM ? values : null };
+    }
+    const label = current.slice(AI.length);
+    const offered = reviews.some((r) => r.options.some((o) => o.label === label));
+    const s = aiSuggestions.find((x) => x.label === label);
+    return offered ? { option: label, values: null } : { option: CUSTOM, values: s?.values ?? {} };
+  };
+  const decide = useMutation({
+    mutationFn: async (d: Decision) => {
+      const picked_ = d === "choose" ? decision() : null;
+      return ok(
         await api.POST("/api/choices/decisions", {
           body: {
             ids: chosen.map((i) => i.id),
-            decision,
-            option: decision === "choose" ? current : null,
-            values: decision === "choose" && current === CUSTOM ? values : null,
+            decision: d,
+            option: picked_?.option ?? null,
+            values: picked_?.values ?? null,
+            ai_label: d === "choose" && current.startsWith(AI) ? current.slice(AI.length) : null,
             note: note.trim() || null,
           },
         }),
-      ),
+      );
+    },
     onSuccess: (res) => {
       const next = new Map<string, string>();
       for (const r of res.results as ChoiceGroupResult[]) {
@@ -234,6 +300,14 @@ export function ChoiceGroupCard({
             />
           </div>
         </Group>
+        {differ.length > 0 && (
+          <Alert color="yellow" variant="light" p="xs" data-testid="choice-group-conflict">
+            The albums disagree:{" "}
+            {differ
+              .map(([label, n]) => `${String(n)} ${n === 1 ? "suggests" : "suggest"} ${label}`)
+              .join(", ")}
+          </Alert>
+        )}
         {links && <SearchLinks links={links.links} query={links.query} />}
         <Table withRowBorders verticalSpacing={4} data-testid="choice-group-albums">
           <Table.Tbody>
@@ -336,7 +410,45 @@ export function ChoiceGroupCard({
                         </Badge>
                       )}
                       <Text size="xs" c="dimmed">
-                        changes {String(o.offered)} of {String(reviews.length)}
+                        changes {String(o.offered - o.current)} of {String(reviews.length)}
+                      </Text>
+                      {o.current > 0 && (
+                        <Badge
+                          size="xs"
+                          variant="outline"
+                          color="gray"
+                          data-testid="choice-current"
+                        >
+                          current for {String(o.current)}
+                        </Badge>
+                      )}
+                      {o.remembered > 0 && (
+                        <Text size="xs" c="dimmed" data-testid="choice-remembered">
+                          remembered {String(o.remembered)}
+                        </Text>
+                      )}
+                    </Group>
+                  }
+                />
+              </div>
+            ))}
+            {aiSuggestions.length > 0 && (
+              <Text size="xs" fw={600} c="dimmed" pt={4}>
+                AI suggests
+              </Text>
+            )}
+            {aiSuggestions.map((s) => (
+              <div key={s.label} data-testid="choice-group-ai-option">
+                <Radio
+                  value={AI + s.label}
+                  disabled={busy}
+                  label={
+                    <Group gap="xs">
+                      <Text size="sm" fw={500}>
+                        {s.label}
+                      </Text>
+                      <Text size="xs" c="dimmed">
+                        {String(s.albums)} of {String(reviews.length)}
                       </Text>
                     </Group>
                   }
@@ -400,7 +512,23 @@ export function ChoiceGroupCard({
           </Alert>
         )}
         <NoteField value={note} onChange={setNote} disabled={busy} />
+        {askAI.error && <Alert color="red">{askAI.error.message}</Alert>}
         <Group gap="xs" justify="flex-end">
+          {asksAI && (
+            <Button
+              size="xs"
+              variant="subtle"
+              mr="auto"
+              data-testid="choice-group-ask-ai"
+              disabled={busy || chosen.length === 0}
+              loading={askAI.isPending}
+              onClick={() => {
+                askAI.mutate();
+              }}
+            >
+              {askAI.isSuccess ? "Asked AI for the group" : "Ask AI for the group"}
+            </Button>
+          )}
           <Button
             size="xs"
             disabled={busy || current === "" || chosen.length === 0}

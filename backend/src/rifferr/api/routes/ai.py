@@ -7,6 +7,7 @@ only, Origin check) apply through the security middleware.
 
 from __future__ import annotations
 
+import contextlib
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
@@ -45,7 +46,16 @@ from rifferr.appdb import (
     StoredWorkflowReview,
 )
 from rifferr.core.ai import AINotConfiguredError
-from rifferr.core.choices import SUGGEST_TASK, ChoiceAI, ChoiceReview, ChoiceSuggestInput
+from rifferr.core.choices import (
+    GROUP_ASK_MAX,
+    GROUP_REQUEST_MAX,
+    SUGGEST_GROUP_TASK,
+    SUGGEST_TASK,
+    ChoiceAI,
+    ChoiceGroupSuggestInput,
+    ChoiceReview,
+    ChoiceSuggestInput,
+)
 from rifferr.core.workflow import expand
 from rifferr.profile_store import profile_dir
 from rifferr.review_inputs import review_inputs
@@ -138,6 +148,13 @@ class ChoiceSuggestBulkBody(_Model):
     ids: list[str] | None = Field(default=None, max_length=1000)
     profile: str | None = Field(default=None, max_length=200)
     step_id: str | None = Field(default=None, max_length=200)
+    refresh: bool = False
+
+
+class ChoiceSuggestGroupBody(_Model):
+    """The ticked albums of one group card (CHOICE-MEMORY-8)."""
+
+    ids: list[str] = Field(min_length=1, max_length=GROUP_ASK_MAX)
     refresh: bool = False
 
 
@@ -332,6 +349,88 @@ async def suggest_bulk(body: ChoiceSuggestBulkBody, state: State) -> ChoiceSugge
 
     job = service.jobs.start(
         profile, SUGGEST_TASK, [(r.id, work(r)) for r in targets], concurrency=concurrency
+    )
+    return ChoiceSuggestStarted(job=job.id, total=job.total)
+
+
+async def suggest_group_for(
+    state: ServerState, reviews: list[ChoiceReview], *, refresh: bool
+) -> AITaskResult[Any]:
+    """Ask about up to GROUP_REQUEST_MAX reviews of one group in one request, and store each
+    album's answer on its review, marked as asked for the group (CHOICE-MEMORY-8)."""
+    service = ai_service(state)
+    task = service.task(SUGGEST_GROUP_TASK)
+    if task is None:
+        raise AITaskError(f"AI task '{SUGGEST_GROUP_TASK}' is not installed")
+    first = reviews[0]
+    inp = ChoiceGroupSuggestInput(
+        group_by=first.group_by,
+        group_value=first.group_value,
+        albums=[_ready(r) for r in reviews],
+    )
+    store = _choices(state)
+    try:
+        result = await service.runtime(first.profile).run_task(
+            task, inp, provider=inp.albums[0].provider, refresh=refresh, target=first.album_id
+        )
+    except AITaskError as exc:
+        for r in reviews:
+            kept = r.ai.suggestions if r.ai else []
+            with contextlib.suppress(KeyError, ChoiceResolvedError, ChoiceBusyError):
+                store.store_ai(r.id, ChoiceAI(suggestions=kept, error=exc.message, at=_now()))
+            _announce(state, r, 0, exc.message)
+        raise
+    answers: list[Any] = list(result.value)
+    for r, suggestions in zip(reviews, answers, strict=True):
+        ai = ChoiceAI(
+            suggestions=list(suggestions),
+            provider=result.provider,
+            model=result.model,
+            prompt_version=result.prompt_version,
+            usage=usage_json(result.usage),
+            cached=result.cached,
+            group=True,
+            at=_now(),
+        )
+        with contextlib.suppress(KeyError, ChoiceResolvedError, ChoiceBusyError):
+            store.store_ai(r.id, ai)  # one decided meanwhile keeps its decision
+        _announce(state, r, len(ai.suggestions), None)
+    return result
+
+
+@router.post(
+    "/choices/ai-suggest-group",
+    status_code=202,
+    response_model=ChoiceSuggestStarted,
+    responses=ERROR_RESPONSES,
+)
+async def suggest_group(body: ChoiceSuggestGroupBody, state: State) -> ChoiceSuggestStarted:
+    """Ask the AI about a group card's ticked albums (CHOICE-MEMORY-8): up to 50 waiting
+    reviews of one step, from any runs, in requests of at most 25. Nothing is decided and
+    nothing is preselected (AI-SUGGEST-15). Progress as for ``/choices/ai-suggest``."""
+    service = ai_service(state)
+    store = _choices(state)
+    found = [r for r in (store.get(i) for i in dict.fromkeys(body.ids)) if r is not None]
+    targets = [r for r in found if r.state == "pending" and r.ai_input is not None]
+    if not targets:
+        return ChoiceSuggestStarted(job=None, total=0)
+    if len({(r.profile, r.step_id) for r in targets}) != 1:
+        raise ApiError(400, "bad_request", "ask about one step's reviews at a time")
+    profile = targets[0].profile
+    chunks = [targets[i : i + GROUP_REQUEST_MAX] for i in range(0, len(targets), GROUP_REQUEST_MAX)]
+
+    def work(chunk: list[ChoiceReview]) -> Work:
+        async def run() -> AITaskResult[Any]:
+            current = [store.get(r.id) or r for r in chunk]
+            return await suggest_group_for(state, current, refresh=body.refresh)
+
+        return run
+
+    job = service.jobs.start(
+        profile,
+        SUGGEST_GROUP_TASK,
+        [(c[0].id, work(c)) for c in chunks],
+        concurrency=service.runtime(profile).settings.concurrency,
     )
     return ChoiceSuggestStarted(job=job.id, total=job.total)
 

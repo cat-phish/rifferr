@@ -228,6 +228,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/choices/ai-suggest-group": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Suggest Group
+         * @description Ask the AI about a group card's ticked albums (CHOICE-MEMORY-8): up to 50 waiting
+         *     reviews of one step, from any runs, in requests of at most 25. Nothing is decided and
+         *     nothing is preselected (AI-SUGGEST-15). Progress as for ``/choices/ai-suggest``.
+         */
+        post: operations["suggest_group_api_choices_ai_suggest_group_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/choices/ai-suggest/estimate": {
         parameters: {
             query?: never;
@@ -2802,6 +2824,12 @@ export interface components {
             cached: boolean;
             /** Error */
             error?: string | null;
+            /**
+             * Group
+             * @description Asked for the whole group card (CHOICE-MEMORY-8)
+             * @default false
+             */
+            group: boolean;
             /** Model */
             model?: string | null;
             /** Prompt Version */
@@ -2901,6 +2929,11 @@ export interface components {
          *     ``values``. Each review is decided as if alone.
          */
         ChoiceGroupDecisionBody: {
+            /**
+             * Ai Label
+             * @description The choice is the AI suggestion with this label: each album whose own AI suggestions include it is decided as that suggestion (CHOICE-MEMORY-7)
+             */
+            ai_label?: string | null;
             /**
              * Decision
              * @enum {string}
@@ -3060,6 +3093,12 @@ export interface components {
              * @description Album field the review queue can group by (CHOICE-GROUPS-1)
              */
             group_by?: string | null;
+            /**
+             * Group Default
+             * @description The step's review tab starts grouped (CHOICE-MEMORY-9)
+             * @default false
+             */
+            group_default: boolean;
             /**
              * Group Value
              * @description The album's group_by value when the review was created
@@ -3221,6 +3260,19 @@ export interface components {
             max_output_tokens: number;
             /** Total */
             total: number;
+        };
+        /**
+         * ChoiceSuggestGroupBody
+         * @description The ticked albums of one group card (CHOICE-MEMORY-8).
+         */
+        ChoiceSuggestGroupBody: {
+            /** Ids */
+            ids: string[];
+            /**
+             * Refresh
+             * @default false
+             */
+            refresh: boolean;
         };
         /**
          * ChoiceSuggestInput
@@ -7582,6 +7634,66 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ChoiceSuggestBulkBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChoiceSuggestStarted"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    suggest_group_api_choices_ai_suggest_group_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChoiceSuggestGroupBody"];
             };
         };
         responses: {

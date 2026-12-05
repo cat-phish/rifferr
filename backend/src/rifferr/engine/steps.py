@@ -291,6 +291,7 @@ class ChoiceRequest:
     artist: str | None = None
     link_list: str | None = None
     remember: RememberSettings | None = None  # F-CHOICE-MEMORY CHOICE-MEMORY-3
+    group_default: bool = False  # CHOICE-MEMORY-9
 
 
 #: The engine's side of ``ctx.request_choice``: request -> review id.

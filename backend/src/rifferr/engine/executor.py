@@ -809,6 +809,7 @@ class Engine:
             artist=request.artist,
             link_list=request.link_list,
             remember=request.remember,
+            group_default=request.group_default,
             created_at=self.clock.now(),
             ai_input=request.ai_input,
         )

@@ -779,17 +779,22 @@ function SelectAll({ items }: { items: QueueItem[] }) {
 
 /** One workflow step's waiting items, oldest first (REVIEW-QUEUE-11, UI-REFRESH-13). */
 /** "Group by <field>" for a choice step's tab (F-CHOICE-GROUPS CHOICE-GROUPS-2): kept in
- * the URL (`?group=1`) and remembered per step in this browser. */
-function useGroupSwitch(stepId: string | null): [boolean, (on: boolean) => void] {
+ * the URL (`?group=1`) and remembered per step in this browser. Without either, the step's
+ * `group_default` decides (F-CHOICE-MEMORY CHOICE-MEMORY-9). */
+function useGroupSwitch(
+  stepId: string | null,
+  byDefault: boolean,
+): [boolean, (on: boolean) => void] {
   const [params, setParams] = useSearchParams();
   const key = `rifferr.review.group.${stepId ?? ""}`;
   const [on, setOn] = useState(() => {
     const raw = params.get("group");
     if (raw !== null) return raw === "1";
     try {
-      return localStorage.getItem(key) === "1";
+      const saved = localStorage.getItem(key);
+      return saved === null ? byDefault : saved === "1";
     } catch {
-      return false;
+      return byDefault;
     }
   });
   const set = (next: boolean) => {
@@ -817,7 +822,10 @@ function StepSectionCard({ section, focus }: { section: StepSection; focus: stri
   const choices = section.items.filter((i) => i.kind === "choice" && i.choice_review);
   const groupField = choices[0]?.choice_review?.group_by ?? null;
   const canGroup = choices.length >= 2 && groupField !== null;
-  const [grouped, setGrouped] = useGroupSwitch(section.stepId ?? null);
+  const [grouped, setGrouped] = useGroupSwitch(
+    section.stepId ?? null,
+    choices.some((i) => i.choice_review?.group_default),
+  );
   const grouping = canGroup && grouped;
   const groups = grouping ? groupChoices(choices) : [];
   const [groupFailures, setGroupFailures] = useState<{ label: string; reason: string }[]>([]);

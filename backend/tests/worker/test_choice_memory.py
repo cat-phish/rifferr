@@ -258,3 +258,9 @@ def test_CHOICE_MEMORY_8a_the_prompt_lists_earlier_choices() -> None:
     assert "earlier choices for the same albumartist" in task.sends(inp)
     _, plain = task.build(inp.model_copy(update={"remembered": {}}), TaskContext())
     assert "earlier choices" not in plain
+
+
+async def test_CHOICE_MEMORY_9_the_review_carries_the_grouping_default(h: ChooseHarness) -> None:
+    album(h, [], "Punk")
+    review = await waiting(h, bucket(", group_default: true"))
+    assert review.group_default

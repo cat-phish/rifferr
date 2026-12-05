@@ -256,6 +256,15 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     join(dirs.config, "profiles", "main", "workflows", "groups-flow.yaml"),
   );
   cpSync(
+    join(here, "memory-flow.yaml"),
+    join(dirs.config, "profiles", "main", "workflows", "memory-flow.yaml"),
+  );
+  // Two Rock choices remembered for the memory flow's album artist (F-CHOICE-MEMORY).
+  writeFileSync(
+    join(dirs.config, "profiles", "main", "rules", "memory-flow.yaml"),
+    "remembered:\n  Memory Artist: {Rock: 2}\n",
+  );
+  cpSync(
     join(here, "lanes-flow.yaml"),
     join(dirs.config, "profiles", "main", "workflows", "lanes-flow.yaml"),
   );

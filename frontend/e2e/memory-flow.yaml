@@ -1,0 +1,28 @@
+# Workflow for the remembered-choice e2e test (F-CHOICE-MEMORY): import three albums by one
+# album artist, then choose a genre bucket. The step starts grouped, offers the current
+# value and remembers choices by album artist in rules/memory-flow.yaml.
+name: memory-flow
+description: Import three albums by one artist, then choose their genre with memory.
+vars:
+  inbox:
+    description: Folder with album folders to import
+steps:
+  - id: import
+    uses: beets.import
+    with:
+      path: "{{ vars.inbox }}"
+      # Its own album artist keeps these albums from being duplicates of other tests'.
+      set: { albumartist: Memory Artist, genre: Punk }
+      options: { duplicate_action: keep }
+  - id: genre
+    uses: tags.choose
+    with:
+      show: [album]
+      offer_unchanged: true
+      group_default: true
+      remember: { file: memory-flow.yaml, by: albumartist }
+      options:
+        - label: Punk
+          actions: [{ set: { genre: Punk } }]
+        - label: Rock
+          actions: [{ set: { genre: Rock } }]

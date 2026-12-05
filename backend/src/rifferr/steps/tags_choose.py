@@ -674,6 +674,7 @@ class TagsChooseStep:
                 matched_all=matched.all,
                 matched_facts=matched.facts,
                 remember=remember,
+                group_default=params.group_default,
             )
         )
         if ai is not None:
