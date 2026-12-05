@@ -134,3 +134,4 @@ Milestone: M0–M5
 - Every long operation emits structured events (`run.step.started`, `changeset.proposed`, …) and is cancellable. The UI never polls for progress; it subscribes over SSE.
 - User-visible text names beets concepts plainly (query, template, flexible attribute) and links to beets docs, rather than inventing synonyms.
 - Ask before adding a dependency, bumping beets, changing a published schema incompatibly, or loosening any security rule.
+- Use the git-ignored `.plans/` directory for local short-term plans, handoffs, and diagnostic snippets that aren't appropriate for `BACKLOG.md` or `docs/`.

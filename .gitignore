@@ -48,6 +48,9 @@ test-results/
 # --- Claude Code local settings ---
 .claude/settings.local.json
 
+# --- Local short-term plans & scratch notes ---
+.plans/
+
 # --- F-PACKAGING build output (scripts/build_release.py) ---
 backend/src/rifferr/web/
 backend/src/rifferr/LICENSES.md
