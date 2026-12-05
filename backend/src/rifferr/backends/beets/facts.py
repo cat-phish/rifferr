@@ -39,6 +39,7 @@ BUILT_IN = (
     "known_albumartist",
     "multi_artist_tracks",
     "share_multi_artist_tracks",
+    "artist_variant",
 )
 _NAME = re.compile(r"^[a-z][a-z0-9_]*$")
 

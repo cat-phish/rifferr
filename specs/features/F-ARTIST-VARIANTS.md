@@ -1,5 +1,5 @@
 # F-ARTIST-VARIANTS: Catch variant spellings of an artist
-Status: Draft
+Status: Approved
 Milestone: M5
 
 ## Context
@@ -51,7 +51,9 @@ included, against a cached index rather than a library scan per album.
   none set, the fact (ARTIST-VARIANTS-8) is always `0` and the option source
   (ARTIST-VARIANTS-10) offers nothing; `validate --profile` and the worker log say so once.
 - ARTIST-VARIANTS-2: The spelling key of a value MUST be computed in this order: `match_key`
-  (NFKC, case folding, runs of whitespace; C-AI-CORE AI-CORE-13) with the profile's lookalikes;
+  (NFKC, case folding, runs of whitespace; C-AI-CORE AI-CORE-13) with the rules file's
+  `lookalikes` groups (the AI lookalikes format; amended while implementing, 2026-12-04:
+  the backend can't see the profile's AI settings);
   when `fold_accents: true`, combining marks removed after NFKD; each `equivalent` group's
   texts replaced by the group's first entry (matched as whole words when the entry starts or
   ends with a letter or digit, as plain text otherwise); each `strip` character removed; each
@@ -140,10 +142,24 @@ included, against a cached index rather than a library scan per album.
   alone. The index and the matching are per profile (each profile has its own library
   database and worker), so albums of another profile (e.g. the author's `listen` profile,
   which Navidrome also shows) are never compared or renamed.
+- ARTIST-VARIANTS-12e (author, 2026-12-04): A decision that changes a spelling ("Use",
+  "Keep … rename", or a custom value) MUST carry what the profile remembers under the old
+  spelling over to the new one, so memories don't stay behind:
+  1. every `remember` file (CHOICE-MEMORY-3) of a `tags.choose` step in the same workflow
+     whose `by` field is the changed field: the old value's counts are added to the new
+     value's and the old entry removed (matched ignoring case, CHOICE-MEMORY-6);
+  2. the artist-name rules' `names` (ALBUM-FACTS-7): an entry equal to the old spelling
+     (ignoring case and outer spaces) is replaced by the new spelling;
+  3. this spec's own memory: `different` pairs naming the old spelling are rewritten.
+  Each carried entry is listed on the review card before the choice ("also moves: genre
+  bucket memory, 3 decisions; known name") and in the decision's `learned` line. The writes
+  are journaled with the decision and undoing it puts every entry back exactly. A file that
+  can't be written is reported in the run log; the decision itself stands.
 
 ### Memory
-- ARTIST-VARIANTS-13: The rules file MAY name a memory file (`memory: <file>`, under
-  `rules/`). Choosing "Different artists" MUST append each offered pair to `different:`;
+- ARTIST-VARIANTS-13: The rules file MAY name a memory file (`memory: <file>`, a plain file
+  name next to the rules file; amended while implementing, 2026-12-04, so the backend that
+  computes the fact can read the `different` pairs). Choosing "Different artists" MUST append each offered pair to `different:`;
   choosing a "Use" or "Keep … rename" option MUST set `preferred: {<spelling key>: <chosen
   spelling>}`. Writes round-trip with ruamel.yaml (comments and order kept), are journaled
   like `learn` writes, and undoing the decision takes them back.
@@ -185,7 +201,7 @@ Memory file:
 different:
   - [Hank Williams, Hank Williams Jr.]
 preferred:
-  merle haggard & strangers: Merle Haggard & The Strangers
+  merle haggard & the strangers: Merle Haggard & The Strangers
 ```
 
 `tags.choose` (S-TAGS-CHOOSE interfaces): `options_from_variants: str | None = None`.
@@ -200,7 +216,7 @@ writable}`; DELETE `{different: [a, b]}` or `{preferred: key}`).
 ## Examples
 
 Library: "Merle Haggard & The Strangers" (3 albums). Import: "Merle Haggard and The
-Strangers". Keys: both `merle haggard & strangers` → `rf_artist_variant:1`; card offers
+Strangers". Keys: both `merle haggard & the strangers` → `rf_artist_variant:1`; card offers
 "Use Merle Haggard & The Strangers (3 albums, same key)", "Keep Merle Haggard and The
 Strangers, rename 3 albums", "Different artists".
 
@@ -260,6 +276,7 @@ Fixed: always reviewed, ChangeSets only, the index is read-only.
 - [ ] `tags.choose` `options_from_variants`, rename ChangeSet, forced review
 - [ ] Rename moves library folders via `move_with`; move preview on the card; undo moves back
 - [ ] Memory file writes, undo, Rules page section, API routes
+- [ ] Carry remember entries, known names and different pairs to the new spelling (ARTIST-VARIANTS-12e)
 - [ ] Regenerate schemas and TS client
 - [ ] `examples/rules/artist-variants.yaml`, `main.yaml` / `listen.yaml` step, `docs/coverage.md`
 - [ ] Playwright test (ARTIST-VARIANTS-17)

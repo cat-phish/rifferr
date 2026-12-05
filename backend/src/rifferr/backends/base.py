@@ -14,6 +14,7 @@ from typing import Final, Literal, Protocol, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from rifferr.core.artist_variants import AlbumVariants, VariantMemory, VariantRules
 from rifferr.core.changeset import (
     ApplyResult,
     ChangeProblem,
@@ -305,6 +306,38 @@ class LibraryBackend(Protocol):
     def artist_names_file(self) -> str | None:
         """Where the artist-name rules live, for display; None when none are set
         (ALBUM-FACTS-7a)."""
+        ...
+
+    def artist_variant_rules(self) -> VariantRules | None:
+        """The artist-variant rules (F-ARTIST-VARIANTS ARTIST-VARIANTS-1); None when none
+        are set. Raises ``ValueError`` for a rules file that can't be used."""
+        ...
+
+    def album_variants(self, album: AlbumSnapshot) -> AlbumVariants | None:
+        """Other spellings of ``album``'s artist values, in the library (other albums) and on
+        the album itself, from its working values (ARTIST-VARIANTS-5 .. -8); remembered
+        different pairs left out. None when no rules are set. Reads the library only when
+        its cached index is stale (ARTIST-VARIANTS-9)."""
+        ...
+
+    def variant_memory(self) -> VariantMemory:
+        """The remembered variant decisions (ARTIST-VARIANTS-13); empty with no memory file."""
+        ...
+
+    def edit_variant_memory(
+        self,
+        *,
+        different: Sequence[tuple[str, str]] = (),
+        preferred: Mapping[str, str] | None = None,
+        remove: bool = False,
+    ) -> list[str]:
+        """Remember (or, with ``remove``, forget) different pairs and preferred spellings
+        (ARTIST-VARIANTS-13, -15). Returns lines saying what changed; raises ``ValueError``
+        when no memory file is set."""
+        ...
+
+    def artist_variants_file(self) -> str | None:
+        """The memory file, for display; None when none is set (ARTIST-VARIANTS-15)."""
         ...
 
     def check(self, changes: ChangeSet) -> list[ChangeProblem]:

@@ -27,6 +27,7 @@ from beets.library import Album, Item, Library
 from beets.library.queries import parse_query_parts
 from pydantic import JsonValue
 
+from rifferr.artist_variant_files import edit_memory, load_memory, memory_path
 from rifferr.artstore import ArtStore
 from rifferr.backends import localfs
 from rifferr.backends.base import (
@@ -47,6 +48,7 @@ from rifferr.backends.base import (
     TemplateError,
 )
 from rifferr.backends.beets import apply as changes_apply
+from rifferr.backends.beets import artist_variants as variant_config
 from rifferr.backends.beets import config, file_tags, library_ops, templates
 from rifferr.backends.beets import facts as album_fact_config
 from rifferr.backends.beets import moves as library_moves
@@ -69,6 +71,7 @@ from rifferr.backends.beets.snapshots import (
 from rifferr.backends.coerce import coerce_value
 from rifferr.backends.edition_facts import album_edition_facts
 from rifferr.beets_config import ConfigTrusted
+from rifferr.core.artist_variants import AlbumVariants, VariantMemory, VariantRules, album_variants
 from rifferr.core.changeset import (
     ApplyResult,
     ChangeProblem,
@@ -535,9 +538,12 @@ class BeetsBackend:
             [i.path for i in album.items],
             _log.warning,  # shortcut: worker log, not the run log; pass a run note in later
         )
-        return album_facts(
+        facts = album_facts(
             album.fields, [i.fields for i in album.items], self.artist_names(), counts, folder
         )
+        variants = self.album_variants(album)
+        facts["rf_artist_variant"] = int(variants is not None and variants.any)
+        return facts
 
     def album_fact_queries(self) -> Mapping[str, str]:
         """``rifferr.album_facts`` of the beets config (CHOICE-GROUPS-12)."""
@@ -563,6 +569,54 @@ class BeetsBackend:
 
     def artist_names_file(self) -> str | None:
         path = album_fact_config.names_path(self.beetsdir)
+        return str(path) if path is not None else None
+
+    # -- artist variants (F-ARTIST-VARIANTS) ------------------------------------------
+
+    def artist_variant_rules(self) -> VariantRules | None:
+        found = variant_config.rules(self.beetsdir)
+        return found[1] if found is not None else None
+
+    def _variant_memory_path(self) -> Path | None:
+        found = variant_config.rules(self.beetsdir)
+        return memory_path(*found) if found is not None else None
+
+    def album_variants(self, album: AlbumSnapshot) -> AlbumVariants | None:
+        """ARTIST-VARIANTS-8 against the cached library index (ARTIST-VARIANTS-9)."""
+        found = variant_config.rules(self.beetsdir)
+        if found is None or self._empty_readonly():
+            return None
+        db, _ = config.library_paths()
+        with self.library() as lib:
+            index = variant_config.index(lib, db, found[1])
+        return album_variants(
+            index,
+            album.id,
+            album.fields,
+            [i.fields for i in album.items],
+            load_memory(memory_path(*found)),
+        )
+
+    def variant_memory(self) -> VariantMemory:
+        return load_memory(self._variant_memory_path())
+
+    def edit_variant_memory(
+        self,
+        *,
+        different: Sequence[tuple[str, str]] = (),
+        preferred: Mapping[str, str] | None = None,
+        remove: bool = False,
+    ) -> list[str]:
+        found = variant_config.rules(self.beetsdir)
+        path = memory_path(*found) if found is not None else None
+        if found is None or path is None:
+            raise ValueError("set memory: in the rifferr.artist_variants rules file first")
+        return edit_memory(
+            path, found[1], different=different, preferred=preferred or {}, remove=remove
+        )
+
+    def artist_variants_file(self) -> str | None:
+        path = self._variant_memory_path()
         return str(path) if path is not None else None
 
     def lookup_problem(self) -> str | None:
@@ -770,7 +824,9 @@ class BeetsBackend:
             problems = changes_apply.check(lib, changes, self.art)
             if problems:
                 raise ChangeSetRejected(problems)
-            return changes_apply.apply(lib, changes, write_tags=self.write_tags, art=self.art)
+            result = changes_apply.apply(lib, changes, write_tags=self.write_tags, art=self.art)
+        variant_config.bump(config.library_paths()[0])  # ARTIST-VARIANTS-9
+        return result
 
     # -- capability "move" (S-LIBRARY-MOVE) ---------------------------------------
 

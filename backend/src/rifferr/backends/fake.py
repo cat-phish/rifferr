@@ -71,6 +71,14 @@ from rifferr.backends.base import (
 )
 from rifferr.backends.coerce import FALSE_WORDS, TRUE_WORDS, coerce_value
 from rifferr.backends.edition_facts import album_edition_facts
+from rifferr.core.artist_variants import (
+    AlbumVariants,
+    ArtistIndex,
+    VariantMemory,
+    VariantRules,
+    album_rows,
+    album_variants,
+)
 from rifferr.core.changeset import (
     ApplyResult,
     ChangeProblem,
@@ -237,6 +245,13 @@ class FakeBackend:
         """Fields ``field_kinds`` calls durations, as beets' ``DurationType`` (TAG-GRID-16)."""
         self.names = ArtistNames()
         """Artist-name rules for album facts (ALBUM-FACTS-7)."""
+        self.variant_rules: VariantRules | None = None
+        """Artist-variant rules (ARTIST-VARIANTS-1), which tests set."""
+        self.variant_memory_data = VariantMemory()
+        """Remembered variant decisions (ARTIST-VARIANTS-13)."""
+        self.variant_index_builds = 0
+        """How often the artist index was built (ARTIST-VARIANTS-9)."""
+        self._variant_index: tuple[tuple[object, ...], ArtistIndex] | None = None
         self.fact_queries: dict[str, str] = {}
         """Named item counts for album facts: name → query (ALBUM-FACTS-2)."""
         self.folder_facts: dict[str, FolderFact] = {}
@@ -720,7 +735,12 @@ class FakeBackend:
             return text.encode()
 
         found = count(self.folder_facts, list(files), read) if self.folder_facts else {}
-        return album_facts(album.fields, [i.fields for i in album.items], self.names, counts, found)
+        facts = album_facts(
+            album.fields, [i.fields for i in album.items], self.names, counts, found
+        )
+        variants = self.album_variants(album)
+        facts["rf_artist_variant"] = int(variants is not None and variants.any)
+        return facts
 
     def album_fact_queries(self) -> Mapping[str, str]:
         """``fact_queries`` (CHOICE-GROUPS-12)."""
@@ -743,6 +763,70 @@ class FakeBackend:
 
     def artist_names_file(self) -> str | None:
         return "artist-names (FakeBackend)"
+
+    def artist_variant_rules(self) -> VariantRules | None:
+        return self.variant_rules
+
+    def _artist_index(self, rules: VariantRules) -> ArtistIndex:
+        """Rebuilt only when a stored artist value changed (ARTIST-VARIANTS-9)."""
+        rows = [
+            row
+            for a in self._albums
+            for row in album_rows(rules, a.id, a.fields, [i.fields for i in a.items])
+        ]
+        stamp = (id(rules), *sorted((r.value, r.album_id, r.mbid, r.sort) for r in rows))
+        if self._variant_index is None or self._variant_index[0] != stamp:
+            self.variant_index_builds += 1
+            self._variant_index = (stamp, ArtistIndex(rules, rows))
+        return self._variant_index[1]
+
+    def album_variants(self, album: AlbumSnapshot) -> AlbumVariants | None:
+        rules = self.variant_rules
+        if rules is None:
+            return None
+        return album_variants(
+            self._artist_index(rules),
+            album.id,
+            album.fields,
+            [i.fields for i in album.items],
+            self.variant_memory_data,
+        )
+
+    def variant_memory(self) -> VariantMemory:
+        return self.variant_memory_data
+
+    def edit_variant_memory(
+        self,
+        *,
+        different: Sequence[tuple[str, str]] = (),
+        preferred: Mapping[str, str] | None = None,
+        remove: bool = False,
+    ) -> list[str]:
+        rules = self.variant_rules or VariantRules()
+        mem = self.variant_memory_data.model_copy(deep=True)
+        lines: list[str] = []
+        for a, b in different:
+            same = [p for p in mem.different if mem.model_copy(update={"different": [p]})
+                    .is_different(a, b, rules)]  # fmt: skip
+            if remove and same:
+                mem.different = [p for p in mem.different if p not in same]
+                lines.append(f"forgot {a!r} / {b!r}")
+            elif not remove and not same:
+                mem.different.append([a, b])
+                lines.append(f"remembered {a!r} / {b!r} as different artists")
+        for key, spelling in (preferred or {}).items():
+            current = mem.preferred.get(key)
+            if remove and current is not None and (not spelling or current == spelling):
+                del mem.preferred[key]
+                lines.append(f"forgot the spelling {current!r} for {key!r}")
+            elif not remove and current != spelling:
+                mem.preferred[key] = spelling
+                lines.append(f"remembered the spelling {spelling!r} for {key!r}")
+        self.variant_memory_data = mem
+        return lines
+
+    def artist_variants_file(self) -> str | None:
+        return "artist-variants (FakeBackend)" if self.variant_rules is not None else None
 
     def check(self, changes: ChangeSet) -> list[ChangeProblem]:
         self._need("query")  # read only: works on a read-only view too (TAG-GRID-7)
