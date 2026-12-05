@@ -24,6 +24,7 @@ import { ReviewPage } from "./pages/ReviewPage";
 import { RunPage } from "./pages/RunPage";
 import { RunsPage } from "./pages/RunsPage";
 import { ScriptPage } from "./pages/ScriptPage";
+import { RulesPage } from "./pages/RulesPage";
 import { ScriptsPage } from "./pages/ScriptsPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { SignedOut } from "./pages/SignedOut";
@@ -49,6 +50,7 @@ export function App() {
         <Route path="/workflow-files" element={<WorkflowsPage />} />
         <Route path="/workflow-files/:name/edit" element={<WorkflowEditPage />} />
         <Route path="/scripts" element={<ScriptsPage />} />
+        <Route path="/rules" element={<RulesPage />} />
         <Route path="/scripts/:name" element={<ScriptPage />} />
         <Route path="/library" element={<LibraryPage />} />
         <Route path="/review" element={<ReviewPage />} />
@@ -122,6 +124,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     },
     { label: "Library", to: "/library", active: pathname.startsWith("/library") },
     { label: "Scripts", to: "/scripts", active: pathname.startsWith("/scripts") },
+    { label: "Rules", to: "/rules", active: pathname.startsWith("/rules") },
     { label: "Settings", to: "/settings", active: pathname.startsWith("/settings") },
   ];
   return (

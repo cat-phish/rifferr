@@ -123,7 +123,12 @@ class TagsChooseParams:          # additions
 `POST /api/choices/ai-suggest-group {ids, refresh}` (an AI job, one `choice.suggest_group`
 request per 25 albums; `ChoiceAI.group` marks the stored answers). CHOICE-MEMORY-7:
 `POST /api/choices/decisions` gains `ai_label`; each album whose own AI suggestions include
-that label is decided as that suggestion (AI-SUGGEST-6).
+that label is decided as that suggestion (AI-SUGGEST-6). Rules page (CHOICE-MEMORY-8b, -8c):
+`GET /api/profiles/{p}/rules` → `{files: [{kind, file, used_by, exists}],
+artist_names_used_by}` (users are `tags.choose` steps naming the file, or setting
+`known_name`); `GET`/`PUT /api/profiles/{p}/rules/remember?file=` reads and replaces one
+`remember` file's entries, the `PUT` refused (409) when the file's `sha256` changed since the
+`GET`.
 
 `rules/artist-genres.yaml`:
 ```yaml
@@ -180,7 +185,7 @@ The group AI request sends only allowlisted fields and is subject to the provide
 - [x] TAGS-CHOOSE: `offer_unchanged`, `remember`, `group_default`; tests per behavior
 - [x] Group card: AI suggestions as options, disagreement warning, Ask AI for the group;
       Playwright
-- [ ] Rules page: file list, remember editor, known artist names moved from Settings;
+- [x] Rules page: file list, remember editor, known artist names moved from Settings;
       Playwright; amend ALBUM-FACTS-7a to point here
 - [ ] main.yaml `genre-bucket` settings; docs/coverage.md row 14
 - [ ] B-102 done

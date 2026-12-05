@@ -38,4 +38,16 @@ test("CHOICE_MEMORY_5_9 the step starts grouped; the remembered bucket is presel
   await punk.getByRole("radio").check();
   await group.getByRole("button", { name: "Apply to 3 albums" }).click();
   await expect(page.getByTestId("choice-group")).toHaveCount(0, { timeout: 30_000 });
+
+  // The Rules page shows the counts; Punk was remembered once per album (CHOICE-MEMORY-8c).
+  await page.getByRole("navigation").getByRole("link", { name: "Rules" }).click();
+  const editor = page.getByTestId("rules-remember").filter({ hasText: "memory-flow.yaml" });
+  await expect(editor.getByTestId("rules-used-by")).toHaveText("Used by memory-flow / genre");
+  await expect(
+    editor.getByRole("textbox", { name: "Count of Punk for Memory Artist" }),
+  ).toHaveValue("3", { timeout: 30_000 });
+  await editor.getByRole("button", { name: "Remove Rock for Memory Artist" }).click();
+  await editor.getByRole("button", { name: "Save" }).click();
+  await expect(editor.getByTestId("remember-row")).toHaveCount(1);
+  await expect(editor.getByRole("button", { name: "Save" })).toHaveCount(0);
 });

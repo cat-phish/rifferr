@@ -8984,6 +8984,81 @@
         "title": "RecentImport",
         "type": "object"
       },
+      "RememberBody": {
+        "additionalProperties": false,
+        "properties": {
+          "remembered": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              "type": "object"
+            },
+            "maxProperties": 100000,
+            "title": "Remembered",
+            "type": "object"
+          },
+          "sha256": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "From the GET this edit started from",
+            "title": "Sha256"
+          }
+        },
+        "required": [
+          "sha256",
+          "remembered"
+        ],
+        "title": "RememberBody",
+        "type": "object"
+      },
+      "RememberOut": {
+        "additionalProperties": false,
+        "properties": {
+          "file": {
+            "title": "File",
+            "type": "string"
+          },
+          "remembered": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "integer"
+              },
+              "type": "object"
+            },
+            "description": "value -> label -> count, in file order (last = chosen most recently)",
+            "title": "Remembered",
+            "type": "object"
+          },
+          "sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of the file as read; null when it doesn't exist",
+            "title": "Sha256"
+          }
+        },
+        "required": [
+          "file",
+          "sha256",
+          "remembered"
+        ],
+        "title": "RememberOut",
+        "type": "object"
+      },
       "RememberSettings": {
         "additionalProperties": false,
         "description": "Where a decision is remembered (CHOICE-MEMORY-3, -4).",
@@ -9422,6 +9497,71 @@
           "created_at"
         ],
         "title": "ReviewGate",
+        "type": "object"
+      },
+      "RulesFileUse": {
+        "additionalProperties": false,
+        "properties": {
+          "exists": {
+            "title": "Exists",
+            "type": "boolean"
+          },
+          "file": {
+            "description": "Path under the profile's rules/ folder",
+            "title": "File",
+            "type": "string"
+          },
+          "kind": {
+            "description": "`rules`/`options_from`, or a `remember` file",
+            "enum": [
+              "rules",
+              "remember"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "used_by": {
+            "description": "`<workflow> / <step id>` for each step naming it",
+            "items": {
+              "type": "string"
+            },
+            "title": "Used By",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "file",
+          "used_by",
+          "exists"
+        ],
+        "title": "RulesFileUse",
+        "type": "object"
+      },
+      "RulesFilesOut": {
+        "additionalProperties": false,
+        "properties": {
+          "artist_names_used_by": {
+            "description": "Steps with `known_name` set, which write the known artist names",
+            "items": {
+              "type": "string"
+            },
+            "title": "Artist Names Used By",
+            "type": "array"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/RulesFileUse"
+            },
+            "title": "Files",
+            "type": "array"
+          }
+        },
+        "required": [
+          "files",
+          "artist_names_used_by"
+        ],
+        "title": "RulesFilesOut",
         "type": "object"
       },
       "RunChange": {
@@ -17536,6 +17676,271 @@
         "summary": "Notify Test",
         "tags": [
           "profiles"
+        ]
+      }
+    },
+    "/api/profiles/{profile}/rules": {
+      "get": {
+        "description": "The rules and remember files the profile's workflows name (CHOICE-MEMORY-8b).",
+        "operationId": "list_rules_api_profiles__profile__rules_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profile",
+            "required": true,
+            "schema": {
+              "title": "Profile",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RulesFilesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Gateway Timeout"
+          }
+        },
+        "summary": "List Rules",
+        "tags": [
+          "rules"
+        ]
+      }
+    },
+    "/api/profiles/{profile}/rules/remember": {
+      "get": {
+        "description": "A remember file's values, labels and counts (CHOICE-MEMORY-8c).",
+        "operationId": "get_remember_api_profiles__profile__rules_remember_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profile",
+            "required": true,
+            "schema": {
+              "title": "Profile",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "file",
+            "required": true,
+            "schema": {
+              "title": "File",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RememberOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Get Remember",
+        "tags": [
+          "rules"
+        ]
+      },
+      "put": {
+        "description": "Replace a remember file's entries (CHOICE-MEMORY-8c): change a label or a count, or\nremove an entry. 409 when the file changed since it was read (a decision counted\nmeanwhile), so a count is never lost.",
+        "operationId": "put_remember_api_profiles__profile__rules_remember_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profile",
+            "required": true,
+            "schema": {
+              "title": "Profile",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "file",
+            "required": true,
+            "schema": {
+              "title": "File",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RememberBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RememberOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Put Remember",
+        "tags": [
+          "rules"
         ]
       }
     },

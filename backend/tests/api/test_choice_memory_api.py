@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 from typing import Any
 
 from rifferr.ai.base import TaskContext
@@ -11,6 +12,7 @@ from rifferr.ai.tasks.choice_suggest import ChoiceSuggestTask
 from rifferr.ai.tasks.choice_suggest_group import ChoiceSuggestGroupTask, GroupAnswer
 from rifferr.appdb import AppChoiceReviews
 from rifferr.core.choices import ChoiceGroupSuggestInput
+from rifferr.profile_store import config_root, profile_dir
 from tests.api.conftest import Api
 from tests.api.test_ai_suggest_api import ai_input, configure, seed
 
@@ -124,3 +126,67 @@ async def test_CHOICE_MEMORY_7_a_group_decision_from_an_ai_suggestion(api: Api) 
     payloads = {i: api.state.db.job(j).payload for i, j in jobs.items()}  # pyright: ignore[reportOptionalMemberAccess]
     assert payloads["c1"]["ai_suggestion"] == 1  # its own AI suggestion
     assert payloads["c2"]["ai_suggestion"] is None  # its AI never said Oi
+
+
+# -- CHOICE-MEMORY-8b, -8c: the Rules page ---------------------------------------------
+
+BUCKETS = """\
+name: buckets
+steps:
+  - id: genre-bucket
+    uses: tags.choose
+    with:
+      options_from: genres.yaml
+      rank_by: subgenres
+      custom: [genres]
+      remember: {file: artist-genres.yaml, by: albumartist}
+  - id: one-artist
+    uses: tags.choose
+    with:
+      options: [{label: Several, actions: [{set: {x: y}}]}]
+      known_name: albumartist
+      known_name_option: One artist
+"""
+
+
+def rules_profile(text: str = "") -> Path:
+    base = profile_dir(config_root(), "main")
+    (base / "workflows").mkdir(exist_ok=True)
+    (base / "workflows" / "buckets.yaml").write_text(BUCKETS, encoding="utf-8")
+    (base / "rules").mkdir(exist_ok=True)
+    memory = base / "rules" / "artist-genres.yaml"
+    if text:
+        memory.write_text(text, encoding="utf-8")
+    return memory
+
+
+async def test_CHOICE_MEMORY_8b_files_listed_with_the_steps_using_them(api: Api) -> None:
+    rules_profile()
+    r = await api.client.get("/api/profiles/main/rules")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    files = [(f["kind"], f["file"], f["used_by"], f["exists"]) for f in body["files"]]
+    assert files == [
+        ("remember", "artist-genres.yaml", ["buckets / genre-bucket"], False),
+        ("rules", "genres.yaml", ["buckets / genre-bucket"], False),
+    ]
+    assert body["artist_names_used_by"] == ["buckets / one-artist"]
+
+
+async def test_CHOICE_MEMORY_8c_edit_a_remember_file(api: Api) -> None:
+    memory = rules_profile("# keep me\nremembered:\n  Post Malone: {Country: 1, Hip Hop: 5}\n")
+    url = "/api/profiles/main/rules/remember?file=artist-genres.yaml"
+    got = (await api.client.get(url)).json()
+    assert got["remembered"] == {"Post Malone": {"Country": 1, "Hip Hop": 5}}
+    edit = {"Post Malone": {"Hip-Hop": 5, "Country": 0}, "Merle Haggard": {"Country": 2}}
+    r = await api.client.put(url, json={"sha256": got["sha256"], "remembered": edit})
+    assert r.status_code == 200, r.text
+    assert r.json()["remembered"] == {
+        "Post Malone": {"Hip-Hop": 5},
+        "Merle Haggard": {"Country": 2},
+    }
+    assert memory.read_text().startswith("# keep me")
+    stale = await api.client.put(url, json={"sha256": got["sha256"], "remembered": {}})
+    assert stale.status_code == 409  # a count written meanwhile is never lost
+    other = "/api/profiles/main/rules/remember?file=genres.yaml"
+    assert (await api.client.get(other)).status_code == 404  # only remember files

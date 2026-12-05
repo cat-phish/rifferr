@@ -1371,6 +1371,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/profiles/{profile}/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Rules
+         * @description The rules and remember files the profile's workflows name (CHOICE-MEMORY-8b).
+         */
+        get: operations["list_rules_api_profiles__profile__rules_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/profiles/{profile}/rules/remember": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Remember
+         * @description A remember file's values, labels and counts (CHOICE-MEMORY-8c).
+         */
+        get: operations["get_remember_api_profiles__profile__rules_remember_get"];
+        /**
+         * Put Remember
+         * @description Replace a remember file's entries (CHOICE-MEMORY-8c): change a label or a count, or
+         *     remove an entry. 409 when the file changed since it was read (a decision counted
+         *     meanwhile), so a count is never lost.
+         */
+        put: operations["put_remember_api_profiles__profile__rules_remember_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/profiles/{profile}/scripts": {
         parameters: {
             query?: never;
@@ -5847,6 +5893,39 @@ export interface components {
             /** Workflow */
             workflow: string | null;
         };
+        /** RememberBody */
+        RememberBody: {
+            /** Remembered */
+            remembered: {
+                [key: string]: {
+                    [key: string]: number;
+                };
+            };
+            /**
+             * Sha256
+             * @description From the GET this edit started from
+             */
+            sha256: string | null;
+        };
+        /** RememberOut */
+        RememberOut: {
+            /** File */
+            file: string;
+            /**
+             * Remembered
+             * @description value -> label -> count, in file order (last = chosen most recently)
+             */
+            remembered: {
+                [key: string]: {
+                    [key: string]: number;
+                };
+            };
+            /**
+             * Sha256
+             * @description Of the file as read; null when it doesn't exist
+             */
+            sha256: string | null;
+        };
         /**
          * RememberSettings
          * @description Where a decision is remembered (CHOICE-MEMORY-3, -4).
@@ -6033,6 +6112,37 @@ export interface components {
             state: "pending" | "continued" | "rejected" | "cancelled";
             /** Step Id */
             step_id: string;
+        };
+        /** RulesFileUse */
+        RulesFileUse: {
+            /** Exists */
+            exists: boolean;
+            /**
+             * File
+             * @description Path under the profile's rules/ folder
+             */
+            file: string;
+            /**
+             * Kind
+             * @description `rules`/`options_from`, or a `remember` file
+             * @enum {string}
+             */
+            kind: "rules" | "remember";
+            /**
+             * Used By
+             * @description `<workflow> / <step id>` for each step naming it
+             */
+            used_by: string[];
+        };
+        /** RulesFilesOut */
+        RulesFilesOut: {
+            /**
+             * Artist Names Used By
+             * @description Steps with `known_name` set, which write the known artist names
+             */
+            artist_names_used_by: string[];
+            /** Files */
+            files: components["schemas"]["RulesFileUse"][];
         };
         /** RunChange */
         RunChange: {
@@ -11250,6 +11360,206 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NotifyTestResult"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    list_rules_api_profiles__profile__rules_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                profile: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RulesFilesOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Gateway Timeout */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_remember_api_profiles__profile__rules_remember_get: {
+        parameters: {
+            query: {
+                file: string;
+            };
+            header?: never;
+            path: {
+                profile: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RememberOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    put_remember_api_profiles__profile__rules_remember_put: {
+        parameters: {
+            query: {
+                file: string;
+            };
+            header?: never;
+            path: {
+                profile: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RememberBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RememberOut"];
                 };
             };
             /** @description Bad Request */

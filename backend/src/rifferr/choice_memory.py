@@ -117,3 +117,26 @@ def record(path: Path, value: str, label: str, delta: int) -> str:
     if delta > 0:
         return f"{path.name}: remembered {label!r} for {key!r} ({count})"
     return f"{path.name}: forgot one {label!r} for {key!r} ({max(count, 0)} left)"
+
+
+def replace_memory(path: Path, memory: dict[str, Counts]) -> None:
+    """Write ``memory`` as the file's whole ``remembered`` section, in the given order
+    (CHOICE-MEMORY-8c). Comments outside the section and on values that stay are kept;
+    counts below one are dropped."""
+    doc = _load_doc(path)
+    section = _section(doc, path)
+    for key in [k for k in section if str(k) not in memory]:
+        del section[key]
+    for value, counts in memory.items():
+        entries = CommentedMap()
+        entries.update({label: n for label, n in counts.items() if n > 0})  # pyright: ignore[reportUnknownMemberType]
+        if not entries:
+            section.pop(value, None)
+            continue
+        entries.fa.set_flow_style()
+        section.pop(value, None)  # re-added last: the editor's order wins
+        section[value] = entries
+    out = io.StringIO()
+    YAML().dump(doc, out)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write(path, out.getvalue().encode("utf-8"))
