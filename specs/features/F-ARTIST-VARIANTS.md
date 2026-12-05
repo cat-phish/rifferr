@@ -1,0 +1,239 @@
+# F-ARTIST-VARIANTS: Catch variant spellings of an artist
+Status: Draft
+Milestone: M5
+
+## Context
+
+The author's library holds "Merle Haggard and The Strangers", "Merle Haggard And The
+Strangers" and "Merle Haggard & The Strangers" as three artists: three folders, a split
+discography, three genre-bucket memories (author, 2026-12-04). Sources (MusicBrainz, Discogs,
+file tags) and earlier hand edits disagree on joiners, case, articles, punctuation and accents,
+and sometimes have plain typos. Nothing in a workflow today notices that an incoming album's
+artist is another spelling of one already in the library.
+
+This spec adds a general capability: a spelling key built from configured rules, a cached
+index of the library's artist values, an album fact that says "this artist has another
+spelling", and a `tags.choose` option source that offers the other spellings. Every variant
+goes to human review (non-negotiable 6: only that album's lane waits, a notification is sent).
+Nothing about which variants count is built in except case and Unicode normalization
+(non-negotiable 1); the reference rules live in `examples/rules/artist-variants.yaml`.
+
+Related: artist-name rules and `rf_joined_albumartist` (C-ALBUM-FACTS ALBUM-FACTS-7 .. -8a),
+`tags.choose` (S-TAGS-CHOOSE), `remember` (F-CHOICE-MEMORY), `match_key` and `Lookalikes`
+(C-AI-CORE AI-CORE-13), ChangeSets over several albums (C-CHANGESET CHANGESET-1).
+
+Author decisions (2026-12-04): the reviewer may fix the incoming album *or* rename the
+library's albums to the incoming spelling; both "different artists" pairs and preferred
+spellings are remembered, but a variant always still goes to review; fuzzy (typo) matching is
+included, against a cached index rather than a library scan per album.
+
+### Variant classes the rules should be able to express
+1. Case ("And" / "and") — built in.
+2. Joiner groups: `&`, `and`, `+`, `'n'`, `n'`, `et`, `und`, `y`.
+3. Leading article: "The Strangers" / "Strangers".
+4. Punctuation: "R.E.M." / "REM", "Guns N' Roses" / "Guns N Roses".
+5. Lookalike characters: apostrophes, quotes, hyphens and dashes, and the path-character
+   lookalikes (／ ꞉ ？).
+6. Diacritics: "Beyoncé" / "Beyonce", "Mötley Crüe" / "Motley Crue".
+7. Whitespace: doubled or non-breaking spaces, "AC/DC" / "AC / DC" — built in for runs of
+   spaces; around characters via `strip`/`equivalent`.
+8. Credit words: "with" / "featuring" / "feat." / "ft." / "vs" / "vs." / "x".
+9. Number words: "3" / "Three".
+10. Name order: "Haggard, Merle" (matched through beets' `albumartist_sort` / `artist_sort`).
+11. Typos and transliterations: "Merle Hagard", "Tchaikovsky" / "Chaikovsky" — fuzzy.
+12. Same MusicBrainz artist ID with different text — no rules needed.
+
+## Behavior
+
+### Rules and key
+- ARTIST-VARIANTS-1: A profile MAY set `rifferr.artist_variants: <file>` in the beets config
+  (relative to the profile's `rules/` folder, same path rules as `rifferr.artist_names`). With
+  none set, the fact (ARTIST-VARIANTS-8) is always `0` and the option source
+  (ARTIST-VARIANTS-10) offers nothing; `validate --profile` and the worker log say so once.
+- ARTIST-VARIANTS-2: The spelling key of a value MUST be computed in this order: `match_key`
+  (NFKC, case folding, runs of whitespace; C-AI-CORE AI-CORE-13) with the profile's lookalikes;
+  when `fold_accents: true`, combining marks removed after NFKD; each `equivalent` group's
+  texts replaced by the group's first entry (matched as whole words when the entry starts or
+  ends with a letter or digit, as plain text otherwise); each `strip` character removed; each
+  `ignore_leading` text removed from the start; whitespace collapsed and trimmed again.
+- ARTIST-VARIANTS-3: The key MUST be idempotent (`key(key(v)) == key(v)`) for every rules
+  file; a rules file whose groups would break this (an entry containing another group's
+  entry so the result depends on order) MUST be a validation error naming both entries.
+- ARTIST-VARIANTS-4: `fields` lists the album and item fields compared (default
+  `[albumartist]`). Multi-valued fields (`albumartists`, `artists`) MUST be compared entry by
+  entry. An entry that is one of the artist-name rules' `names` (ALBUM-FACTS-7) is still
+  compared; known names only stop joiner splitting, not variant checks.
+
+### Matching
+- ARTIST-VARIANTS-5: Two different values are *variants* when any of these holds: (a) equal
+  spelling keys; (b) both have the same non-empty MusicBrainz artist ID for that field
+  (`mb_albumartistid`, `mb_artistid`, or the matching entry of `mb_albumartistids` /
+  `mb_artistids`); (c) the keys of their sort fields are equal (`albumartist_sort`,
+  `artist_sort`), when both are set; (d) a fuzzy match (ARTIST-VARIANTS-6). Values that are
+  equal as text are never variants of each other.
+- ARTIST-VARIANTS-6: With `fuzzy: {threshold, min_length}` set, two keys at least
+  `min_length` characters long MUST be variants when their similarity ratio (stdlib
+  `difflib.SequenceMatcher.ratio`) is at least `threshold`. Only index entries sharing the
+  first word of the key, or whose key length is within 20 % of it, are scored. No `fuzzy`
+  means no fuzzy matching. Each found variant records how it matched (`key`, `mbid`, `sort`,
+  `fuzzy` with the ratio) for the review card.
+- ARTIST-VARIANTS-7: A pair remembered as different (ARTIST-VARIANTS-13) MUST NOT be a
+  variant, in either order, compared by spelling key.
+
+### Index and fact
+- ARTIST-VARIANTS-8: The backend MUST provide the album fact `rf_artist_variant`: `1` when
+  any configured field value of the album has a variant among the library's values or the
+  album's own values (another track's `artist`, the album's `albumartist`), else `0`. Albums
+  already in the library count only other albums' values. `FakeBackend` MUST compute the same
+  (ALBUM-FACTS-6).
+- ARTIST-VARIANTS-9: The beets backend MUST keep a per-worker index of the library's distinct
+  values of the configured fields, each with its album count, MusicBrainz IDs, sort value and
+  spelling key, read in one query. It MUST be reused while both the library database file's
+  `(mtime, size)` and the backend's change counter (bumped by every ChangeSet apply and undo
+  and every `beets.command` run) are unchanged, and rebuilt in full otherwise. A rules-file
+  change MUST rebuild the keys. Looking up one album MUST NOT read the library when the index
+  is current.
+
+### Review
+- ARTIST-VARIANTS-10: A `tags.choose` step MAY set `options_from_variants: <field>` (one of
+  the configured `fields`). For an album with variants it MUST offer, in this order:
+  1. "Use <spelling>" for each library spelling, marked with its album count and how it
+     matched, setting the field (and the matching sort field when the library spelling has
+     one) on this album;
+  2. "Keep <album's spelling>, rename N albums" for each library spelling, proposing one
+     ChangeSet whose targets are this album (if needed) and every library album holding that
+     spelling (CHANGESET-1), setting the field (and the sort field when it is a plain
+     variant of the old sort value) to the album's spelling;
+  3. "Different artists", which changes nothing and remembers the pairs
+     (ARTIST-VARIANTS-13);
+  4. `custom` when the step sets it.
+  Within-album variants (track `artist` values that are variants of each other or of the
+  album artist) are offered as "Use <spelling> on all tracks".
+- ARTIST-VARIANTS-11: An album with `rf_artist_variant:1` MUST always get a review from a
+  step with `options_from_variants`: `when_single: auto` and `when_none: skip` MUST NOT apply
+  to it, and the step's validation MUST reject them with `options_from_variants`.
+  `rf_artist_variant:0` albums continue their lane with no review.
+- ARTIST-VARIANTS-12: The rename option's ChangeSet MUST go through the engine like any other
+  (journal first, CHANGESET-10), list every target album on the review card before it is
+  chosen (count, and the first 10 by album name), and undo as one unit (F-UNDO-STEP). A
+  library album changed by another run since the card was made MUST conflict, not be
+  overwritten (CHANGESET conflict rules).
+
+### Memory
+- ARTIST-VARIANTS-13: The rules file MAY name a memory file (`memory: <file>`, under
+  `rules/`). Choosing "Different artists" MUST append each offered pair to `different:`;
+  choosing a "Use" or "Keep … rename" option MUST set `preferred: {<spelling key>: <chosen
+  spelling>}`. Writes round-trip with ruamel.yaml (comments and order kept), are journaled
+  like `learn` writes, and undoing the decision takes them back.
+- ARTIST-VARIANTS-14: When a review is created for a variant whose key has a `preferred`
+  spelling, the option producing that spelling MUST be the suggestion (preselected), marked
+  "remembered". It is only preselected: the review still waits for a person
+  (ARTIST-VARIANTS-11). A preferred spelling that no option produces is offered as a custom
+  value.
+- ARTIST-VARIANTS-15: The Rules page MUST have an "Artist variants" section listing
+  `different` pairs and `preferred` spellings with a remove button each, writing through the
+  profile's worker like the known artist names (ALBUM-FACTS-7a).
+
+### Events and tests
+- ARTIST-VARIANTS-16: The index rebuild MUST emit `library.artist_index.rebuilt` with the value
+  count and duration, and a review created by ARTIST-VARIANTS-11 MUST notify like any other
+  review.
+- ARTIST-VARIANTS-17: A Playwright test MUST cover: a library album "Merle Haggard & The
+  Strangers", an import of "Merle Haggard and The Strangers", choosing "Use", undoing; and
+  choosing "Keep … rename" and seeing the library album renamed.
+
+## Interfaces
+
+Rules file (`rules/artist-variants.yaml`):
+```yaml
+fields: [albumartist, albumartists, artist]
+fold_accents: true
+equivalent:
+  - [" & ", " and ", " + ", " 'n' ", " n' "]
+  - [" feat. ", " featuring ", " ft. "]
+  - [" vs. ", " vs "]
+strip: [".", "'", ","]
+ignore_leading: ["the "]
+fuzzy: { threshold: 0.92, min_length: 6 }
+memory: artist-variants-memory.yaml
+```
+
+Memory file:
+```yaml
+different:
+  - [Hank Williams, Hank Williams Jr.]
+preferred:
+  merle haggard & strangers: Merle Haggard & The Strangers
+```
+
+`tags.choose` (S-TAGS-CHOOSE interfaces): `options_from_variants: str | None = None`.
+
+Backend (`LibraryBackend`, C-BACKEND): `artist_variants(album_id | snapshot, field) ->
+list[ArtistVariant]` where `ArtistVariant = {value, albums: int, matched_by: key|mbid|sort|fuzzy,
+ratio: float | None, album_ids: list[str]}`; `different` pairs filtered out.
+
+API: `GET/DELETE /api/profiles/{p}/artist-variants/memory` (`{file, different, preferred,
+writable}`; DELETE `{different: [a, b]}` or `{preferred: key}`).
+
+## Examples
+
+Library: "Merle Haggard & The Strangers" (3 albums). Import: "Merle Haggard and The
+Strangers". Keys: both `merle haggard & strangers` → `rf_artist_variant:1`; card offers
+"Use Merle Haggard & The Strangers (3 albums, same key)", "Keep Merle Haggard and The
+Strangers, rename 3 albums", "Different artists".
+
+Library: "Merle Haggard". Import: "Merle Hagard". Keys differ; fuzzy ratio 0.96 ≥ 0.92 →
+variant, card shows "fuzzy 0.96".
+
+Library: "Hank Williams". Import: "Hank Williams Jr.". Fuzzy ratio 0.89 < 0.92 → not a
+variant. With threshold 0.85 it is; "Different artists" remembers the pair and later imports
+skip the review.
+
+```yaml
+# examples/workflows/main.yaml, after artist-names
+- id: artist-variants
+  type: tags.choose
+  with:
+    query: "rf_artist_variant:1"
+    options_from_variants: albumartist
+    show: [albumartist, albumartist_sort, mb_albumartistid]
+```
+
+## Extensibility
+The rules file is the whole policy. A plugin MAY register another matcher (entry point
+`rifferr.artist_matchers`, receiving two index entries and returning a match or none) for
+e.g. transliteration; the built-in key/MB ID/sort/fuzzy matchers use the same entry point.
+Fixed: always reviewed, ChangeSets only, the index is read-only.
+
+## Security & safety
+- Rules and memory paths stay under `rules/` (same checks as `options_from`).
+- The rename option changes other albums: the card lists them before the choice, it never
+  auto-applies, and undo restores every target.
+- Fuzzy scoring is bounded by blocking (ARTIST-VARIANTS-6); a rules file can't make it
+  quadratic over the library per album.
+
+## Non-goals
+- Merging artists in MusicBrainz or editing beets' sort-name logic.
+- Album-title or track-title variants (could reuse the key later; see BACKLOG).
+- A library-wide "find all existing variants" maintenance run (B-093 pattern; later).
+- New dependencies (`rapidfuzz`, MIT, only if profiling shows `difflib` too slow — ask first).
+
+## Open questions
+- Default fuzzy threshold and blocking rule: 0.92 and "first word or ±20 % length" are
+  guesses; to be tuned on the author's library.
+- Should a same-text value with *different* MusicBrainz artist IDs (two artists sharing a
+  name) also be flagged for review?
+- Should "Keep … rename" also rename the library albums' folders (a `library.move` after the
+  ChangeSet), or leave that to the workflow's later move step?
+- Should within-album track `artist` variants be a separate step/field, or stay in this one
+  as ARTIST-VARIANTS-10's last option?
+
+## Tasks
+- [ ] Key and rules model (`core/artist_variants.py`), validation, Hypothesis idempotence test
+- [ ] Beets index with cache invalidation; FakeBackend equivalent; `rf_artist_variant` fact
+- [ ] Fuzzy matcher with blocking
+- [ ] `tags.choose` `options_from_variants`, rename ChangeSet, forced review
+- [ ] Memory file writes, undo, Rules page section, API routes
+- [ ] Regenerate schemas and TS client
+- [ ] `examples/rules/artist-variants.yaml`, `main.yaml` / `listen.yaml` step, `docs/coverage.md`
+- [ ] Playwright test (ARTIST-VARIANTS-17)
