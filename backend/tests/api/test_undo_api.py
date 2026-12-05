@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+from typing import Any
+
+import pytest
+
+from rifferr.api.routes import undo
 from rifferr.appdb import AppDecisions, AppLanes
 from rifferr.engine import Lane
 from rifferr.trust import workflow_hash
@@ -198,3 +203,25 @@ async def test_UNDO_STEP_16_targets_name_the_steps_undo_cant_revert(api: Api) ->
         "q": [],
         "start_over": ["cmd"],
     }
+
+
+async def test_UNDO_STEP_12_a_bulk_check_parses_each_workflow_once(
+    api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A check of many albums of one workflow must not parse it per album and step: with
+    114 albums that blocked the server for minutes (2026-12-04)."""
+    parsed: list[str] = []
+    real = undo._parse_steps  # pyright: ignore[reportPrivateUsage]
+
+    def counting(state: Any, job: Any) -> Any:
+        parsed.append(job.run)
+        return real(state, job)
+
+    monkeypatch.setattr(undo, "_parse_steps", counting)
+    undo._STEPS_CACHE.clear()  # pyright: ignore[reportPrivateUsage]
+    runs = [run_with(api, Lane("album-1", "X - One", "done", None, steps=DONE)) for _ in range(5)]
+    albums = [{"run_id": run, "album_id": "album-1"} for run in runs]
+    r = await api.client.post("/api/reopen/check", json={"albums": albums})
+    assert r.status_code == 200, r.text
+    assert r.json()["steps"]
+    assert len(parsed) == 1  # five runs of the same workflow text

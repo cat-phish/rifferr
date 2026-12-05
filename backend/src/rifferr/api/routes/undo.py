@@ -3,6 +3,8 @@ undone, and take back recent review decisions (UNDO-STEP-1 .. -8)."""
 
 from __future__ import annotations
 
+import hashlib
+import json
 from collections.abc import Iterable
 from datetime import datetime
 from typing import Annotated
@@ -73,8 +75,29 @@ class DecisionUndone(_Model):
     failed: list[str] = Field(default_factory=list[str], description="Album: reason")
 
 
+#: _steps by the stored workflow text and called workflows they come from: a bulk check of
+#: 100+ albums would otherwise parse the same text once per album and step (minutes).
+_STEPS_CACHE: dict[str, list[tuple[str, bool, bool]]] = {}
+_STEPS_CACHE_MAX = 64
+
+
 def _steps(state: ServerState, job: Job) -> list[tuple[str, bool, bool]]:
     """The run's steps as (id, runs once for the whole run, undo can't revert it)."""
+    key = hashlib.sha256(
+        json.dumps(
+            [job.payload.get("source"), job.payload.get("called")], sort_keys=True, default=str
+        ).encode()
+    ).hexdigest()
+    cached = _STEPS_CACHE.get(key)
+    if cached is None:
+        cached = _parse_steps(state, job)
+        if len(_STEPS_CACHE) >= _STEPS_CACHE_MAX:
+            _STEPS_CACHE.pop(next(iter(_STEPS_CACHE)))
+        _STEPS_CACHE[key] = cached
+    return cached
+
+
+def _parse_steps(state: ServerState, job: Job) -> list[tuple[str, bool, bool]]:
     out: list[tuple[str, bool, bool]] = []
     for spec in _run_steps(job):
         try:
