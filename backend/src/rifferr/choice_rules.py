@@ -73,9 +73,10 @@ def rules_dir(profile_dir: Path) -> Path:
     return profile_dir / RULES_DIR
 
 
-def resolve_rules(profile_dir: Path, path: str) -> Path:
+def resolve_rules(profile_dir: Path, path: str, *, must_exist: bool = True) -> Path:
     """The file ``path`` names under ``rules/``; one that leaves the folder, lexically or
-    through a symlink, is an error (S-TAGS-CHOOSE Security & safety)."""
+    through a symlink, is an error (S-TAGS-CHOOSE Security & safety). A ``remember`` file
+    may not exist yet (``must_exist=False``, CHOICE-MEMORY-6)."""
     problem = script_path_problem(path)
     if problem:
         raise RulesError(f"rules file {path!r}: {problem.replace('scripts/', 'rules/')}")
@@ -84,7 +85,7 @@ def resolve_rules(profile_dir: Path, path: str) -> Path:
     real = Path(os.path.realpath(base / path))
     if not real.is_relative_to(real_base):
         raise RulesError(f"rules file {path!r} leaves the profile's rules/ folder")
-    if not real.is_file():
+    if must_exist and not real.is_file():
         raise RulesError(f"rules file {path!r} not found in {base}")
     return real
 

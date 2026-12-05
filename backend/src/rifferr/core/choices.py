@@ -119,6 +119,14 @@ class ChoiceOffer(BaseModel):
         description="Choosing this option also adds this name to the artist-name rules "
         "(TAGS-CHOOSE-13)",
     )
+    current: bool = Field(
+        default=False,
+        description="Changes nothing: the album already has it (offer_unchanged, CHOICE-MEMORY-1)",
+    )
+    remembered: int = Field(
+        default=0,
+        description="How often this was chosen for the album's remember value (CHOICE-MEMORY-5)",
+    )
 
 
 class CustomField(BaseModel):
@@ -134,6 +142,20 @@ class CustomField(BaseModel):
         description="Known values offered while typing; free entry still allowed "
         "(TAGS-CHOOSE-4: the options_from rules file's values for its target)",
     )
+
+
+class RememberSettings(BaseModel):
+    """Where a decision is remembered (CHOICE-MEMORY-3, -4)."""
+
+    model_config = _FROZEN
+
+    file: str = Field(description="Relative to the profile's rules/ folder")
+    by: str = Field(description="The album field remembered by")
+    value: str = Field(description="The album's value of that field")
+    field: str | None = Field(
+        default=None, description="The custom field whose value names a custom decision"
+    )
+    total: int = Field(default=0, description="Decisions remembered for this value so far")
 
 
 class LearnSettings(BaseModel):
@@ -236,6 +258,12 @@ class ChoiceReview(BaseModel):
         default=None, description="What an AI suggestion request sends (AI-SUGGEST-2)"
     )
     ai: ChoiceAI | None = Field(default=None, description="AI suggestions (AI-SUGGEST-9)")
+    remember: RememberSettings | None = None
+    remembered: str | None = Field(
+        default=None,
+        description="The label the decision added to the remember file; cleared when it is "
+        "undone (CHOICE-MEMORY-4)",
+    )
 
     def hold_key(self) -> str:
         return self.album_id
@@ -288,6 +316,11 @@ class ChoiceSuggestInput(BaseModel):
     rules: list[SuggestRule] = Field(default_factory=list[SuggestRule])
     custom: list[str] = Field(default_factory=list[str])
     context: dict[str, JsonValue] = Field(default_factory=dict[str, JsonValue])
+    remembered: dict[str, int] = Field(
+        default_factory=dict[str, int],
+        description="Earlier decisions for the album's remember value (CHOICE-MEMORY-8a)",
+    )
+    remembered_by: str | None = Field(default=None, description="The field remembered by")
     guidance: str | None = None
     provider: str | None = None
     max_suggestions: int = Field(default=3, ge=1, le=10)

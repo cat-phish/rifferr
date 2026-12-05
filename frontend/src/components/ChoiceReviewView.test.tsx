@@ -38,6 +38,8 @@ function review(over: Partial<S["ChoiceReview"]> = {}): S["ChoiceReview"] {
         rule: false,
         from_ai: false,
         matched: 0,
+        current: false,
+        remembered: 0,
       },
       {
         key: "o1",
@@ -49,6 +51,8 @@ function review(over: Partial<S["ChoiceReview"]> = {}): S["ChoiceReview"] {
         rule: false,
         from_ai: false,
         matched: 0,
+        current: false,
+        remembered: 0,
       },
     ],
     suggested: "o1",
@@ -176,6 +180,8 @@ test("TAGS_CHOOSE_13 the remembering option says so and is chosen like any other
           rule: false,
           from_ai: false,
           matched: 0,
+          current: false,
+          remembered: 0,
         },
       ],
     }),
@@ -235,4 +241,27 @@ test("SEARCH_LINKS_4 no links without a list", async () => {
   renderApp("/review?profile=main");
   const card = await screen.findByTestId("choice-review");
   expect(within(card).queryByTestId("search-links")).toBeNull();
+});
+
+test("CHOICE_MEMORY_1 and CHOICE_MEMORY_5 current and remembered options are marked", async () => {
+  const [collab, split] = review().options as [S["ChoiceOffer"], S["ChoiceOffer"]];
+  setup(
+    review({
+      options: [
+        { ...collab, current: true, preview: [] },
+        { ...split, remembered: 4 },
+      ],
+      remember: { file: "kinds.yaml", by: "albumartist", value: "A & B", total: 5 },
+    }),
+  );
+  renderApp("/review?profile=main");
+  const card = await screen.findByTestId("choice-review");
+  const [first, second] = within(card).getAllByTestId("choice-option") as [
+    HTMLElement,
+    HTMLElement,
+  ];
+  expect(within(first).getByTestId("choice-current")).toHaveTextContent("current");
+  expect(within(first).queryByTestId("choice-remembered")).toBeNull();
+  expect(within(second).getByTestId("choice-remembered")).toHaveTextContent("remembered 4 of 5");
+  expect(within(second).queryByTestId("choice-current")).toBeNull();
 });

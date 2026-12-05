@@ -44,7 +44,9 @@ from rifferr.appdb import (
 )
 from rifferr.backends.base import CapabilityError, LibraryBackend, QueryError, TemplateError
 from rifferr.backends.loader import load_backend
+from rifferr.choice_memory import record
 from rifferr.choice_rules import (
+    RulesError,
     append_rule,
     load_rules,
     query_literal,
@@ -1266,6 +1268,12 @@ class Worker:
             emit("run.step.log", {"stream": "error", "line": f"{review.label}: choice: {message}"})
             self._finish_job(job, "failed", message)
             return
+        if review.remember is not None:  # CHOICE-MEMORY-4
+            remembered = _remember_label(review, label, option, values)
+            line = self._remember(review, remembered, +1)
+            if line is not None:
+                learned.append(line)
+                review.remembered = remembered
         review.state = "chosen"
         review.chosen = "known_name" if known_name else str(option)
         review.decided_by = decided_by
@@ -1300,6 +1308,30 @@ class Worker:
             review.run_id,
             lambda type, step, d: self._changeset_emitter(review.run_id, step)(type, d),
         )
+
+    def _remember(self, review: ChoiceReview, label: str, delta: int) -> str | None:
+        """Count a decision in the step's remember file, or take it back (CHOICE-MEMORY-4).
+        A file that can't be written is logged; the decision itself stands."""
+        remember = review.remember
+        assert remember is not None
+        try:
+            path = resolve_rules(self.profile.root, remember.file, must_exist=False)
+            return record(path, remember.value, label, delta)
+        except (RulesError, OSError) as exc:
+            log.warning("choice review %s: remember file: %s", review.id, exc)
+            emit = self._changeset_emitter(review.run_id, review.step_id)
+            emit("run.step.log", {"stream": "error", "line": f"{review.label}: {exc}"})
+            return None
+
+    def _forget(self, run_id: str, album: str | None, steps: set[str] | None) -> None:
+        """Take back what undone decisions remembered (CHOICE-MEMORY-4): one album's from
+        ``steps`` on, or (``None``) every one in the run."""
+        for review in self.choices.chosen(run_id, album):
+            if (steps is not None and review.step_id not in steps) or review.remembered is None:
+                continue
+            if self._remember(review, review.remembered, -1) is not None:
+                review.remembered = None
+                self.choices.release(review)
 
     def _learn(self, review: ChoiceReview, values: dict[str, Any]) -> list[str]:
         """TAGS-CHOOSE-10: the album's rank_by values no rule matched get a rule setting
@@ -1564,7 +1596,10 @@ class Worker:
                     "skipped_files": list(one.skipped_files),
                 }
             elif isinstance(run_id, str):
-                result = undo_run(run_id, ctx).as_json()
+                undone = undo_run(run_id, ctx)
+                result = undone.as_json()
+                if undone.stopped is None:
+                    self._forget(run_id, None, None)
             else:
                 raise UndoError("an undo job needs entry_id or run_id")
         except Exception as exc:
@@ -1636,6 +1671,7 @@ class Worker:
         except (ReopenError, KeyError, UndoError) as exc:
             self._finish_job(job, "failed", str(exc), result)
             return
+        self._forget(run_id, album, steps)
         decision = p.get("decision_id")
         if isinstance(decision, str):
             AppDecisions(self.db).mark_reopened(decision)
@@ -2413,3 +2449,18 @@ def _ai_source(review: ChoiceReview, rank: object) -> str:
     if not any(s.rank == rank for s in review.ai.suggestions):
         return ""
     return f"AI suggestion from {review.ai.provider} ({review.ai.model}), "
+
+
+def _remember_label(
+    review: ChoiceReview, label: str, option: object, values: dict[str, Any] | None
+) -> str:
+    """What a decision is remembered as: the option's label, or a custom decision's value
+    of the remembered field (CHOICE-MEMORY-4)."""
+    field = review.remember.field if review.remember is not None else None
+    if option == CUSTOM and field is not None and values:
+        value = values.get(field)
+        if isinstance(value, list):
+            return ", ".join(str(v) for v in value)  # pyright: ignore[reportUnknownArgumentType, reportUnknownVariableType]
+        if value not in (None, ""):
+            return str(value)
+    return label

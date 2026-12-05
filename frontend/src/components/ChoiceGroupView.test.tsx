@@ -18,6 +18,8 @@ function offer(key: string, label: string): S["ChoiceOffer"] {
     rule: true,
     from_ai: false,
     matched: 1,
+    current: false,
+    remembered: 0,
   };
 }
 

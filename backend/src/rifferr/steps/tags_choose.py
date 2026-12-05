@@ -9,12 +9,14 @@ worker's ``choice_apply`` job). Options are data: no code runs, so no trust is n
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator, model_validator
 
 from rifferr.backends.base import BackendCapabilities, LibraryBackend, QueryError, TemplateError
+from rifferr.choice_memory import Counts, favourite, load_memory, lookup
 from rifferr.choice_rules import (
     RulesError,
     RulesFile,
@@ -42,6 +44,7 @@ from rifferr.core.choices import (
     CustomKind,
     LearnSettings,
     MatchedTrack,
+    RememberSettings,
     SuggestMode,
     SuggestOption,
     SuggestRule,
@@ -100,6 +103,30 @@ class ChoiceAIParams(BaseModel):
     mode: SuggestMode | None = Field(
         default=None, description="off | unsure | always; Settings can override it"
     )
+
+
+class Remember(BaseModel):
+    """Where decisions are remembered (F-CHOICE-MEMORY CHOICE-MEMORY-3)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    file: str = Field(description="A YAML file under the profile's rules/ folder")
+    by: FieldName | None = Field(
+        default=None, description="Album field to remember by (default: group_by)"
+    )
+    when: str | None = Field(
+        default=None,
+        min_length=1,
+        description="Backend query; albums that don't match are neither remembered nor looked up",
+    )
+
+    @field_validator("file")
+    @classmethod
+    def _relative(cls, value: str) -> str:
+        problem = script_path_problem(value)
+        if problem:
+            raise ValueError(problem.replace("scripts/", "rules/"))
+        return value
 
 
 class ShowTracks(BaseModel):
@@ -194,6 +221,19 @@ class TagsChooseParams(BaseModel):
         pattern=LINK_LIST_PATTERN,
         description="A list of the profile's choices.search_links shown as search buttons on "
         "each card (SEARCH-LINKS-4); unset: none",
+    )
+    offer_unchanged: bool = Field(
+        default=False,
+        description="Offer options that would change nothing, marked current (CHOICE-MEMORY-1)",
+    )
+    remember: Remember | None = Field(
+        default=None,
+        description="Remember each decision by an album field and suggest it next time "
+        "(CHOICE-MEMORY-3)",
+    )
+    group_default: bool = Field(
+        default=False,
+        description="The review tab starts grouped by group_by (CHOICE-MEMORY-9)",
     )
 
     @field_validator("options_from")
@@ -309,10 +349,12 @@ def rule_offers(
     backend: LibraryBackend,
     rank_by: str | None,
     taken: set[str],
+    keep: Callable[[str], bool] | None = None,
 ) -> tuple[list[ChoiceOffer], list[str]]:
     """Rules that match the album, ranked by how many ``rank_by`` values each matches
     (ties keep file order), then fallback options for values no rule matched
-    (TAGS-CHOOSE-8, -9). Also returns those unmatched values."""
+    (TAGS-CHOOSE-8, -9). Also returns those unmatched values. A rule that would change
+    nothing is offered, marked current, only when ``keep(label)`` (CHOICE-MEMORY-1)."""
     values = rank_values(album, rank_by) if rank_by is not None else []
     matched: set[str] = set()
     ranked: list[tuple[int, int, ChoiceOffer]] = []
@@ -336,7 +378,8 @@ def rule_offers(
         if count == 0 or rule.label in taken:
             continue
         result = _run(list(rule.actions), album, backend)
-        if result.error is not None or not result.diffs():
+        unchanged = not result.diffs()
+        if result.error is not None or (unchanged and not (keep and keep(rule.label))):
             continue
         offer = ChoiceOffer(
             key=f"r{index}",
@@ -346,6 +389,7 @@ def rule_offers(
             rule=True,
             description=rule.description,
             matched=count,
+            current=unchanged,
         )
         ranked.append((count, len(ranked), offer))
     unmatched = [v for v in values if v not in matched]
@@ -368,7 +412,8 @@ def rule_offers(
                 result = _run(actions, album, backend)
             except ValueError as exc:
                 raise StepFailure(f"rules file fallback actions: {exc}") from None
-            if result.error is not None or not result.diffs():
+            unchanged = not result.diffs()
+            if result.error is not None or (unchanged and not (keep and keep(choice))):
                 continue
             offer = ChoiceOffer(
                 key=f"f{index}",
@@ -377,6 +422,7 @@ def rule_offers(
                 preview=_preview(result),
                 rule=True,
                 matched=count,
+                current=unchanged,
             )
             ranked.append((count, len(ranked), offer))
     ranked.sort(key=lambda r: (-r[0], r[1]))
@@ -412,6 +458,15 @@ class TagsChooseStep:
                     f"in choices.search_links (it has: {', '.join(sorted(lists.link_lists()))}); "
                     "the cards show no search links"
                 )
+        memory: dict[str, Counts] | None = None
+        if params.remember is not None:  # CHOICE-MEMORY-3, read once per step
+            if ctx.profile_dir is None:
+                raise StepFailure("this run has no profile folder to read remembered choices from")
+            try:
+                path = resolve_rules(ctx.profile_dir, params.remember.file, must_exist=False)
+                memory = load_memory(path)
+            except RulesError as exc:
+                raise StepFailure(str(exc)) from None
         track_queries = _track_queries(params.show_tracks, backend)
         asked = applied = skipped = 0
         choices: list[dict[str, Any]] = []
@@ -421,7 +476,7 @@ class TagsChooseStep:
             try:
                 if params.query is not None and not _matches(backend, params.query, album):
                     continue
-                outcome = await self._album(ctx, params, rules, album, track_queries)
+                outcome = await self._album(ctx, params, rules, memory, album, track_queries)
             except (QueryError, TemplateError) as exc:
                 ctx.fail_target(album.id, str(exc))
                 continue
@@ -450,6 +505,7 @@ class TagsChooseStep:
         ctx: StepContext,
         params: TagsChooseParams,
         rules: RulesFile | None,
+        memory: dict[str, Counts] | None,
         album: AlbumSnapshot,
         track_queries: list[tuple[str | None, str]],
     ) -> dict[str, Any] | None:
@@ -457,6 +513,14 @@ class TagsChooseStep:
         offers = _Offers()
         suggested: str | None = None
         known_actions: list[dict[str, Any]] = []
+        remember = _remember(params, rules, memory, album, backend)
+        counts: Counts = {}
+        if remember is not None and memory is not None:
+            counts = lookup(memory, remember.value)
+
+        def keep(option_label: str) -> bool:  # CHOICE-MEMORY-1, -5
+            return params.offer_unchanged or option_label in counts
+
         for index, option in enumerate(params.options):  # TAGS-CHOOSE-1
             changes = False
             preview: list[ChoicePreview] = []
@@ -474,7 +538,7 @@ class TagsChooseStep:
             if option.label == params.known_name_option:
                 known_actions = _dump(list(option.actions))
                 remembers = known_name_value(params, album)
-            if not changes and remembers is None:
+            if not changes and remembers is None and not keep(option.label):
                 continue
             offers.add(
                 ChoiceOffer(
@@ -483,6 +547,7 @@ class TagsChooseStep:
                     actions=_dump(list(option.actions)),
                     preview=preview,
                     remembers=remembers,
+                    current=not changes and remembers is None,
                 )
             )
             if (
@@ -493,13 +558,28 @@ class TagsChooseStep:
                 suggested = key
         unmatched: list[str] = []
         if rules is not None:
-            ranked, unmatched = rule_offers(rules, album, backend, params.rank_by, offers.labels)
+            ranked, unmatched = rule_offers(
+                rules, album, backend, params.rank_by, offers.labels, keep
+            )
             for offer in ranked:
                 offers.add(offer)
             if suggested is None and ranked:
                 suggested = ranked[0].key
+        if counts:  # CHOICE-MEMORY-5: every remembered option, the favourite preselected
+            assert remember is not None
+            for offer in _remembered_offers(counts, offers.labels, rules, remember, album, backend):
+                offers.add(offer)
+            offers.offers = [
+                o.model_copy(update={"remembered": counts[o.label]}) if o.label in counts else o
+                for o in offers.offers
+            ]
+            best = favourite(counts)
+            suggested = next((o.key for o in offers.offers if o.label == best), suggested)
         album_label = label(album)
-        if not offers.offers and (not params.custom or params.when_none == "skip"):
+        changing = [o for o in offers.offers if not o.current]
+        if (not offers.offers and not params.custom) or (
+            not changing and params.when_none == "skip"  # CHOICE-MEMORY-2
+        ):
             ctx.log(f"{album.id}: no option changes anything", target=album.id)
             return None
         record: dict[str, Any] = {
@@ -511,6 +591,7 @@ class TagsChooseStep:
             params.when_single == "auto"
             and len(offers.offers) == 1
             and not params.custom
+            and not offers.offers[0].current
             and offers.offers[0].remembers is None  # remembering a name is the person's call
         ):
             only = offers.offers[0]  # TAGS-CHOOSE-7
@@ -554,6 +635,11 @@ class TagsChooseStep:
         if params.ai is not None and ctx.ai_configured:
             ai_input = _ai_input(params, params.ai, rules, album, album_label, message, shown,
                                  offers.offers)  # fmt: skip
+            if counts:  # CHOICE-MEMORY-8a
+                assert remember is not None
+                ai_input = ai_input.model_copy(
+                    update={"remembered": dict(counts), "remembered_by": remember.by}
+                )
             if _auto(ctx, params.ai, ai_input):
                 ai = await _ask(ctx, ai_input, album.id)
         matched = _matched_tracks(backend, album, track_queries)
@@ -587,11 +673,81 @@ class TagsChooseStep:
                 matched_more=matched.more,
                 matched_all=matched.all,
                 matched_facts=matched.facts,
+                remember=remember,
             )
         )
         if ai is not None:
             record["ai_suggestions"] = [x.label for x in ai.suggestions]
         return {**record, "review_id": review_id, "chosen": None, "decided_by": None}
+
+
+def _remember(
+    params: TagsChooseParams,
+    rules: RulesFile | None,
+    memory: dict[str, Counts] | None,
+    album: AlbumSnapshot,
+    backend: LibraryBackend,
+) -> RememberSettings | None:
+    """Where this album's decision is remembered, if at all (CHOICE-MEMORY-3)."""
+    spec = params.remember
+    if spec is None or memory is None:
+        return None
+    by = spec.by or params.group_by
+    value = _group_value(album.fields.get(by))
+    if value is None or (spec.when is not None and not _matches(backend, spec.when, album)):
+        return None
+    target = rules.target if rules is not None and rules.target is not None else None
+    field = target or (params.custom[0] if params.custom else None)
+    return RememberSettings(
+        file=spec.file,
+        by=by,
+        value=value,
+        field=field,
+        total=sum(lookup(memory, value).values()),
+    )
+
+
+def _remembered_offers(
+    counts: Counts,
+    taken: set[str],
+    rules: RulesFile | None,
+    remember: RememberSettings,
+    album: AlbumSnapshot,
+    backend: LibraryBackend,
+) -> list[ChoiceOffer]:
+    """Remembered labels no option offers yet: a rules-file rule by that label, or else
+    the label set as a custom value (CHOICE-MEMORY-5)."""
+    out: list[ChoiceOffer] = []
+    for index, name in enumerate(counts):
+        if name in taken:
+            continue
+        rule = next((r for r in rules.rules if r.label == name), None) if rules else None
+        if rule is not None:
+            actions = _dump(list(rule.actions))
+        elif remember.field is not None:
+            field = remember.field
+            text = backend.escape_template(name)
+            value: Any = (
+                [text] if _custom_kind(backend, field, album.fields.get(field)) == "list" else text
+            )
+            actions = [{"set": {field: value}}]
+        else:
+            continue
+        result = _run(actions, album, backend)
+        if result.error is not None:
+            continue
+        out.append(
+            ChoiceOffer(
+                key=f"m{index}",
+                label=name,
+                actions=actions,
+                preview=_preview(result),
+                rule=rule is not None,
+                description=rule.description if rule is not None else None,
+                current=not result.diffs(),
+            )
+        )
+    return out
 
 
 def _track_queries(

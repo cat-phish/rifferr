@@ -29,6 +29,7 @@ from rifferr.core.choices import (
     CustomField,
     LearnSettings,
     MatchedTrack,
+    RememberSettings,
 )
 from rifferr.core.covers import CoverQuery, RankedCandidate
 from rifferr.core.files import BusyFolder, CleanupChoice, CleanupEntry, CleanupOptions
@@ -289,6 +290,7 @@ class ChoiceRequest:
     matched_facts: list[str] = field(default_factory=list[str])
     artist: str | None = None
     link_list: str | None = None
+    remember: RememberSettings | None = None  # F-CHOICE-MEMORY CHOICE-MEMORY-3
 
 
 #: The engine's side of ``ctx.request_choice``: request -> review id.

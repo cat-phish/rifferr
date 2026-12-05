@@ -143,6 +143,7 @@ export function ChoiceReviewView({ review }: { review: ChoiceReview }) {
                         matches {o.matched} values
                       </Text>
                     )}
+                    <OptionMarks offer={o} total={review.remember?.total ?? 0} />
                   </Group>
                 }
               />
@@ -278,6 +279,31 @@ export function ChoiceReviewView({ review }: { review: ChoiceReview }) {
         </>
       )}
     </Stack>
+  );
+}
+
+/** "current" when the option changes nothing, and how often it was chosen before for the
+ * album's remembered value (F-CHOICE-MEMORY CHOICE-MEMORY-1, -5). */
+export function OptionMarks({
+  offer,
+  total,
+}: {
+  offer: { current?: boolean; remembered?: number };
+  total: number;
+}) {
+  return (
+    <>
+      {offer.current && (
+        <Badge size="xs" variant="outline" color="gray" data-testid="choice-current">
+          current
+        </Badge>
+      )}
+      {(offer.remembered ?? 0) > 0 && (
+        <Text size="xs" c="dimmed" data-testid="choice-remembered">
+          remembered {offer.remembered} of {Math.max(total, offer.remembered ?? 0)}
+        </Text>
+      )}
+    </>
   );
 }
 

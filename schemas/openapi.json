@@ -1947,6 +1947,12 @@
             "title": "Actions",
             "type": "array"
           },
+          "current": {
+            "default": false,
+            "description": "Changes nothing: the album already has it (offer_unchanged, CHOICE-MEMORY-1)",
+            "title": "Current",
+            "type": "boolean"
+          },
           "description": {
             "anyOf": [
               {
@@ -1986,6 +1992,12 @@
             },
             "title": "Preview",
             "type": "array"
+          },
+          "remembered": {
+            "default": 0,
+            "description": "How often this was chosen for the album's remember value (CHOICE-MEMORY-5)",
+            "title": "Remembered",
+            "type": "integer"
           },
           "remembers": {
             "anyOf": [
@@ -2383,6 +2395,28 @@
             "title": "Profile",
             "type": "string"
           },
+          "remember": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RememberSettings"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "remembered": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The label the decision added to the remember file; cleared when it is undone (CHOICE-MEMORY-4)",
+            "title": "Remembered"
+          },
           "run_id": {
             "title": "Run Id",
             "type": "string"
@@ -2695,6 +2729,26 @@
             },
             "title": "Rank Values",
             "type": "array"
+          },
+          "remembered": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Earlier decisions for the album's remember value (CHOICE-MEMORY-8a)",
+            "title": "Remembered",
+            "type": "object"
+          },
+          "remembered_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The field remembered by",
+            "title": "Remembered By"
           },
           "rules": {
             "items": {
@@ -8878,6 +8932,52 @@
           "albums"
         ],
         "title": "RecentImport",
+        "type": "object"
+      },
+      "RememberSettings": {
+        "additionalProperties": false,
+        "description": "Where a decision is remembered (CHOICE-MEMORY-3, -4).",
+        "properties": {
+          "by": {
+            "description": "The album field remembered by",
+            "title": "By",
+            "type": "string"
+          },
+          "field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The custom field whose value names a custom decision",
+            "title": "Field"
+          },
+          "file": {
+            "description": "Relative to the profile's rules/ folder",
+            "title": "File",
+            "type": "string"
+          },
+          "total": {
+            "default": 0,
+            "description": "Decisions remembered for this value so far",
+            "title": "Total",
+            "type": "integer"
+          },
+          "value": {
+            "description": "The album's value of that field",
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "by",
+          "value"
+        ],
+        "title": "RememberSettings",
         "type": "object"
       },
       "ReopenBody": {

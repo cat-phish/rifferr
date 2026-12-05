@@ -69,6 +69,8 @@ class ChoiceSuggestTask:
             sent.append(f"field {inp.rank_by}")
         if inp.guidance:
             sent.append(f"guidance file {inp.guidance}")
+        if inp.remembered:
+            sent.append(f"earlier choices for the same {inp.remembered_by or 'value'}")
         return list(dict.fromkeys(sent))
 
     def files(self, inp: ChoiceSuggestInput) -> Mapping[str, str]:
@@ -91,6 +93,12 @@ class ChoiceSuggestTask:
         if fields:
             parts.append(
                 "Album data:\n" + "\n".join(f"- {k}: {_values(v)}" for k, v in fields.items())
+            )
+        if inp.remembered:  # CHOICE-MEMORY-8a
+            earlier = ", ".join(f"{k} {v}" for k, v in inp.remembered.items())
+            parts.append(
+                f"The person's earlier choices for albums with the same "
+                f"{inp.remembered_by or 'value'}: {earlier}"
             )
         if inp.options:
             offered = []

@@ -2658,6 +2658,12 @@
           "title": "Group By",
           "type": "string"
         },
+        "group_default": {
+          "default": false,
+          "description": "The review tab starts grouped by group_by (CHOICE-MEMORY-9)",
+          "title": "Group Default",
+          "type": "boolean"
+        },
         "known_name": {
           "anyOf": [
             {
@@ -2703,6 +2709,12 @@
           "description": "Shown for each album: a beets template",
           "title": "Message",
           "x-rifferr-template": true
+        },
+        "offer_unchanged": {
+          "default": false,
+          "description": "Offer options that would change nothing, marked current (CHOICE-MEMORY-1)",
+          "title": "Offer Unchanged",
+          "type": "boolean"
         },
         "on_reject": {
           "default": "stop",
@@ -2759,6 +2771,18 @@
           "default": null,
           "description": "List field: rules are ranked by how many of its values they match",
           "title": "Rank By"
+        },
+        "remember": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/With_tags_choose__Remember"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Remember each decision by an album field and suggest it next time (CHOICE-MEMORY-3)"
         },
         "search_links": {
           "anyOf": [
@@ -3688,6 +3712,49 @@
         "move"
       ],
       "title": "MoveAction",
+      "type": "object"
+    },
+    "With_tags_choose__Remember": {
+      "additionalProperties": false,
+      "description": "Where decisions are remembered (F-CHOICE-MEMORY CHOICE-MEMORY-3).",
+      "properties": {
+        "by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Album field to remember by (default: group_by)",
+          "title": "By"
+        },
+        "file": {
+          "description": "A YAML file under the profile's rules/ folder",
+          "title": "File",
+          "type": "string"
+        },
+        "when": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Backend query; albums that don't match are neither remembered nor looked up",
+          "title": "When"
+        }
+      },
+      "required": [
+        "file"
+      ],
+      "title": "Remember",
       "type": "object"
     },
     "With_tags_choose__ReplaceAction": {

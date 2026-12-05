@@ -808,6 +808,7 @@ class Engine:
             matched_facts=list(request.matched_facts),
             artist=request.artist,
             link_list=request.link_list,
+            remember=request.remember,
             created_at=self.clock.now(),
             ai_input=request.ai_input,
         )

@@ -1358,6 +1358,17 @@ class AppChoiceReviews:
         rows = self._conn.execute(sql + " ORDER BY created_at, id", args).fetchall()
         return [ChoiceReview.model_validate_json(r["body"]) for r in rows]
 
+    def chosen(self, run_id: str, album_id: str | None = None) -> list[ChoiceReview]:
+        """The run's reviews (or one album's) that were decided with ``choose``."""
+        sql, args = (
+            "SELECT body FROM choice_reviews WHERE state = 'chosen' AND run_id = ?",
+            [run_id],
+        )
+        if album_id is not None:
+            sql, args = sql + " AND album_id = ?", [*args, album_id]
+        rows = self._conn.execute(sql + " ORDER BY created_at, id", args).fetchall()
+        return [ChoiceReview.model_validate_json(r["body"]) for r in rows]
+
     def claim(self, review_id: str, job: str) -> ChoiceReview:
         """Reserve a pending review for one decision. Raises ``KeyError`` (unknown),
         ``ChoiceResolvedError`` (not pending) or ``ChoiceBusyError`` (claimed)."""

@@ -2949,6 +2949,12 @@ export interface components {
                 [key: string]: unknown;
             }[];
             /**
+             * Current
+             * @description Changes nothing: the album already has it (offer_unchanged, CHOICE-MEMORY-1)
+             * @default false
+             */
+            current: boolean;
+            /**
              * Description
              * @description The rule's own description (AI-SUGGEST-3)
              */
@@ -2974,6 +2980,12 @@ export interface components {
             matched: number;
             /** Preview */
             preview?: components["schemas"]["ChoicePreview"][];
+            /**
+             * Remembered
+             * @description How often this was chosen for the album's remember value (CHOICE-MEMORY-5)
+             * @default 0
+             */
+            remembered: number;
             /**
              * Remembers
              * @description Choosing this option also adds this name to the artist-name rules (TAGS-CHOOSE-13)
@@ -3123,6 +3135,12 @@ export interface components {
             options: components["schemas"]["ChoiceOffer"][];
             /** Profile */
             profile: string;
+            remember?: components["schemas"]["RememberSettings"] | null;
+            /**
+             * Remembered
+             * @description The label the decision added to the remember file; cleared when it is undone (CHOICE-MEMORY-4)
+             */
+            remembered?: string | null;
             /** Run Id */
             run_id: string;
             /**
@@ -3239,6 +3257,18 @@ export interface components {
             rank_by?: string | null;
             /** Rank Values */
             rank_values?: string[];
+            /**
+             * Remembered
+             * @description Earlier decisions for the album's remember value (CHOICE-MEMORY-8a)
+             */
+            remembered?: {
+                [key: string]: number;
+            };
+            /**
+             * Remembered By
+             * @description The field remembered by
+             */
+            remembered_by?: string | null;
             /** Rules */
             rules?: components["schemas"]["SuggestRule"][];
             /** Shown */
@@ -5764,6 +5794,38 @@ export interface components {
             state: "queued" | "running" | "waiting_review" | "succeeded" | "failed" | "cancelled";
             /** Workflow */
             workflow: string | null;
+        };
+        /**
+         * RememberSettings
+         * @description Where a decision is remembered (CHOICE-MEMORY-3, -4).
+         */
+        RememberSettings: {
+            /**
+             * By
+             * @description The album field remembered by
+             */
+            by: string;
+            /**
+             * Field
+             * @description The custom field whose value names a custom decision
+             */
+            field?: string | null;
+            /**
+             * File
+             * @description Relative to the profile's rules/ folder
+             */
+            file: string;
+            /**
+             * Total
+             * @description Decisions remembered for this value so far
+             * @default 0
+             */
+            total: number;
+            /**
+             * Value
+             * @description The album's value of that field
+             */
+            value: string;
         };
         /** ReopenBody */
         ReopenBody: {

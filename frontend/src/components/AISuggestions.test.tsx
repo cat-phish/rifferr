@@ -79,6 +79,8 @@ function review(over: Partial<S["ChoiceReview"]> = {}): S["ChoiceReview"] {
         rule: true,
         from_ai: false,
         matched: 1,
+        current: false,
+        remembered: 0,
       },
     ],
     suggested: "r0",
@@ -116,6 +118,8 @@ const withAI = () =>
         rule: true,
         from_ai: true,
         matched: 0,
+        current: false,
+        remembered: 0,
       },
     ],
   });
