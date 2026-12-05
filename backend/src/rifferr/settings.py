@@ -187,6 +187,42 @@ class SearchLinksSection:
             del data["choices"]
 
 
+class ReviewCardSettings(BaseModel):
+    """The Review cards section: ``choices.group_when`` (F-CHOICE-GROUPS CHOICE-GROUPS-15)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    group_when: str | None = Field(default=None, min_length=1)
+
+
+@dataclass(frozen=True)
+class ReviewCardsSection:
+    """``choices.group_when``; touches no other ``choices`` key."""
+
+    id: str = "review_cards"
+    title: str = "Review cards"
+    model: type[BaseModel] = ReviewCardSettings
+
+    def read(self, profile: Profile) -> BaseModel:
+        return ReviewCardSettings(group_when=profile.choices.group_when)
+
+    def write(self, data: Any, value: BaseModel) -> None:
+        from ruamel.yaml.comments import CommentedMap
+
+        assert isinstance(value, ReviewCardSettings)
+        choices = data.get("choices")
+        if not isinstance(choices, CommentedMap):
+            choices = CommentedMap()
+        if value.group_when is not None:
+            choices["group_when"] = value.group_when
+        elif "group_when" in choices:
+            del choices["group_when"]
+        if choices:
+            data["choices"] = choices
+        elif "choices" in data:
+            del data["choices"]
+
+
 @dataclass(frozen=True)
 class ScriptsSection:
     """``scripts`` in ``profile.yaml``: switched from the Scripts page, not the Settings
@@ -247,7 +283,9 @@ def library_commands_hash(commands: list[LibraryCommand]) -> str:
     return hashlib.sha256(f"rifferr library-commands v1\n{payload}".encode()).hexdigest()
 
 
-SECTIONS: dict[str, SettingsSection] = {s.id: s for s in [AISection(), SearchLinksSection()]}
+SECTIONS: dict[str, SettingsSection] = {
+    s.id: s for s in [AISection(), SearchLinksSection(), ReviewCardsSection()]
+}
 
 
 def section_hashes(profile: Profile) -> dict[str, str]:

@@ -33,6 +33,7 @@ type FieldErrors = Record<string, string>;
 const SECTION_VIEWS: Record<string, ComponentType<SectionProps>> = {
   ai: AISection,
   search_links: SearchLinksSection,
+  review_cards: ReviewCardsSection,
 };
 
 interface SectionProps {
@@ -1108,5 +1109,46 @@ function LinkListCard({
         </Group>
       </Stack>
     </Card>
+  );
+}
+
+/** `choices.group_when` (F-CHOICE-GROUPS CHOICE-GROUPS-15). */
+function ReviewCardsSection({ profile, section }: SectionProps) {
+  const ed = useEditor(profile, section);
+  const values = ed.values;
+  if (ed.loaded.error) return <Alert color="red">{ed.loaded.error.message}</Alert>;
+  if (!values) return <Text size="sm">Loading…</Text>;
+  return (
+    <Stack data-testid="settings-review-cards">
+      <TextInput
+        label="Group only albums matching"
+        description={
+          <>
+            A beets{" "}
+            <a
+              href="https://beets.readthedocs.io/en/stable/reference/query.html"
+              target="_blank"
+              rel="noreferrer"
+            >
+              query
+            </a>
+            . On the review page, albums that don&apos;t match always get their own card instead of
+            joining a group. For example <Code>^albumkind::.</Code> keeps Split and Collaboration
+            albums apart. A <Code>tags.choose</Code> step&apos;s own <Code>group_when</Code> wins;
+            empty: every album can be grouped.
+          </>
+        }
+        placeholder="^albumkind::."
+        value={typeof values.group_when === "string" ? values.group_when : ""}
+        error={ed.errors.group_when}
+        onChange={(ev) => {
+          ed.set({
+            ...values,
+            group_when: ev.currentTarget.value === "" ? null : ev.currentTarget.value,
+          });
+        }}
+      />
+      <SaveBar ed={ed} />
+    </Stack>
   );
 }

@@ -11,6 +11,7 @@ import pytest
 
 from rifferr.choice_rules import load_rules
 from rifferr.core.choices import MATCHED_TRACKS_MAX
+from rifferr.profile_store import config_root
 from rifferr.steps.tags_choose import TagsChooseParams
 from tests.worker.conftest import wf
 from tests.worker.test_gates import RUN, serving
@@ -65,6 +66,67 @@ def test_CHOICE_GROUPS_1_group_by_defaults_to_albumartist() -> None:
     assert TagsChooseParams.model_validate(
         {"custom": ["genres"], "group_by": "label"}
     ).group_by == ("label")
+
+
+# -- CHOICE-GROUPS-15/16: group_when keeps albums out of groups -----------------------
+
+
+def profile_group_when(query: str) -> None:
+    path = config_root() / "profiles" / "main" / "profile.yaml"
+    path.write_text(path.read_text() + f"choices:\n  group_when: '{query}'\n")
+
+
+def kinds(h: ChooseHarness) -> None:
+    genre_albums(h, ("B", "Bad Religion", ["Punk"]))
+    h.album_with(
+        "A", [{"title": "a"}], albumartist="Collaboration", albumkind="collab",
+        subgenres=["Punk"], genres=[],
+    )  # fmt: skip
+
+
+async def test_CHOICE_GROUPS_15_a_step_query_stores_unmatched_albums_ungrouped(
+    h: ChooseHarness,
+) -> None:
+    kinds(h)
+    a, b = await waiting_all(h, bucket(", group_when: '^albumkind::.'"), 2)
+    assert (a.grouped, a.group_value) == (False, "Collaboration")
+    assert b.grouped is True
+
+
+async def test_CHOICE_GROUPS_15_the_profile_default_applies(h: ChooseHarness) -> None:
+    kinds(h)
+    profile_group_when("^albumkind::.")
+    a, b = await waiting_all(h, bucket(), 2)
+    assert (a.grouped, b.grouped) == (False, True)
+
+
+async def test_CHOICE_GROUPS_15_the_step_overrides_the_profile(h: ChooseHarness) -> None:
+    kinds(h)
+    profile_group_when("^albumkind::.")
+    a, b = await waiting_all(h, bucket(", group_when: 'albumartist:Bad'"), 2)
+    assert (a.grouped, b.grouped) == (False, True)
+
+
+async def test_CHOICE_GROUPS_15_an_empty_step_value_turns_the_default_off(
+    h: ChooseHarness,
+) -> None:
+    kinds(h)
+    profile_group_when("^albumkind::.")
+    a, b = await waiting_all(h, bucket(", group_when: ''"), 2)
+    assert (a.grouped, b.grouped) == (True, True)
+
+
+async def test_CHOICE_GROUPS_15_no_group_when_groups_everything(h: ChooseHarness) -> None:
+    kinds(h)
+    a, b = await waiting_all(h, bucket(), 2)
+    assert (a.grouped, b.grouped) == (True, True)
+
+
+async def test_CHOICE_GROUPS_16_a_bad_query_fails_the_album(h: ChooseHarness) -> None:
+    kinds(h)
+    h.submit(bucket(", group_when: 'bare'"))
+    await h.until(lambda: h.state() == "failed")
+    assert "bare" in " ".join(str(e.data) for e in h.events())
 
 
 # -- CHOICE-GROUPS-6: grouped decisions run per album -----------------------------------

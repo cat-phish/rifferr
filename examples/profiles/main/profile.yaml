@@ -26,6 +26,11 @@ ai:
       model: gpt-4.1-mini            # change to your model
       api_key: openai_key          # a name from `secrets`, never the key itself
 choices:
+  # Review cards: only albums matching this beets query join a "Group by albumartist"
+  # card. Split, Collaboration, Soundtrack and Compilation albums share one album artist
+  # across unrelated acts, so each gets its own card. Steps without their own `remember.when`
+  # also leave these albums out of artist memory (CHOICE-GROUPS-15, CHOICE-MEMORY-3).
+  group_when: "^albumkind::."
   search_links:
     artist:
       - name: Discogs

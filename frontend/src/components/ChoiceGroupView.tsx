@@ -31,7 +31,8 @@ const CUSTOM = "custom";
 
 /** Choice items of one step grouped by their `group_by` value (F-CHOICE-GROUPS
  * CHOICE-GROUPS-3): one entry per distinct value, ordered by each group's oldest review.
- * Values compare exactly; an empty value is a group of its own (`value: null`). */
+ * Values compare exactly; an empty value is a group of its own (`value: null`), and a
+ * review stored `grouped: false` is always alone (CHOICE-GROUPS-15). */
 export type ChoiceGroup = { value: string | null; items: QueueItem[] };
 
 export function groupChoices(items: readonly QueueItem[]): ChoiceGroup[] {
@@ -39,7 +40,13 @@ export function groupChoices(items: readonly QueueItem[]): ChoiceGroup[] {
   const sorted = [...items].sort((a, b) => a.created_at.localeCompare(b.created_at));
   for (const item of sorted) {
     const value = item.choice_review?.group_value ?? null;
-    const key = value === null ? "\u0000" : `v:${value}`;
+    // CHOICE-GROUPS-15: an album outside group_when is always a group of one
+    const key =
+      item.choice_review?.grouped === false
+        ? `id:${item.id}`
+        : value === null
+          ? "\u0000"
+          : `v:${value}`;
     const group = groups.get(key) ?? { value, items: [] };
     group.items.push(item);
     groups.set(key, group);

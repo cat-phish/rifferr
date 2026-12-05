@@ -39,7 +39,10 @@ and asks again about holiday albums.
 - CHOICE-MEMORY-3: A `tags.choose` step MAY set `remember: {file, by, when?}`. `file` is a
   YAML file under the profile's `rules/` folder (same path rules as `rules`, TAGS-CHOOSE
   security). `by` is an album field (default: the step's `group_by`). `when` is an optional
-  beets query; albums that don't match it are neither remembered nor looked up.
+  beets query; albums that don't match it are neither remembered nor looked up. When `when`
+  is unset it MUST default to the step's effective `group_when` (CHOICE-GROUPS-15), so the
+  albums kept out of groups are also kept out of memory (amended 2026-12-04, approved by the
+  author).
 - CHOICE-MEMORY-4: When a review of an album matching `when` is decided with `choose`
   (one album or a group card), the step MUST add one to the count of `<by value>` →
   `<option label>` in `file` (custom values are recorded by their values) and move that

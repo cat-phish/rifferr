@@ -80,6 +80,7 @@ async def test_SETTINGS_1_sections(api: Api) -> None:
     assert r.json() == [
         {"id": "ai", "title": "AI"},
         {"id": "search_links", "title": "Search links"},
+        {"id": "review_cards", "title": "Review cards"},
     ]
     assert (await api.client.get("/api/profiles/main/settings/nope")).status_code == 404
 

@@ -48,6 +48,7 @@ function review(
     group_by: "albumartist",
     group_value: artist,
     matched_all: false,
+    grouped: true,
     matched_more: 0,
     state: "pending",
     created_at: `2026-11-28T12:00:0${id.slice(1)}Z`,
@@ -118,6 +119,18 @@ test("CHOICE_GROUPS_3 groups by value, oldest first; empty is its own group", ()
     [null, 1],
     ["bad religion", 1],
   ]);
+});
+
+test("CHOICE_GROUPS_15 an ungrouped review is always its own group", () => {
+  const groups = groupChoices(
+    [
+      review("c1", "Collaboration", [], { grouped: false }),
+      review("c2", "Collaboration", [], { grouped: false }),
+      review("c3", null, [], { grouped: false }),
+      review("c4", null, []),
+    ].map(item),
+  );
+  expect(groups.map((g) => g.items.map((i) => i.id))).toEqual([["c1"], ["c2"], ["c3"], ["c4"]]);
 });
 
 test("CHOICE_GROUPS_5 options are the union, most albums first, suggestion by majority", () => {

@@ -3190,6 +3190,12 @@ export interface components {
              * @description The album's group_by value when the review was created
              */
             group_value?: string | null;
+            /**
+             * Grouped
+             * @description False: the album didn't match group_when and always gets its own card (CHOICE-GROUPS-15)
+             * @default true
+             */
+            grouped: boolean;
             /** Id */
             id: string;
             /**

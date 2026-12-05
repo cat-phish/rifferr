@@ -550,7 +550,7 @@ def _profile_yaml() -> Path:
 async def test_SETTINGS_9_each_job_records_its_settings_hashes(h: Harness) -> None:
     gate = await h.waiting()
     (started,) = h.events("run.started")
-    assert set(started.data["settings"]) == {"ai", "search_links"}
+    assert set(started.data["settings"]) == {"ai", "search_links", "review_cards"}
     await h.supervisor.decide_gate(gate.id, "continue", by="ui")
     await h.until(lambda: h.state() == "succeeded")
     (resumed,) = h.events("run.resumed")

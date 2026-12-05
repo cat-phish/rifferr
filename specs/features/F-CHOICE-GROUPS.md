@@ -93,6 +93,19 @@ Matching tracks on a choice card (amends S-TAGS-CHOOSE as TAGS-CHOOSE-14)
   majority's Collaboration to a group without seeing that an album suggested otherwise
   (2026-12-04).
 
+Keeping albums out of groups (added 2026-12-04, approved by the author)
+- CHOICE-GROUPS-15: A `tags.choose` step MAY set `group_when: <beets album query>`, and a
+  profile MAY set `choices.group_when` as the default for every `tags.choose` step. The
+  step's value wins; a step's `group_when: ""` turns the profile default off. The query MUST
+  be evaluated when the review is created, with album facts (ALBUM-FACTS-3), and the result
+  stored on the review (`grouped`). An album that doesn't match MUST always show as its own
+  ordinary card: never in a group card, and never in the "(no <field>)" group. With no
+  `group_when` anywhere, grouping is unchanged. Why: album kinds (Collaboration, Split,
+  Soundtrack, Compilation) share one label as album artist, so grouping by `albumartist`
+  put unrelated albums on one card (2026-12-04).
+- CHOICE-GROUPS-16: A `group_when` query that doesn't parse MUST fail the step for that
+  album (RUN-5 `on_error`), as `remember.when` does.
+
 ## Interfaces
 ```python
 class ShowTracks(BaseModel, frozen=True):
@@ -102,6 +115,7 @@ class ShowTracks(BaseModel, frozen=True):
 
 class TagsChooseParams(BaseModel):       # additions
     group_by: str = "albumartist"
+    group_when: str | None = None        # CHOICE-GROUPS-15; "" turns the profile default off
     show_tracks: ShowTracks | None = None
 
 class MatchedTrack(BaseModel, frozen=True):
@@ -109,6 +123,7 @@ class MatchedTrack(BaseModel, frozen=True):
 
 class ChoiceReview(BaseModel, frozen=True):  # additions
     group_value: str | None
+    grouped: bool = True                 # CHOICE-GROUPS-15; False: always its own card
     matched_tracks: list[MatchedTrack]
     matched_all: bool
 
@@ -253,3 +268,6 @@ directly. Track titles render as text (REVIEW-QUEUE-17).
 - [x] Playwright spec (CHOICE-GROUPS-11)
 - [x] Example workflow steps, `examples/beets/holiday-facts.yaml`, `docs/coverage.md` line 14
 - [x] Regenerate schemas and the TS client
+- [x] `group_when` on the step and `choices.group_when` in the profile; `grouped` on reviews (CHOICE-GROUPS-15, -16)
+- [x] Ungrouped reviews as their own cards; Settings field; Vitest
+- [x] main profile sets `choices.group_when`; main.yaml drops the repeated `remember.when`

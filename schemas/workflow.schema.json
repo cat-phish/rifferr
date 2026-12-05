@@ -2664,6 +2664,19 @@
           "title": "Group Default",
           "type": "boolean"
         },
+        "group_when": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Backend query; albums that don't match always get their own card (CHOICE-GROUPS-15). Unset: the profile's choices.group_when; \"\": no default",
+          "title": "Group When"
+        },
         "known_name": {
           "anyOf": [
             {

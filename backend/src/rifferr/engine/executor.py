@@ -800,6 +800,7 @@ class Engine:
             on_reject=request.on_reject,
             group_by=request.group_by,
             group_value=request.group_value,
+            grouped=request.grouped,
             album=request.album,
             year=request.year,
             matched_tracks=list(request.matched_tracks),

@@ -137,3 +137,15 @@ def test_SETTINGS_3_hand_written_defaults_and_their_comments_stay(root: Path) ->
     assert "enabled" not in text
     assert "base_url" not in text  # cleared: removed
     assert "- name: local  # ollama on the NAS" in text
+
+
+def test_CHOICE_GROUPS_15_review_cards_section_sets_and_drops_group_when(root: Path) -> None:
+    from rifferr.settings import ReviewCardSettings
+
+    section = SECTIONS["review_cards"]
+    save_section(root, "main", section, ReviewCardSettings(group_when="^albumkind::."), h(root))
+    text = path(root).read_text(encoding="utf-8")
+    assert "group_when: ^albumkind::." in text
+    assert "# my profile" in text
+    save_section(root, "main", section, ReviewCardSettings(), h(root))
+    assert "choices" not in path(root).read_text(encoding="utf-8")

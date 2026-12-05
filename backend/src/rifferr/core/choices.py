@@ -75,6 +75,12 @@ class ChoiceSettings(BaseModel):
         description="Named lists of manual search pages; a tags.choose step picks one by name. "
         "A built-in list (artist) the profile doesn't name keeps its built-in entries",
     )
+    group_when: str | None = Field(
+        default=None,
+        min_length=1,
+        description="Backend query for every tags.choose step without its own group_when: "
+        "albums that don't match always get their own review card (CHOICE-GROUPS-15)",
+    )
 
     def link_lists(self) -> dict[str, list[SearchLink]]:
         return {**builtin_link_lists(), **self.search_links}
@@ -299,6 +305,11 @@ class ChoiceReview(BaseModel):
     )
     group_value: str | None = Field(
         default=None, description="The album's group_by value when the review was created"
+    )
+    grouped: bool = Field(
+        default=True,
+        description="False: the album didn't match group_when and always gets its own card "
+        "(CHOICE-GROUPS-15)",
     )
     album: str | None = Field(default=None, description="The album's name, for a group card")
     year: int | None = Field(default=None, description="The album's year, for a group card")

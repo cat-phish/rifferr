@@ -214,6 +214,11 @@ class TagsChooseParams(BaseModel):
         default="albumartist",
         description="Album field the review queue can group these reviews by (CHOICE-GROUPS-1)",
     )
+    group_when: str | None = Field(
+        default=None,
+        description="Backend query; albums that don't match always get their own card "
+        '(CHOICE-GROUPS-15). Unset: the profile\'s choices.group_when; "": no default',
+    )
     show_tracks: ShowTracks | None = Field(
         default=None,
         description="List the album's tracks a query or named facts match (CHOICE-GROUPS-12)",
@@ -568,7 +573,9 @@ class TagsChooseStep:
             suggested = found.suggested
             variant_value = found.value
         known_actions: list[dict[str, Any]] = []
-        remember = _remember(params, rules, memory, album, backend)
+        group_when = _group_when(params, ctx)
+        grouped = group_when is None or _matches(backend, group_when, album)
+        remember = _remember(params, rules, memory, album, backend, group_when)
         counts: Counts = {}
         if remember is not None and memory is not None:
             counts = lookup(memory, remember.value)
@@ -720,6 +727,7 @@ class TagsChooseStep:
                 ai=ai,
                 group_by=params.group_by,
                 group_value=_group_value(album.fields.get(params.group_by)),
+                grouped=grouped,
                 album=_text(album.fields.get("album")),
                 year=_year(album.fields.get("year")),
                 artist=_text(album.fields.get("albumartist")) or _text(album.fields.get("artist")),
@@ -773,14 +781,17 @@ def _remember(
     memory: dict[str, Counts] | None,
     album: AlbumSnapshot,
     backend: LibraryBackend,
+    group_when: str | None,
 ) -> RememberSettings | None:
-    """Where this album's decision is remembered, if at all (CHOICE-MEMORY-3)."""
+    """Where this album's decision is remembered, if at all (CHOICE-MEMORY-3); ``when``
+    defaults to the step's ``group_when``."""
     spec = params.remember
     if spec is None or memory is None:
         return None
     by = spec.by or params.group_by
     value = _group_value(album.fields.get(by))
-    if value is None or (spec.when is not None and not _matches(backend, spec.when, album)):
+    when = spec.when if spec.when is not None else group_when
+    if value is None or (when is not None and not _matches(backend, when, album)):
         return None
     target = rules.target if rules is not None and rules.target is not None else None
     field = target or (params.custom[0] if params.custom else None)
@@ -902,6 +913,15 @@ def _text(value: FieldValue) -> str | None:
 
 def _year(value: FieldValue) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else None
+
+
+def _group_when(params: TagsChooseParams, ctx: StepContext) -> str | None:
+    """The step's group_when, else the profile's choices.group_when; "" is none
+    (CHOICE-GROUPS-15)."""
+    if params.group_when is not None:
+        return params.group_when or None
+    settings = ctx.profile_settings
+    return settings.choices.group_when if settings is not None else None
 
 
 def _group_value(value: FieldValue) -> str | None:

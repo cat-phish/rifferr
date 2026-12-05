@@ -159,6 +159,20 @@ async def test_CHOICE_MEMORY_3_albums_outside_when_are_not_remembered(h: ChooseH
     assert not memory_file(h).exists()
 
 
+async def test_CHOICE_MEMORY_3_when_defaults_to_group_when(h: ChooseHarness) -> None:
+    album(h, [], "Punk", artist="Split")
+    review = await waiting(h, remembering(", group_when: '^albumartist:Split'"))
+    assert (review.remember, review.grouped) == (None, False)
+
+
+async def test_CHOICE_MEMORY_3_an_explicit_when_beats_group_when(h: ChooseHarness) -> None:
+    album(h, [], "Punk", artist="Split")
+    review = await waiting(
+        h, remembering(", group_when: '^albumartist:Split'", when=", when: 'albumartist:Split'")
+    )
+    assert review.remember is not None
+
+
 async def test_CHOICE_MEMORY_4_undo_from_here_takes_the_count_back(h: ChooseHarness) -> None:
     album(h, [], "Punk")
     review = await waiting(h, remembering())

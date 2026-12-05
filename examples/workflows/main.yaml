@@ -315,11 +315,12 @@ steps:
       # (created on the first choice; edit it on the Rules page). The next album by that
       # artist has every remembered bucket offered with its count, and the most-counted
       # one preselected. Albums with an album kind (Split, Collaboration, Soundtrack,
-      # Compilation) share one album artist across many acts, so they're left out.
+      # Compilation) share one album artist across many acts, so they're left out: with no
+      # `when` here, remember uses the profile's choices.group_when ("^albumkind::."), the
+      # same query that keeps those albums on cards of their own (CHOICE-GROUPS-15).
       remember:
         file: artist-genres.yaml
         by: albumartist
-        when: "^albumkind::."
       # Search buttons on each card for the artist: the profile's `artist` list of
       # choices.search_links (Discogs, RateYourMusic, Last.fm unless you change it in
       # Settings, F-SEARCH-LINKS).

@@ -282,6 +282,7 @@ class ChoiceRequest:
     ai: ChoiceAI | None = None  # suggestions asked when the review opened (AI-SUGGEST-8)
     group_by: str | None = None  # F-CHOICE-GROUPS CHOICE-GROUPS-1
     group_value: str | None = None
+    grouped: bool = True  # CHOICE-GROUPS-15
     album: str | None = None
     year: int | None = None
     matched_tracks: list[MatchedTrack] = field(default_factory=list[MatchedTrack])

@@ -2291,6 +2291,12 @@
             "description": "The album's group_by value when the review was created",
             "title": "Group Value"
           },
+          "grouped": {
+            "default": true,
+            "description": "False: the album didn't match group_when and always gets its own card (CHOICE-GROUPS-15)",
+            "title": "Grouped",
+            "type": "boolean"
+          },
           "id": {
             "title": "Id",
             "type": "string"
