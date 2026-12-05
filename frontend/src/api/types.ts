@@ -47,6 +47,7 @@ export type PruneAlbum = S["PruneAlbum"];
 export type CoverReview = S["CoverReview"];
 export type MoveConflict = S["MoveConflict"];
 export type ChoiceReview = S["ChoiceReview"];
+export type VariantChoice = S["VariantChoice"];
 export type MatchedTrack = S["MatchedTrack"];
 export type ChoiceGroupResult = S["ChoiceGroupResult"];
 export type RankedCandidate = S["RankedCandidate"];

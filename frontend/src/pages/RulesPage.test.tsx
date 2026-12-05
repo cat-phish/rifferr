@@ -17,6 +17,12 @@ const RULES = {
     artist_names_used_by: ["main / artist-names"],
   }),
   "GET /api/profiles/main/artist-names": () => ({ file: "/b/a.yaml", names: [], message: null }),
+  "GET /api/profiles/main/artist-variants/memory": () => ({
+    file: "/b/variants-memory.yaml",
+    different: [["Hank Williams", "Hank Williams Jr."]],
+    preferred: { "merle haggard & the strangers": "Merle Haggard & The Strangers" },
+    message: null,
+  }),
 };
 
 function setup(over: Record<string, (c: Call) => unknown> = {}) {
@@ -117,4 +123,29 @@ test("CHOICE_MEMORY_8d known artist names: list, filter, add and remove", async 
     expect(screen.queryByRole("button", { name: "Remove AC/DC" })).toBeNull();
   });
   expect(sent(calls, "DELETE", "/api/profiles/main/artist-names")).toEqual([{ name: "AC/DC" }]);
+});
+
+test("ARTIST_VARIANTS_15 lists remembered variants and forgets one", async () => {
+  const { calls } = setup({
+    "DELETE /api/profiles/main/artist-variants/memory": () => ({
+      file: "/b/variants-memory.yaml",
+      different: [],
+      preferred: { "merle haggard & the strangers": "Merle Haggard & The Strangers" },
+      message: "forgot",
+    }),
+  });
+  renderApp("/rules?profile=main");
+  const section = await screen.findByTestId("rules-artist-variants");
+  const list = await within(section).findByTestId("artist-variants-list");
+  expect(list).toHaveTextContent(/Hank Williams \/ Hank Williams Jr\.\s*different artists/);
+  expect(list).toHaveTextContent(/Merle Haggard & The Strangers\s*chosen spelling/);
+  fireEvent.click(within(list).getByLabelText("Forget Hank Williams / Hank Williams Jr."));
+  await waitFor(() => {
+    expect(sent(calls, "DELETE", "/api/profiles/main/artist-variants/memory")).toEqual([
+      { different: ["Hank Williams", "Hank Williams Jr."] },
+    ]);
+  });
+  await waitFor(() => {
+    expect(within(section).getByTestId("artist-variants-list")).not.toHaveTextContent("Hank");
+  });
 });

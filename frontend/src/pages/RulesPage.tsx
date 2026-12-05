@@ -17,6 +17,7 @@ import { useState } from "react";
 import { api, ok } from "../api/client";
 import type { components } from "../api/schema";
 import { ArtistNamesSection } from "../components/ArtistNamesSection";
+import { ArtistVariantsSection } from "../components/ArtistVariantsSection";
 import { useProfile } from "../hooks/useProfile";
 
 type S = components["schemas"];
@@ -75,6 +76,12 @@ export function RulesPage() {
         <Stack gap="sm">
           <FileTitle file={null} what="Known artist names" usedBy={names} />
           <ArtistNamesSection profile={profile} section="artist_names" />
+        </Stack>
+      </Card>
+      <Card withBorder data-testid="rules-artist-variants">
+        <Stack gap="sm">
+          <FileTitle file={null} what="Artist variants" usedBy={[]} />
+          <ArtistVariantsSection profile={profile} />
         </Stack>
       </Card>
     </Stack>

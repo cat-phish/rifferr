@@ -857,6 +857,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/profiles/{profile}/artist-variants/memory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Artist Variant Memory
+         * @description Remembered artist-variant decisions (ARTIST-VARIANTS-15).
+         */
+        get: operations["artist_variant_memory_api_profiles__profile__artist_variants_memory_get"];
+        put?: never;
+        post?: never;
+        /**
+         * Forget Artist Variant
+         * @description Forget a different pair or a preferred spelling; changes no album
+         *     (ARTIST-VARIANTS-15).
+         */
+        delete: operations["forget_artist_variant_api_profiles__profile__artist_variants_memory_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/profiles/{profile}/beets-config": {
         parameters: {
             query?: never;
@@ -3089,6 +3114,8 @@ export interface components {
              * @default false
              */
             rule: boolean;
+            /** @description An artist-variant option (F-ARTIST-VARIANTS) */
+            variant?: components["schemas"]["VariantChoice"] | null;
         };
         /**
          * ChoicePreview
@@ -3270,6 +3297,26 @@ export interface components {
              * @description Key of the suggested option
              */
             suggested?: string | null;
+            /**
+             * Variant Carry Files
+             * @description remember files keyed by that field, carried on a spelling change (ARTIST-VARIANTS-12e)
+             */
+            variant_carry_files?: string[];
+            /**
+             * Variant Edits
+             * @description Memory writes the decision made; undone with it (ARTIST-VARIANTS-12e)
+             */
+            variant_edits?: components["schemas"]["VariantEdit"][];
+            /**
+             * Variant Field
+             * @description options_from_variants: the field asked about
+             */
+            variant_field?: string | null;
+            /**
+             * Variant Value
+             * @description That field's value when the review was made
+             */
+            variant_value?: string | null;
             /**
              * Year
              * @description The album's year, for a group card
@@ -6968,6 +7015,183 @@ export interface components {
             profile_value?: string | null;
         };
         /**
+         * VariantCarry
+         * @description Something remembered under the old spelling that moves to the new one
+         *     (ARTIST-VARIANTS-12e): remember-file decisions, a known name, different pairs.
+         */
+        VariantCarry: {
+            /**
+             * Count
+             * @description Decisions (remember) or pairs (different)
+             * @default 0
+             */
+            count: number;
+            /**
+             * File
+             * @description remember: relative to rules/
+             */
+            file?: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "remember" | "known_name" | "different";
+        };
+        /**
+         * VariantChoice
+         * @description What a variant option does besides its tag actions (ARTIST-VARIANTS-10).
+         */
+        VariantChoice: {
+            /**
+             * Album Ids
+             * @description rename: the library albums retagged
+             */
+            album_ids?: string[];
+            /**
+             * Albums
+             * @description rename: labels of the first 10 of them
+             */
+            albums?: string[];
+            /** Carry */
+            carry?: components["schemas"]["VariantCarry"][];
+            /** Field */
+            field: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "use" | "rename" | "different";
+            /**
+             * Matched By
+             * @default key
+             */
+            matched_by: string;
+            /**
+             * Move Problems
+             * @description Planning conflicts; the option can't be chosen
+             */
+            move_problems?: string[];
+            move_settings?: components["schemas"]["MoveSettings"] | null;
+            /** Moves */
+            moves?: components["schemas"]["VariantMove"][];
+            /**
+             * New
+             * @description The spelling that stays (or, different: the other one)
+             */
+            new: string;
+            /**
+             * Old
+             * @description The spelling that goes away (or, different: this album's)
+             */
+            old: string;
+            /**
+             * Pairs
+             * @description different: the pairs remembered
+             */
+            pairs?: string[][];
+            /** Ratio */
+            ratio?: number | null;
+            /**
+             * Scope
+             * @default album
+             * @enum {string}
+             */
+            scope: "album" | "item";
+            /**
+             * Sort
+             * @description The sort name that goes with new
+             */
+            sort?: string | null;
+            /**
+             * Sort Field
+             * @description The field's sort field, set with it (ARTIST-VARIANTS-10)
+             */
+            sort_field?: string | null;
+        };
+        /**
+         * VariantEdit
+         * @description One memory write a variant decision made, kept to undo it (ARTIST-VARIANTS-12e).
+         */
+        VariantEdit: {
+            /** Counts */
+            counts?: {
+                [key: string]: number;
+            };
+            /** File */
+            file?: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "remember" | "known_name" | "different" | "preferred";
+            /**
+             * New
+             * @default
+             */
+            new: string;
+            /**
+             * Old
+             * @default
+             */
+            old: string;
+            /** Pairs */
+            pairs?: string[][];
+        };
+        /** VariantForgetBody */
+        VariantForgetBody: {
+            /** Different */
+            different?: string[] | null;
+            /** Preferred */
+            preferred?: string | null;
+        };
+        /**
+         * VariantMemoryOut
+         * @description Remembered artist-variant decisions (F-ARTIST-VARIANTS ARTIST-VARIANTS-15).
+         */
+        VariantMemoryOut: {
+            /**
+             * Different
+             * @description Pairs remembered as different artists
+             */
+            different: string[][];
+            /**
+             * File
+             * @description The memory file; null when none is configured
+             */
+            file: string | null;
+            /**
+             * Message
+             * @description What a forget changed
+             */
+            message?: string | null;
+            /**
+             * Preferred
+             * @description Spelling key -> the spelling chosen
+             */
+            preferred: {
+                [key: string]: string;
+            };
+        };
+        /**
+         * VariantMove
+         * @description One library album folder a rename moves (ARTIST-VARIANTS-12b).
+         */
+        VariantMove: {
+            /** Album Id */
+            album_id: string;
+            /** Dst Dir */
+            dst_dir: string;
+            /**
+             * Files
+             * @default 0
+             */
+            files: number;
+            /** Label */
+            label: string;
+            /** Src Dir */
+            src_dir: string;
+        };
+        /**
          * WebhookSecret
          * @description A new webhook secret. It is shown only in this response (TRIGGERS-17).
          */
@@ -9668,6 +9892,144 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ArtistNamesOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    artist_variant_memory_api_profiles__profile__artist_variants_memory_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                profile: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VariantMemoryOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Gateway Timeout */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    forget_artist_variant_api_profiles__profile__artist_variants_memory_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                profile: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VariantForgetBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VariantMemoryOut"];
                 };
             };
             /** @description Bad Request */

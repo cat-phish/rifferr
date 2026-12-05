@@ -47,6 +47,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     ai: join(root, "ai-inbox"),
     moves: join(root, "moves-inbox"),
     moved: join(root, "moved-library"),
+    variants: join(root, "variants-inbox"),
     home: join(root, "home"),
   };
   for (const d of Object.values(dirs)) mkdirSync(d, { recursive: true, mode: 0o700 });
@@ -64,8 +65,20 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
       "  autotag: no",
       "  copy: yes",
       "  write: no",
+      // F-ARTIST-VARIANTS e2e: variant spellings of an album artist.
+      "rifferr:",
+      "  artist_variants: artist-variants.yaml",
       "",
     ].join("\n"),
+  );
+  writeFileSync(
+    join(dirs.beets, "artist-variants.yaml"),
+    'fields: [albumartist]\nequivalent: [[" & ", " and "]]\nmemory: artist-variants-memory.yaml\n',
+  );
+  cpSync(
+    join(backend, "tests", "fixtures", "audio", "album-flac"),
+    join(dirs.variants, "album-flac"),
+    { recursive: true },
   );
   cpSync(
     join(backend, "tests", "fixtures", "audio", "album-flac"),
@@ -153,6 +166,33 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     ],
     { env, encoding: "utf8" },
   );
+  // An album by "Variant & Band" in the library; variants-flow imports "Variant and Band"
+  // (F-ARTIST-VARIANTS ARTIST-VARIANTS-17).
+  const variantOld = join(root, "variant-old");
+  cpSync(
+    join(backend, "tests", "fixtures", "audio", "album-flac"),
+    join(variantOld, "album-flac"),
+    {
+      recursive: true,
+    },
+  );
+  execFileSync(
+    uv,
+    [
+      "run",
+      "--project",
+      backend,
+      "beet",
+      "import",
+      "-q",
+      "--set",
+      "albumartist=Variant & Band",
+      "--set",
+      "album=Variant Old",
+      join(variantOld, "album-flac"),
+    ],
+    { env, encoding: "utf8" },
+  );
   // Cover picker (F-COVER-PICKER e2e): only the local provider, so no
   // network; an album in the library with an image in its folder, and one to import.
   const profileYaml = join(dirs.config, "profiles", "main", "profile.yaml");
@@ -222,6 +262,10 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   cpSync(join(backend, "tests", "fixtures", "audio", "album-flac"), join(dirs.ai, "album-flac"), {
     recursive: true,
   });
+  cpSync(
+    join(here, "variants-flow.yaml"),
+    join(dirs.config, "profiles", "main", "workflows", "variants-flow.yaml"),
+  );
   // An album whose kind and release date are chosen in review (S-TAGS-CHOOSE).
   cpSync(
     join(here, "choose-flow.yaml"),
@@ -343,6 +387,8 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   process.env.RIFFERR_E2E_AI_INBOX = dirs.ai;
   process.env.RIFFERR_E2E_MOVES_INBOX = dirs.moves;
   process.env.RIFFERR_E2E_MOVED_LIBRARY = dirs.moved;
+  process.env.RIFFERR_E2E_VARIANTS_INBOX = dirs.variants;
+  process.env.RIFFERR_E2E_LIBRARY = dirs.library;
   process.env.RIFFERR_E2E_FIXTURE = join(backend, "tests", "fixtures", "audio", "album-flac");
 
   return async () => {

@@ -21,6 +21,7 @@ import { AI_PREFIX, AISuggestionsSection } from "./AISuggestions";
 import { jobOf, useMarkDecided } from "./Decided";
 import { NoteField } from "./NoteField";
 import { SearchLinks } from "./SearchLinks";
+import { VariantDetails } from "./VariantDetails";
 
 const CUSTOM = "custom";
 
@@ -127,7 +128,11 @@ export function ChoiceReviewView({ review }: { review: ChoiceReview }) {
             <div key={o.key} data-testid="choice-option">
               <Radio
                 value={o.key}
-                disabled={decide.isPending || decide.isSuccess}
+                disabled={
+                  decide.isPending ||
+                  decide.isSuccess ||
+                  (o.variant?.move_problems ?? []).length > 0
+                }
                 label={
                   <Group gap="xs">
                     <Text size="sm" fw={500}>
@@ -159,6 +164,7 @@ export function ChoiceReviewView({ review }: { review: ChoiceReview }) {
                     asked again
                   </Text>
                 )}
+                {o.variant && <VariantDetails variant={o.variant} />}
                 {(o.preview ?? []).map((p) => (
                   <Text key={`${p.target.id}:${p.field}`} size="xs" c="dimmed" ff="monospace">
                     {p.target.scope === "item" ? `${p.target.id} ` : ""}

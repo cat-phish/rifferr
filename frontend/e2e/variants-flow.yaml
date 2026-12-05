@@ -1,0 +1,25 @@
+# Workflow for the artist-variants e2e test (F-ARTIST-VARIANTS ARTIST-VARIANTS-17): the
+# library holds "Variant & Band"; this imports "Variant and Band" and asks which spelling
+# to keep. Renaming the library album moves its folder with final's settings.
+name: variants-flow
+description: Import an album whose artist is spelled differently in the library.
+vars:
+  inbox:
+    description: Folder with an album to import
+steps:
+  - id: import
+    uses: beets.import
+    with:
+      path: "{{ vars.inbox }}"
+      set: { albumartist: Variant and Band, album: Variant New }
+      options: { duplicate_action: keep }
+  - id: variants
+    uses: tags.choose
+    with:
+      query: "rf_artist_variant:1"
+      options_from_variants: albumartist
+      move_with: final
+      show: [albumartist]
+  - id: final
+    uses: library.move
+    apply: auto

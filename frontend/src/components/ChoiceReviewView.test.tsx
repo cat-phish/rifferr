@@ -266,3 +266,84 @@ test("CHOICE_MEMORY_1 and CHOICE_MEMORY_5 current and remembered options are mar
   expect(within(second).getByTestId("choice-remembered")).toHaveTextContent("remembered 4 of 5");
   expect(within(second).queryByTestId("choice-current")).toBeNull();
 });
+
+const VARIANT = {
+  actions: [],
+  preview: [],
+  rule: false,
+  from_ai: false,
+  matched: 0,
+  current: false,
+  remembered: 0,
+};
+
+test("ARTIST_VARIANTS_12b rename shows the moves; one that can't move is disabled", async () => {
+  setup(
+    review({
+      known_name: null,
+      known_name_value: null,
+      known_name_option: null,
+      custom: [],
+      suggested: null,
+      options: [
+        {
+          ...VARIANT,
+          key: "v0",
+          label: "Keep A and B, rename 1 album(s)",
+          variant: {
+            kind: "rename",
+            field: "albumartist",
+            scope: "album",
+            old: "A & B",
+            new: "A and B",
+            matched_by: "key",
+            album_ids: ["album:7"],
+            albums: ["A & B - Old"],
+            moves: [
+              {
+                album_id: "album:7",
+                label: "A & B - Old",
+                src_dir: "/m/A & B/Old",
+                dst_dir: "/m/A and B/Old",
+                files: 3,
+              },
+            ],
+            move_problems: [],
+            carry: [{ kind: "remember", file: "artist-genres.yaml", count: 2 }],
+            pairs: [],
+          },
+        },
+        {
+          ...VARIANT,
+          key: "v1",
+          label: "Keep A and B, rename 1 album(s)",
+          variant: {
+            kind: "rename",
+            field: "albumartist",
+            scope: "album",
+            old: "A + B",
+            new: "A and B",
+            matched_by: "fuzzy",
+            ratio: 0.93,
+            album_ids: ["album:8"],
+            albums: [],
+            moves: [],
+            move_problems: ["A + B - X: outside the library folder (/elsewhere/X)"],
+            carry: [],
+            pairs: [],
+          },
+        },
+      ],
+    }),
+  );
+  renderApp("/review?profile=main");
+  const card = await screen.findByTestId("choice-review");
+  const [ok, blocked] = within(card).getAllByTestId("choice-option");
+  expect(ok).toHaveTextContent("/m/A & B/Old → /m/A and B/Old (3 files)");
+  expect(ok).toHaveTextContent("artist-genres.yaml: 2 remembered decisions");
+  expect(ok).toHaveTextContent("Renames: A & B - Old");
+  expect(within(ok as HTMLElement).getByRole("radio")).toBeEnabled();
+  expect(blocked).toHaveTextContent("similar spelling (0.93)");
+  expect(blocked).toHaveTextContent("outside the library folder");
+  expect(within(blocked as HTMLElement).getByRole("radio")).toBeDisabled();
+});
