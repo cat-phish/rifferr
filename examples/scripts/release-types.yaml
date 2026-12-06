@@ -9,6 +9,10 @@
 #   `albumtype` is set to match.
 # - An EP or Single whose name doesn't end that way gets " (EP)" / " (Single)", for
 #   players and file browsers that never read `albumtype` (e.g. Rockbox).
+# - Bracketed/parenthesized suffixes at the end (`(live)`, `[live]`, `(ep)`, `[ep]`,
+#   `(single)`, `[single]`) are normalized to `(Live)`, `(EP)`, `(Single)` (author,
+#   2026-12-05). Bare trailing `EP` / `Single` without parentheses/brackets is left alone
+#   for manual review.
 # Only the end of the name counts, so "Single Mothers" or "Deep Cuts" are left alone.
 # The name rules run first, so the suffix rules see the corrected `albumtype`.
 #
@@ -29,6 +33,12 @@ actions:
     when: >-
       'album::(?i)[([]live[])]( [([](ep|single)[])])?$' ^albumtypes:live
     append_unique: { field: albumtypes, values: [live] }
+  - name: live-normalize
+    replace:
+      fields: [album]
+      regex: '[([]live[])]((?: [([](?:ep|single)[])])?)$'
+      with: '(Live)\1'
+      flags: [i]
   - name: live-suffix
     when: >-
       albumtypes:live ^'album::(?i)[([]live[])]( [([](ep|single)[])])?$'
@@ -43,6 +53,18 @@ actions:
   - name: single-from-name
     when: 'album::(?i)(^|[^a-z0-9])single[])]?$ ^albumtype::^single$'
     set: { albumtype: single }
+  - name: ep-normalize
+    replace:
+      fields: [album]
+      regex: '[([]ep[])]$'
+      with: '(EP)'
+      flags: [i]
+  - name: single-normalize
+    replace:
+      fields: [album]
+      regex: '[([]single[])]$'
+      with: '(Single)'
+      flags: [i]
   - name: ep-suffix
     when: 'albumtype::^ep$ ^album::(?i)(^|[^a-z0-9])ep[])]?$'
     set: { album: "$album (EP)" }

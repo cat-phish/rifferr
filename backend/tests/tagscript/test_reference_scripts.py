@@ -62,11 +62,17 @@ RELEASE_TYPES: list[tuple[dict[str, Any], dict[str, Any]]] = [
     ({"album": "Live", "albumtype": "single"}, {"album": "Live (Single)"}),
     ({"album": "Live", "albumtype": "album"}, {}),
     ({"album": "Live (EP)", "albumtype": "ep"}, {}),  # never "EP (EP)"
-    ({"album": "Live EP", "albumtype": "ep"}, {}),
-    ({"album": "Live [ep]", "albumtype": "ep"}, {}),
+    ({"album": "Live EP", "albumtype": "ep"}, {}),  # bare EP left alone for manual review
+    ({"album": "Live [ep]", "albumtype": "ep"}, {"album": "Live (EP)"}),
+    ({"album": "Live (ep)", "albumtype": "ep"}, {"album": "Live (EP)"}),
     ({"album": "Live Ep", "albumtype": "album"}, {"albumtype": "ep"}),
     ({"album": "Live (EP)", "albumtype": "album"}, {"albumtype": "ep"}),
     ({"album": "Hits Single", "albumtype": "album"}, {"albumtype": "single"}),
+    ({"album": "Hits (single)", "albumtype": "single"}, {"album": "Hits (Single)"}),
+    (
+        {"album": "Hits [SINGLE]", "albumtype": "album"},
+        {"albumtype": "single", "album": "Hits (Single)"},
+    ),
     ({"album": "Live", "albumtype": "single", "comments": "x"}, {"album": "Live (Single)"}),
     ({"album": "Single Mothers", "albumtype": "album"}, {}),  # only the end counts
     ({"album": "Deep", "albumtype": "album"}, {}),  # "ep" inside a word
@@ -83,7 +89,15 @@ RELEASE_TYPES: list[tuple[dict[str, Any], dict[str, Any]]] = [
         {"album": "Show (Live) (EP)"},
     ),
     ({"album": "Show (Live)", "albumtypes": ["album", "live"]}, {}),
-    ({"album": "Show [live] (Single)", "albumtype": "single", "albumtypes": ["live"]}, {}),
+    ({"album": "Show (live)", "albumtypes": ["album", "live"]}, {"album": "Show (Live)"}),
+    (
+        {"album": "Show (live) (ep)", "albumtype": "album", "albumtypes": ["album"]},
+        {"album": "Show (Live) (EP)", "albumtype": "ep", "albumtypes": ["album", "live"]},
+    ),
+    (
+        {"album": "Show [live] (Single)", "albumtype": "single", "albumtypes": ["live"]},
+        {"album": "Show (Live) (Single)"},
+    ),
     ({"album": "Show (Live)", "albumtypes": ["album"]}, {"albumtypes": ["album", "live"]}),
     ({"album": "Show (Live) (EP)"}, {"albumtypes": ["live"], "albumtype": "ep"}),
     ({"album": "Live Forever", "albumtypes": ["album"]}, {}),  # "Live" alone isn't enough
