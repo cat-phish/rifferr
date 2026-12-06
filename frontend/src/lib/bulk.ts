@@ -28,7 +28,11 @@ export const BULK_ACTIONS: Record<BulkKind, BulkAction[]> = {
 };
 
 export function bulkKind(item: QueueItem): BulkKind | null {
-  if (item.kind === "changeset") return item.state === "proposed" ? "changeset" : null;
+  if (item.kind === "changeset") {
+    // LIBRARY-MOVE-20: albums carrying a pending library rename must be confirmed individually.
+    if ((item.changeset?.variant_renames?.length ?? 0) > 0) return null;
+    return item.state === "proposed" ? "changeset" : null;
+  }
   if (item.kind === "gate" || item.kind === "cleanup") return item.kind;
   return null;
 }

@@ -452,6 +452,62 @@ class VariantMemory(BaseModel):
         return any({rules.key(x), rules.key(y)} == wanted for x, y in self.different)
 
 
+CarryKind = Literal["remember", "known_name", "different"]
+VariantRenameState = Literal["pending", "applied", "dropped"]
+
+
+class VariantMove(BaseModel):
+    """One library album folder a rename moves (ARTIST-VARIANTS-12b)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    album_id: str
+    label: str
+    src_dir: str
+    dst_dir: str
+    files: int = 0
+
+
+class VariantCarry(BaseModel):
+    """Something remembered under the old spelling that moves to the new one
+    (ARTIST-VARIANTS-12e): remember-file decisions, a known name, different pairs."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    kind: CarryKind
+    file: str | None = Field(default=None, description="remember: relative to rules/")
+    count: int = Field(default=0, description="Decisions (remember) or pairs (different)")
+
+
+class PendingVariantRename(BaseModel):
+    """A deferred library rename attached to a ``library.move`` FileChangeSet
+    (ARTIST-VARIANTS-12h, LIBRARY-MOVE-20)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    review_id: str
+    variant_step_id: str
+    move_step_id: str
+    field: str
+    old: str
+    new: str
+    sort_field: str | None = None
+    sort: str | None = None
+    album_ids: list[str] = Field(default_factory=list[str])
+    albums: list[str] = Field(default_factory=list[str])
+    moves: list[VariantMove] = Field(default_factory=list[VariantMove])
+    move_problems: list[str] = Field(default_factory=list[str])
+    carry: list[VariantCarry] = Field(default_factory=list[VariantCarry])
+    spelling_changed: bool = Field(
+        default=False,
+        description="True when the album's own value for field changed since variant_step_id",
+    )
+    current_value: str | None = Field(
+        default=None,
+        description="The album's current value for field when planned (shown if spelling_changed)",
+    )
+
+
 __all__ = [
     "CREDIT_MBIDS",
     "CREDIT_VALUES",
@@ -461,9 +517,14 @@ __all__ = [
     "ArtistIndex",
     "ArtistRow",
     "ArtistVariant",
+    "CarryKind",
     "FuzzyRules",
     "MatchedBy",
+    "PendingVariantRename",
+    "VariantCarry",
     "VariantMemory",
+    "VariantMove",
+    "VariantRenameState",
     "VariantRules",
     "album_rows",
     "album_variants",

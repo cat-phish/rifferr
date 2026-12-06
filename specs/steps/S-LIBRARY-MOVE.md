@@ -191,6 +191,28 @@ effect when this spec is Approved:
   change anything; the review item keeps waiting, the conflict is logged, and accepting it
   MUST fail naming the conflict, moving no file. A move that fails part way when accepted
   MUST fail the album's lane (LIBRARY-MOVE-10), never finish it as done.
+- LIBRARY-MOVE-20 (author, 2026-12-05): When this step is named by a
+  lane's pending library rename (ARTIST-VARIANTS-12h), planning the album MUST also re-plan
+  each pending rename against the current library and attach it to the proposed FileChangeSet
+  (re-planned again on LIBRARY-MOVE-19 replans and before apply):
+  1. the FileChangeSet card MUST show a yellow warning badge (`renames library · M folder(s)`)
+     and a yellow warning alert listing the rename (`old → new`), affected library albums,
+     collapsible folder moves (>5 collapsed), and memories to carry, with a yellow submit
+     button (`"Move album & rename N library album(s)"` / `"Copy album & rename N library
+     album(s)"`);
+  2. if the album's own value for the variant field changed since `artist-variants` (e.g.
+     edited at `album-kind` or `final-write`), the warning alert MUST say so and offer a
+     `"Back to <variant_step>"` button so the reviewer can revise it before anything touches
+     the library;
+  3. any planning conflict or out-of-library problem on a rename target disables accepting the
+     move, naming the album and reason;
+  4. bulk `"Move all N"` / `"Copy all N"` on the stage MUST skip albums carrying a pending
+     library rename and say how many were skipped, so library-renaming cards are always
+     confirmed individually;
+  5. accepting the FileChangeSet executes the album's move together with the library rename's
+     tag ChangeSet, library folder moves, `preferred` spelling and `carry` memory writes as
+     one journaled decision; undoing it reverts all of them as one unit (ARTIST-VARIANTS-12c,
+     -12e).
 
 ## Interfaces
 ```python
@@ -323,6 +345,7 @@ cover goes in an `Art` sub-folder (artifact rules).
 - [x] C-JOURNAL amendment: file effects, per-file states, recovery, undo rules (LIBRARY-MOVE-7..15).
 - [x] Per-album destination file tree on `FileChangeSetView` with collapsible levels (LIBRARY-MOVE-16a).
 - [x] Collapsed-by-default combined destination file tree at the top of a `library.move` review stage with depth-cycle button and jump-to-card links (LIBRARY-MOVE-16b).
+- [x] Execute deferred artist-variant library renames at `library.move` with yellow warnings, spelling-change detection + Back button, bulk-move exclusion, and unified undo (LIBRARY-MOVE-20).
 - [x] C-BACKEND amendment: `move` capability; contract tests for `Item.destination()` with path
   formats, `replace:`, the `the` plugin and Rifferr template functions.
 - [x] FakeBackend `move` capability on an in-memory filesystem.

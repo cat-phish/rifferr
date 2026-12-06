@@ -14,10 +14,16 @@ from typing import Any
 from rifferr.backends.base import CapabilityError, LibraryBackend, QueryError, TemplateError
 from rifferr.choice_memory import load_memory, lookup
 from rifferr.choice_rules import RulesError, resolve_rules
-from rifferr.core.artist_variants import SORT_FIELD, ArtistVariant, VariantRules
+from rifferr.core.artist_variants import (
+    SORT_FIELD,
+    ArtistVariant,
+    PendingVariantRename,
+    VariantRules,
+)
 from rifferr.core.choices import (
     ChoiceOffer,
     ChoicePreview,
+    ChoiceReview,
     VariantCarry,
     VariantChoice,
     VariantMove,
@@ -173,9 +179,11 @@ def build(
     field_name: str,
     *,
     move_settings: MoveSettings,
+    move_step_id: str | None = None,
     carry_files: Sequence[str],
     profile_dir: Path | None,
     open_albums: Set[str] = frozenset(),
+    pending_renames: Sequence[tuple[str, str, str]] = (),
 ) -> VariantOffers:
     """The variant options for one album; none when it has no variant of the field."""
     rules = backend.artist_variant_rules()
@@ -183,6 +191,8 @@ def build(
     out = VariantOffers()
     if rules is None or found is None:
         return out
+    queued_pairs = {(f, old, new) for f, old, new in pending_renames}
+    queued_olds = {(f, old): new for f, old, new in pending_renames}
     item_field = field_name not in album.fields  # an item field: "on all tracks"
     current = album.fields.get(field_name)
     fields = [] if item_field else album_fields(rules, field_name, album.fields)
@@ -263,9 +273,18 @@ def build(
 
     for own in entries:
         for other in found.library.get(own, []):
+            # ARTIST-VARIANTS-12h: another open lane already queued old -> new
+            if (field_name, other.value, own) in queued_pairs:
+                continue
+            if (field_name, other.value) in queued_olds:
+                continue
             use(own, other, within=False)
             pairs.append([own, other.value])
-            if item_field or ("rename", own, other.value) in seen:
+            if (
+                item_field
+                or ("rename", own, other.value) in seen
+                or (field_name, own, other.value) in queued_pairs
+            ):
                 continue
             seen.add(("rename", own, other.value))
             # ARTIST-VARIANTS-12f: count/retag only albums holding the old spelling in an
@@ -315,6 +334,7 @@ def build(
                         moves=moves,
                         move_problems=problems,
                         move_settings=move_settings,
+                        move_step_id=move_step_id,
                         carry=carry_preview(backend, rules, profile_dir, carry_files, other.value),
                     ),
                 ),
@@ -354,3 +374,78 @@ def build(
             )
         )
     return out
+
+
+def plan_pending_rename(
+    backend: LibraryBackend,
+    review: ChoiceReview,
+    album: AlbumSnapshot,
+    *,
+    move_settings: MoveSettings,
+    profile_dir: Path | None,
+    open_albums: Set[str] = frozenset(),
+    album_dst_dir: str | None = None,
+) -> PendingVariantRename | None:
+    """Re-plan a deferred library rename against the current library (LIBRARY-MOVE-20)."""
+    offer = review.option(review.chosen) if review.chosen else None
+    v = offer.variant if offer is not None else None
+    if v is None or v.kind != "rename":
+        return None
+    rules = backend.artist_variant_rules()
+    raw_albums = (
+        backend.query(Selection(ids=tuple(v.album_ids), scope="album")) if v.album_ids else []
+    )
+    affected = [
+        a
+        for a in raw_albums
+        if a.id != album.id
+        and any(
+            swapped(a.fields.get(f), v.old, v.new) != a.fields.get(f)
+            for f in (album_fields(rules, v.field, a.fields) if rules else [v.field])
+        )
+    ]
+    ids = [a.id for a in affected]
+    shown = affected[:SHOWN_ALBUMS]
+    holding = [
+        a.id
+        for a in affected
+        if not isinstance(a.fields.get(v.field), list) and a.fields.get(v.field) == v.old
+    ]
+    settings = v.move_settings or move_settings
+    moves, problems = (
+        move_preview(backend, settings, holding, {v.field: v.new}, open_albums)
+        if holding
+        else ([], [])
+    )
+    if album_dst_dir:
+        norm_dst = os.path.realpath(album_dst_dir)
+        for m in moves:
+            if m.dst_dir and os.path.realpath(m.dst_dir) == norm_dst:
+                problems.append(
+                    f"{m.label}: destination collides with this album ({album_dst_dir})"
+                )
+    carry = (
+        carry_preview(backend, rules, profile_dir, review.variant_carry_files, v.old)
+        if rules is not None
+        else []
+    )
+    current_entries = _entries(album.fields.get(v.field))
+    current_value = "; ".join(current_entries) or None
+    spelling_changed = v.new not in current_entries
+    return PendingVariantRename(
+        review_id=review.id,
+        variant_step_id=review.step_id,
+        move_step_id=review.variant_rename_step_id or v.move_step_id or "",
+        field=v.field,
+        old=v.old,
+        new=v.new,
+        sort_field=v.sort_field,
+        sort=v.sort,
+        album_ids=ids,
+        albums=[label(a) for a in shown],
+        moves=moves,
+        move_problems=problems,
+        carry=carry,
+        spelling_changed=spelling_changed,
+        current_value=current_value,
+    )

@@ -11,6 +11,7 @@ from typing import Any, Protocol, runtime_checkable
 from pydantic import BaseModel, JsonValue
 
 from rifferr.backends.base import BackendCapabilities, FieldKind, LibraryBackend
+from rifferr.core.artist_variants import PendingVariantRename
 from rifferr.core.changeset import (
     ChangeSet,
     ChangeSetAI,
@@ -25,6 +26,7 @@ from rifferr.core.choices import (
     ChoiceAI,
     ChoiceOffer,
     ChoiceOnReject,
+    ChoiceReview,
     ChoiceSuggestInput,
     CustomField,
     LearnSettings,
@@ -170,6 +172,9 @@ class FileExtras:
     replan: MoveSettings | None = None
     """The settings to plan this move again with if the album changes while it waits in
     review (S-LIBRARY-MOVE LIBRARY-MOVE-19)."""
+    variant_renames: tuple[PendingVariantRename, ...] = ()
+    """Pending library renames queued by an earlier artist-variants step on this lane
+    (S-LIBRARY-MOVE LIBRARY-MOVE-20)."""
 
 
 ProposeFiles = Callable[
@@ -474,9 +479,13 @@ class StepContext:
         ai_emit: AIEmit | None = None,
         workflow: str = "",
         other_steps: Callable[[str], dict[str, BaseModel]] | None = None,
+        pending_variant_renames: (
+            Callable[[str | None, str | None, bool], list[ChoiceReview]] | None
+        ) = None,
     ) -> None:
         self.run_id = run_id
         self._other_steps = other_steps
+        self._pending_variant_renames = pending_variant_renames
         self.workflow = workflow
         """The run's workflow name, e.g. for per-step settings (AI-SUGGEST-7)."""
         self._ai = ai
@@ -730,6 +739,20 @@ class StepContext:
         workflow, by step id; steps whose settings can't be resolved yet are left out
         (F-ARTIST-VARIANTS: ``move_with`` and the remember files a rename carries)."""
         return self._other_steps(uses) if self._other_steps is not None else {}
+
+    def pending_variant_renames(
+        self,
+        *,
+        album_id: str | None = None,
+        move_step_id: str | None = None,
+        all_runs: bool = False,
+    ) -> list[ChoiceReview]:
+        """Pending deferred library renames (ARTIST-VARIANTS-12h). With ``all_runs=True``,
+        across all open lanes of the profile (batch deduplication); otherwise scoped to
+        this run."""
+        if self._pending_variant_renames is None:
+            return []
+        return self._pending_variant_renames(album_id, move_step_id, all_runs)
 
     def request_choice(self, request: ChoiceRequest) -> str:
         """Leave an album in the review queue to choose one of ``request.options`` or type

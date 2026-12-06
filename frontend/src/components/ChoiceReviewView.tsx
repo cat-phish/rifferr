@@ -78,6 +78,7 @@ export function ChoiceReviewView({ review }: { review: ChoiceReview }) {
   const isRename = pickedVariant?.kind === "rename";
   const renameAlbums = isRename ? (pickedVariant.album_ids?.length ?? 0) : 0;
   const renameMoves = isRename ? (pickedVariant.moves?.length ?? 0) : 0;
+  const renameStep = isRename ? (pickedVariant.move_step_id ?? null) : null;
   const differentPairs =
     pickedVariant?.kind === "different"
       ? (pickedVariant.pairs ?? []).filter((p) => !unpicked.has(pairKey(p)))
@@ -291,10 +292,13 @@ export function ChoiceReviewView({ review }: { review: ChoiceReview }) {
           {isRename && (pickedVariant.move_problems ?? []).length === 0 && (
             <Alert color="yellow" p="xs" data-testid="variant-rename-warning">
               <Text size="xs">
-                This will retag {renameAlbums} existing library album(s)
+                Queues a rename of {renameAlbums} existing library album(s)
                 {renameMoves > 0
-                  ? ` and move ${String(renameMoves)} folder(s) in the library.`
-                  : " (no folders move)."}
+                  ? ` and ${String(renameMoves)} folder move(s)`
+                  : " (no folders move)"}
+                {renameStep
+                  ? ` — runs when accepted at ${renameStep}.`
+                  : " — runs when the album's move is accepted."}
               </Text>
             </Alert>
           )}
@@ -306,7 +310,11 @@ export function ChoiceReviewView({ review }: { review: ChoiceReview }) {
               loading={decide.isPending && decide.variables.decision === "choose"}
               onClick={choose}
             >
-              {isRename ? `Rename ${String(renameAlbums)} library album(s)` : "Apply"}
+              {isRename
+                ? renameStep
+                  ? `Queue rename of ${String(renameAlbums)} library album(s) at ${renameStep}`
+                  : `Queue rename of ${String(renameAlbums)} library album(s)`
+                : "Apply"}
             </Button>
             <Button
               size="xs"

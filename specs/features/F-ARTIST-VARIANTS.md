@@ -196,6 +196,26 @@ included, against a cached index rather than a library scan per album.
   3. when a `rename` option has more than 5 folder moves, the card shows the first 5 and
      collapses the rest behind a "Show all N folder moves" toggle so the card stays usable
      while still letting the reviewer inspect every move (ARTIST-VARIANTS-12b).
+- ARTIST-VARIANTS-12h (author, 2026-12-05): Choosing a "Keep …,
+  rename N album(s)" option MUST NOT modify existing library albums, library folders, or
+  memory files during the `artist-variants` step. Instead, it queues a **pending library
+  rename** attached to the lane and its `move_with` step (e.g. `final-move`), executed only
+  when that album's move is accepted (LIBRARY-MOVE-20):
+  1. on the `artist-variants` card, selecting a `rename` option explains that the rename will
+     run when accepted at `<move_with>`, with submit label `"Queue rename of N library
+     album(s) at <move_with>"`;
+  2. while another open lane in the same profile already holds a pending rename `old → new`,
+     subsequent `artist-variants` cards MUST treat `old` as already queued to become `new`
+     (neither re-asking nor re-queuing the same rename), and execution at `move_with` is
+     idempotent if a target album was already renamed;
+  3. while a lane holds a pending rename `old → new`, downstream steps in the same run read
+     `old`'s memories as a read-only fallback without mutating files yet: `tags.choose` with
+     `remember` merges `old`'s and `new`'s counts in memory (so `genre-bucket` still
+     preselects the artist's remembered genre), and `rf_known_albumartist` treats `new` as
+     known when `old` is in `artist-names.yaml` (so `album-kind` doesn't re-ask);
+  4. rejecting or cancelling the lane before `move_with`, or sending it back to or past
+     `artist-variants`, drops the pending rename with nothing in the library or memory files
+     touched.
 
 ### Memory
 - ARTIST-VARIANTS-13: The rules file MAY name a memory file (`memory: <file>`, a plain file
@@ -341,3 +361,4 @@ Fixed: always reviewed, ChangeSets only, the index is read-only.
 - [x] Playwright test (ARTIST-VARIANTS-17)
 - [x] Review card warning badge, selection alert, submit button label and collapsible moves for `rename` options (ARTIST-VARIANTS-12g)
 - [x] Fallback preselection of a single unambiguous `key`-matched library spelling when no `preferred` memory applies (ARTIST-VARIANTS-14a)
+- [x] Defer library renames (tags, folders, memory carries) to `move_with` with pending-rename deduplication and read-only downstream memory/known-name lookup (ARTIST-VARIANTS-12h)

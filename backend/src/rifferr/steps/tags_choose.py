@@ -9,7 +9,7 @@ worker's ``choice_apply`` job). Options are data: no code runs, so no trust is n
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal, Self
@@ -39,6 +39,7 @@ from rifferr.core.choices import (
     ChoiceAISuggestion,
     ChoiceOffer,
     ChoicePreview,
+    ChoiceReview,
     ChoiceSettings,
     ChoiceSuggestInput,
     CustomField,
@@ -314,16 +315,60 @@ def known_name_value(params: TagsChooseParams, album: AlbumSnapshot) -> str | No
     return str(raw) if raw not in (None, "", []) and not isinstance(raw, list) else None
 
 
-def with_facts(backend: LibraryBackend, album: AlbumSnapshot, text: str) -> AlbumSnapshot:
+def _pending_rename_specs(
+    reviews: Sequence[ChoiceReview], *, exclude_album: str | None = None
+) -> list[tuple[str, str, str]]:
+    """``(field, old, new)`` tuples for chosen deferred library renames (ARTIST-VARIANTS-12h)."""
+    out: list[tuple[str, str, str]] = []
+    for r in reviews:
+        if exclude_album is not None and r.album_id == exclude_album:
+            continue
+        offer = r.option(r.chosen) if r.chosen else None
+        v = offer.variant if offer is not None else None
+        if v is not None and v.kind == "rename":
+            out.append((v.field, v.old, v.new))
+    return out
+
+
+def _extra_known_names(
+    backend: LibraryBackend, pending: Sequence[tuple[str, str, str]]
+) -> frozenset[str]:
+    """New spellings treated as known in ``rf_known_albumartist`` while their old spelling's
+    rename is pending (ARTIST-VARIANTS-12h): read-only, never mutates artist-names.yaml."""
+    if not pending:
+        return frozenset()
+    names = backend.artist_names()
+    return frozenset(
+        new.strip().casefold()
+        for field, old, new in pending
+        if field == "albumartist" and names.is_known(old) and new.strip()
+    )
+
+
+def with_facts(
+    backend: LibraryBackend,
+    album: AlbumSnapshot,
+    text: str,
+    extra_known: frozenset[str] = frozenset(),
+) -> AlbumSnapshot:
     """``album`` with its computed facts when ``text`` names one (ALBUM-FACTS-3)."""
     if "rf_" not in text:
         return album
     facts = backend.album_facts(album)
+    if extra_known:
+        aa = _text(album.fields.get("albumartist"))
+        if aa is not None and aa.strip().casefold() in extra_known:
+            facts = {**facts, "rf_known_albumartist": 1}
     return album.model_copy(update={"fields": {**album.fields, **facts}})
 
 
-def _matches(backend: LibraryBackend, query: str, album: AlbumSnapshot) -> bool:
-    return backend.matches(query, with_facts(backend, album, query))
+def _matches(
+    backend: LibraryBackend,
+    query: str,
+    album: AlbumSnapshot,
+    extra_known: frozenset[str] = frozenset(),
+) -> bool:
+    return backend.matches(query, with_facts(backend, album, query, extra_known))
 
 
 def _run(actions: list[Any], album: AlbumSnapshot, backend: LibraryBackend) -> ScriptResult:
@@ -386,6 +431,7 @@ def rule_offers(
     rank_by: str | None,
     taken: set[str],
     keep: Callable[[str], bool] | None = None,
+    extra_known: frozenset[str] = frozenset(),
 ) -> tuple[list[ChoiceOffer], list[str]]:
     """Rules that match the album, ranked by how many ``rank_by`` values each matches
     (ties keep file order), then fallback options for values no rule matched
@@ -398,7 +444,7 @@ def rule_offers(
         if rule.when is None:  # a known value only (TAGS-CHOOSE-8)
             continue
         if rank_by is None:
-            count = 1 if _matches(backend, rule.when, album) else 0
+            count = 1 if _matches(backend, rule.when, album, extra_known) else 0
         else:
             hits = [
                 v
@@ -407,6 +453,7 @@ def rule_offers(
                     backend,
                     rule.when,
                     album.model_copy(update={"fields": {**album.fields, rank_by: [v]}}),
+                    extra_known,
                 )
             ]
             matched.update(hits)
@@ -513,10 +560,22 @@ class TagsChooseStep:
             if ctx.cancelled:
                 break
             try:
-                if params.query is not None and not _matches(backend, params.query, album):
+                lane_renames = _pending_rename_specs(ctx.pending_variant_renames(album_id=album.id))
+                extra_known = _extra_known_names(backend, lane_renames)
+                if params.query is not None and not _matches(
+                    backend, params.query, album, extra_known
+                ):
                     continue
                 outcome = await self._album(
-                    ctx, params, rules, memory, album, track_queries, variants
+                    ctx,
+                    params,
+                    rules,
+                    memory,
+                    album,
+                    track_queries,
+                    variants,
+                    lane_renames=lane_renames,
+                    extra_known=extra_known,
                 )
             except (QueryError, TemplateError) as exc:
                 ctx.fail_target(album.id, str(exc))
@@ -550,6 +609,9 @@ class TagsChooseStep:
         album: AlbumSnapshot,
         track_queries: list[tuple[str | None, str]],
         variants: _VariantSetup | None = None,
+        *,
+        lane_renames: Sequence[tuple[str, str, str]] = (),
+        extra_known: frozenset[str] = frozenset(),
     ) -> dict[str, Any] | None:
         backend = ctx.backend
         offers = _Offers()
@@ -557,14 +619,19 @@ class TagsChooseStep:
         variant_value: str | None = None
         if variants is not None:  # F-ARTIST-VARIANTS
             assert params.options_from_variants is not None
+            other_renames = _pending_rename_specs(
+                ctx.pending_variant_renames(all_runs=True), exclude_album=album.id
+            )
             found = variant_offers.build(
                 backend,
                 album,
                 params.options_from_variants,
                 move_settings=variants.move,
+                move_step_id=params.move_with,
                 carry_files=variants.carry,
                 profile_dir=ctx.profile_dir,
                 open_albums=ctx.open_albums(),
+                pending_renames=other_renames,
             )
             if not found.offers:  # ARTIST-VARIANTS-11: no variant, no review
                 ctx.log(f"{album.id}: no other spelling", target=album.id)
@@ -575,11 +642,22 @@ class TagsChooseStep:
             variant_value = found.value
         known_actions: list[dict[str, Any]] = []
         group_when = _group_when(params, ctx)
-        grouped = group_when is None or _matches(backend, group_when, album)
-        remember = _remember(params, rules, memory, album, backend, group_when)
+        grouped = group_when is None or _matches(backend, group_when, album, extra_known)
+        remember = _remember(params, rules, memory, album, backend, group_when, extra_known)
         counts: Counts = {}
         if remember is not None and memory is not None:
-            counts = lookup(memory, remember.value)
+            counts = dict(lookup(memory, remember.value))
+            # ARTIST-VARIANTS-12h: read-only fallback to old spelling's counts while pending
+            for field, old, new in lane_renames:
+                if (
+                    field == remember.by
+                    and new.casefold() == remember.value.casefold()
+                    and old.casefold() != remember.value.casefold()
+                ):
+                    for lbl, n in lookup(memory, old).items():
+                        counts[lbl] = counts.get(lbl, 0) + n
+            if counts:
+                remember = remember.model_copy(update={"total": sum(counts.values())})
 
         def keep(option_label: str) -> bool:  # CHOICE-MEMORY-1, -5
             return params.offer_unchanged or option_label in counts
@@ -616,13 +694,13 @@ class TagsChooseStep:
             if (
                 suggested is None
                 and option.suggest is not None
-                and _matches(backend, option.suggest.when, album)
+                and _matches(backend, option.suggest.when, album, extra_known)
             ):  # TAGS-CHOOSE-2
                 suggested = key
         unmatched: list[str] = []
         if rules is not None:
             ranked, unmatched = rule_offers(
-                rules, album, backend, params.rank_by, offers.labels, keep
+                rules, album, backend, params.rank_by, offers.labels, keep, extra_known
             )
             for offer in ranked:
                 offers.add(offer)
@@ -691,7 +769,7 @@ class TagsChooseStep:
                 unmatched=unmatched,
             )
         # shown fields may name album facts (rf_items, rf_length, ...)
-        facts = with_facts(backend, album, " ".join(params.show)).fields
+        facts = with_facts(backend, album, " ".join(params.show), extra_known).fields
         shown: dict[str, FieldValue] = {f: facts.get(f) for f in params.show}
         ai_input: ChoiceSuggestInput | None = None
         ai: ChoiceAI | None = None
@@ -783,6 +861,7 @@ def _remember(
     album: AlbumSnapshot,
     backend: LibraryBackend,
     group_when: str | None,
+    extra_known: frozenset[str] = frozenset(),
 ) -> RememberSettings | None:
     """Where this album's decision is remembered, if at all (CHOICE-MEMORY-3); ``when``
     defaults to the step's ``group_when``."""
@@ -792,7 +871,7 @@ def _remember(
     by = spec.by or params.group_by
     value = _group_value(album.fields.get(by))
     when = spec.when if spec.when is not None else group_when
-    if value is None or (when is not None and not _matches(backend, when, album)):
+    if value is None or (when is not None and not _matches(backend, when, album, extra_known)):
         return None
     target = rules.target if rules is not None and rules.target is not None else None
     field = target or (params.custom[0] if params.custom else None)

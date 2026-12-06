@@ -17,6 +17,7 @@ from rifferr.core.artist_variants import VariantRules
 from rifferr.core.changeset import ChangeSet, ChangeSource, FieldChange, TargetChange, TargetRef
 from rifferr.core.choices import ChoiceOffer, ChoiceReview, VariantChoice, VariantEdit
 from rifferr.core.ids import new_ulid
+from rifferr.core.moves import MoveSettings
 from rifferr.core.selection import Selection
 from rifferr.engine.changesets import file_changeset, new_changeset
 from rifferr.engine.choices import ChoiceDecisionError
@@ -66,11 +67,21 @@ def picked(v: VariantChoice, pairs: object) -> VariantChoice:
     return v.model_copy(update={"pairs": [p for p in v.pairs if list(p) in chosen]})
 
 
-def rename(ctx: VariantContext, review: ChoiceReview, v: VariantChoice) -> list[str]:
+def rename(
+    ctx: VariantContext,
+    review: ChoiceReview,
+    v: VariantChoice,
+    *,
+    step_id: str | None = None,
+    move_settings: MoveSettings | None = None,
+    exclude_album_id: str | None = None,
+) -> list[str]:
     """Retag the library albums spelled ``v.old`` (one ChangeSet), then move each one's
-    folder with the ``move_with`` step's settings (ARTIST-VARIANTS-12, -12a). Returns the
-    ChangeSet ids, tags first."""
-    albums = ctx.backend.query(Selection(ids=tuple(v.album_ids), scope="album"))
+    folder with the ``move_with`` step's settings (ARTIST-VARIANTS-12, -12a, -12h). Returns
+    the ChangeSet ids, tags first."""
+    target_step = step_id or review.step_id
+    ids_to_query = tuple(aid for aid in v.album_ids if aid != exclude_album_id)
+    albums = ctx.backend.query(Selection(ids=ids_to_query, scope="album")) if ids_to_query else []
     rules = ctx.backend.artist_variant_rules()
     targets: list[TargetChange] = []
     moved_ids: list[str] = []
@@ -108,7 +119,7 @@ def rename(ctx: VariantContext, review: ChoiceReview, v: VariantChoice) -> list[
         id=new_ulid(),
         profile=review.profile,
         run_id=review.run_id,
-        step_id=review.step_id,
+        step_id=target_step,
         source=ChangeSource(kind="step", name="tags.choose"),
         created_at=now,
     )
@@ -116,7 +127,7 @@ def rename(ctx: VariantContext, review: ChoiceReview, v: VariantChoice) -> list[
     if error is not None:
         raise VariantError(f"renaming the library albums: {error}")
     ids.append(tags.id)
-    settings = v.move_settings
+    settings = move_settings or v.move_settings
     if settings is None or not moved_ids:
         return ids
     plans = ctx.backend.plan_moves(
@@ -147,7 +158,7 @@ def rename(ctx: VariantContext, review: ChoiceReview, v: VariantChoice) -> list[
             id=new_ulid(),
             profile=review.profile,
             run_id=review.run_id,
-            step_id=review.step_id,
+            step_id=target_step,
             source="library.move",
             now=datetime.now(UTC),
         )
@@ -194,12 +205,13 @@ def carry(ctx: VariantContext, review: ChoiceReview, old: str, new: str) -> list
                  if key in {rules.key(x) for x in p}]  # fmt: skip
         if pairs:
             moved = [[new if rules.key(x) == key else x for x in p] for p in pairs]
-            try:
-                backend.edit_variant_memory(different=[(a, b) for a, b in pairs], remove=True)
-                backend.edit_variant_memory(different=[(a, b) for a, b in moved])
-                edits.append(VariantEdit(kind="different", old=old, new=new, pairs=pairs))
-            except ValueError as exc:
-                ctx.log("error", f"artist variants memory: {exc}")
+            if moved != pairs:
+                try:
+                    backend.edit_variant_memory(different=[(a, b) for a, b in pairs], remove=True)
+                    backend.edit_variant_memory(different=[(a, b) for a, b in moved])
+                    edits.append(VariantEdit(kind="different", old=old, new=new, pairs=pairs))
+                except ValueError as exc:
+                    ctx.log("error", f"artist variants memory: {exc}")
     return edits
 
 

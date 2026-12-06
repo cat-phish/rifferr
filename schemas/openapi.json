@@ -1321,6 +1321,14 @@
             "title": "Targets",
             "type": "array"
           },
+          "variant_renames": {
+            "description": "With ``files`` from library.move: pending library renames queued by an earlier artist-variants step on this lane, executed when accepted (LIBRARY-MOVE-20)",
+            "items": {
+              "$ref": "#/components/schemas/PendingVariantRename"
+            },
+            "title": "Variant Renames",
+            "type": "array"
+          },
           "why": {
             "description": "The conditions that made each action propose (REVIEW-CONTEXT-1)",
             "items": {
@@ -2608,6 +2616,55 @@
             ],
             "description": "options_from_variants: the field asked about",
             "title": "Variant Field"
+          },
+          "variant_rename_applied_ids": {
+            "description": "ChangeSet ids (tags and library folder moves) created when the deferred rename ran (LIBRARY-MOVE-20)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Variant Rename Applied Ids",
+            "type": "array"
+          },
+          "variant_rename_changeset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The library.move FileChangeSet id that executed this deferred rename, for unified undo (LIBRARY-MOVE-20)",
+            "title": "Variant Rename Changeset Id"
+          },
+          "variant_rename_state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pending",
+                  "applied",
+                  "dropped"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Deferred library rename lifecycle (ARTIST-VARIANTS-12h): 'pending' until move_with executes it ('applied') or the lane drops/reopens it ('dropped')",
+            "title": "Variant Rename State"
+          },
+          "variant_rename_step_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The move_with step id where this deferred library rename executes (ARTIST-VARIANTS-12h)",
+            "title": "Variant Rename Step Id"
           },
           "variant_value": {
             "anyOf": [
@@ -7415,6 +7472,121 @@
         "title": "PauseResult",
         "type": "object"
       },
+      "PendingVariantRename": {
+        "additionalProperties": false,
+        "description": "A deferred library rename attached to a ``library.move`` FileChangeSet\n(ARTIST-VARIANTS-12h, LIBRARY-MOVE-20).",
+        "properties": {
+          "album_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Album Ids",
+            "type": "array"
+          },
+          "albums": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Albums",
+            "type": "array"
+          },
+          "carry": {
+            "items": {
+              "$ref": "#/components/schemas/VariantCarry"
+            },
+            "title": "Carry",
+            "type": "array"
+          },
+          "current_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The album's current value for field when planned (shown if spelling_changed)",
+            "title": "Current Value"
+          },
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "move_problems": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Move Problems",
+            "type": "array"
+          },
+          "move_step_id": {
+            "title": "Move Step Id",
+            "type": "string"
+          },
+          "moves": {
+            "items": {
+              "$ref": "#/components/schemas/VariantMove"
+            },
+            "title": "Moves",
+            "type": "array"
+          },
+          "new": {
+            "title": "New",
+            "type": "string"
+          },
+          "old": {
+            "title": "Old",
+            "type": "string"
+          },
+          "review_id": {
+            "title": "Review Id",
+            "type": "string"
+          },
+          "sort": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sort"
+          },
+          "sort_field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sort Field"
+          },
+          "spelling_changed": {
+            "default": false,
+            "description": "True when the album's own value for field changed since variant_step_id",
+            "title": "Spelling Changed",
+            "type": "boolean"
+          },
+          "variant_step_id": {
+            "title": "Variant Step Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "review_id",
+          "variant_step_id",
+          "move_step_id",
+          "field",
+          "old",
+          "new"
+        ],
+        "title": "PendingVariantRename",
+        "type": "object"
+      },
       "PipelineFailed": {
         "additionalProperties": false,
         "description": "An album whose lane failed, at the step it failed at (UI-REFRESH-27).",
@@ -11687,6 +11859,18 @@
                 "type": "null"
               }
             ]
+          },
+          "move_step_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "rename: the move_with step id where the library rename executes (ARTIST-VARIANTS-12h)",
+            "title": "Move Step Id"
           },
           "moves": {
             "items": {

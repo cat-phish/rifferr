@@ -104,6 +104,7 @@ from rifferr.engine import (
 )
 from rifferr.engine.changesets import (
     ApplyOutcome,
+    EmitChange,
     SnapshotIndex,
     apply_changeset,
     build_changesets,
@@ -124,6 +125,7 @@ from rifferr.engine.undo import UndoContext, UndoError, undo_entry, undo_run
 from rifferr.notify import ProfileTargets, default_notifier
 from rifferr.profile_store import app_db_path, config_root, load_profile
 from rifferr.settings import section_hashes
+from rifferr.steps import variant_offers
 from rifferr.steps.cleanup_plan import CleanupError
 from rifferr.steps.files_cleanup import apply_reviewed, outcome_counts
 from rifferr.steps.library_prune import drop_albums, file_exists
@@ -452,6 +454,7 @@ class Worker:
             prunes=self.prunes,
             removals=AppRemovalJournal(self.db, self.profile.name),
             ai=WorkerAI(settings, self.db),  # C-AI-CORE, F-AI-SUGGEST
+            on_files_applied=self._execute_pending_renames,
         )
         try:
             wf, doc = load_workflow(source, source_name)
@@ -568,15 +571,22 @@ class Worker:
                 reject_changeset(
                     changeset_id, store=self.changesets, emit=emit, resolved_by=resolved_by
                 )
+                if cs.run_id is not None and cs.album is not None:
+                    self.choices.drop_pending_variant_renames(
+                        cs.run_id, [cs.album.id], move_step_id=cs.step_id
+                    )
             elif stored.state == "conflicted":
                 raise ValueError(
                     f"ChangeSet {changeset_id} conflicted; reject it or propose it again"
                 )
             else:
-                if cs.replan is not None:  # LIBRARY-MOVE-19: move what the album is now
+                if cs.replan is not None:  # LIBRARY-MOVE-19, -20: move what the album is now
                     cs, problems = self._refresh_move(cs)
                     if problems:
                         raise ValueError("the move conflicts now: " + "; ".join(problems))
+                rename_problems = [p for r in cs.variant_renames for p in r.move_problems]
+                if rename_problems:
+                    raise ValueError("can't rename library albums: " + "; ".join(rename_problems))
                 outcome = apply_changeset(
                     cs,
                     backend=self.backend,
@@ -609,6 +619,9 @@ class Worker:
                             lambda type, step, d: self._changeset_emitter(run_id, step)(type, d),
                         )
                     return
+                if cs.variant_renames and outcome.state == "applied":  # LIBRARY-MOVE-20
+                    self._execute_pending_renames(cs, emit, resolved_by)
+                    self._replan_waiting(None)
         except Exception as exc:
             log.warning("review decision on %s failed: %s", changeset_id, exc)
             self._finish_job(job, "failed", f"{type(exc).__name__}: {exc}")
@@ -1256,11 +1269,34 @@ class Worker:
             edits: list[VariantEdit] = []
             if variant is not None:  # F-ARTIST-VARIANTS
                 if variant.kind == "rename":
-                    renamed = variants.rename(vctx, review, variant)
-                    changeset_id = changeset_id or (renamed[0] if renamed else None)
-                edits += variants.remember(vctx, variant, self.backend.artist_variant_rules())
-                if variant.kind != "different":
-                    edits += variants.carry(vctx, review, variant.old, variant.new)
+                    # ARTIST-VARIANTS-12h: defer library renames & memory writes to move_with.
+                    existing = self.choices.pending_variant_renames(self.profile.name)
+                    duplicate = any(
+                        r.id != review.id
+                        and (opt := r.option(r.chosen) if r.chosen else None) is not None
+                        and opt.variant is not None
+                        and opt.variant.kind == "rename"
+                        and (opt.variant.field, opt.variant.old, opt.variant.new)
+                        == (variant.field, variant.old, variant.new)
+                        for r in existing
+                    )
+                    if duplicate:
+                        learned.append(
+                            f"rename of {variant.old!r} to {variant.new!r} is already queued "
+                            "by another album"
+                        )
+                    else:
+                        review.variant_rename_state = "pending"
+                        review.variant_rename_step_id = variant.move_step_id
+                        where = variant.move_step_id or "library.move"
+                        learned.append(
+                            f"queued rename of {len(variant.album_ids)} library album(s) for "
+                            f"{where}"
+                        )
+                else:
+                    edits += variants.remember(vctx, variant, self.backend.artist_variant_rules())
+                    if variant.kind != "different":
+                        edits += variants.carry(vctx, review, variant.old, variant.new)
             elif option == CUSTOM and review.variant_field and review.variant_value:
                 typed = (values or {}).get(review.variant_field)
                 if isinstance(typed, str) and typed.strip():  # ARTIST-VARIANTS-12e
@@ -1345,21 +1381,76 @@ class Worker:
             return None
 
     def _forget(self, run_id: str, album: str | None, steps: set[str] | None) -> None:
-        """Take back what undone decisions remembered (CHOICE-MEMORY-4): one album's from
-        ``steps`` on, or (``None``) every one in the run."""
+        """Take back what undone decisions remembered (CHOICE-MEMORY-4, ARTIST-VARIANTS-12e,
+        -12h): one album's from ``steps`` on, or (``None``) every one in the run."""
         for review in self.choices.chosen(run_id, album):
-            if steps is not None and review.step_id not in steps:
-                continue
-            if review.variant_edits:  # ARTIST-VARIANTS-12e
-                emit = self._changeset_emitter(review.run_id, review.step_id)
-                variants.undo(self._variant_context(review, emit, None), review.variant_edits)
-                review.variant_edits = []
-                self.choices.release(review)
-            if review.remembered is None:
+            step_in = steps is None or review.step_id in steps
+            move_in = steps is None or (
+                review.variant_rename_step_id is not None and review.variant_rename_step_id in steps
+            )
+            if step_in or move_in:
+                changed = False
+                if review.variant_edits and (step_in or review.variant_rename_state == "applied"):
+                    emit = self._changeset_emitter(review.run_id, review.step_id)
+                    variants.undo(self._variant_context(review, emit, None), review.variant_edits)
+                    review.variant_edits = []
+                    changed = True
+                if review.variant_rename_state is not None:
+                    if step_in:
+                        review.variant_rename_state = "dropped"
+                        review.variant_rename_changeset_id = None
+                        review.variant_rename_applied_ids = []
+                        changed = True
+                    elif move_in and review.variant_rename_state == "applied":
+                        review.variant_rename_state = "pending"
+                        review.variant_rename_changeset_id = None
+                        review.variant_rename_applied_ids = []
+                        changed = True
+                if changed:
+                    self.choices.release(review)
+            if not step_in or review.remembered is None:
                 continue
             if self._remember(review, review.remembered, -1) is not None:
                 review.remembered = None
                 self.choices.release(review)
+
+    def _execute_pending_renames(
+        self, cs: ChangeSet, emit: EmitChange, resolved_by: str | None
+    ) -> None:
+        """Execute deferred library renames attached to an applied ``library.move``
+        FileChangeSet (ARTIST-VARIANTS-12h, LIBRARY-MOVE-20)."""
+        settings = MoveSettings.model_validate(cs.replan) if cs.replan is not None else None
+        exclude_album_id = cs.album.id if cs.album is not None else None
+        for pending in cs.variant_renames:
+            review = self.choices.get(pending.review_id)
+            if review is None or review.variant_rename_state != "pending":
+                continue
+            offer = review.option(review.chosen) if review.chosen else None
+            v = offer.variant if offer is not None else None
+            if v is None or v.kind != "rename":
+                continue
+            vctx = self._variant_context(review, emit, resolved_by)
+            applied_ids = variants.rename(
+                vctx,
+                review,
+                v,
+                step_id=cs.step_id,
+                move_settings=settings or v.move_settings,
+                exclude_album_id=exclude_album_id,
+            )
+            edits = variants.remember(
+                vctx, v, self.backend.artist_variant_rules()
+            ) + variants.carry(vctx, review, v.old, v.new)
+            review.variant_edits = edits
+            review.variant_rename_state = "applied"
+            review.variant_rename_changeset_id = cs.id
+            review.variant_rename_applied_ids = applied_ids
+            self.choices.release(review)
+            for edit in edits:
+                emit(
+                    "run.step.log",
+                    {"stream": "info", "line": f"{review.label}: {_edit_line(edit)}"},
+                )
 
     def _variant_context(
         self, review: ChoiceReview, emit: Callable[[str, dict[str, JsonValue]], None],
@@ -1463,6 +1554,29 @@ class Worker:
             problems = [str(exc)]
         else:
             problems = list(plan.conflicts)
+        planned_renames = []
+        if plan is not None and not problems:
+            pending_reviews = self.choices.pending_variant_renames(
+                self.profile.name,
+                run_id=conflict.run_id,
+                album_id=conflict.album_id,
+                move_step_id=conflict.step_id,
+            )
+            if pending_reviews:
+                open_albums = self.lanes.open_albums(conflict.run_id)
+                for review in pending_reviews:
+                    planned = variant_offers.plan_pending_rename(
+                        self.backend,
+                        review,
+                        snapshots[0],
+                        move_settings=settings,
+                        profile_dir=self.profile.root,
+                        open_albums=open_albums,
+                        album_dst_dir=plan.dst_dir,
+                    )
+                    if planned is not None:
+                        planned_renames.append(planned)
+                        problems += planned.move_problems
         if plan is None or problems:  # still conflicted: keep waiting
             conflict.conflicts = problems
             conflict.attempts += 1
@@ -1486,6 +1600,11 @@ class Worker:
                 step_id=conflict.step_id,
                 source="library.move",
                 now=datetime.now(UTC),
+            ).model_copy(
+                update={
+                    "replan": settings.model_dump(mode="json"),
+                    "variant_renames": planned_renames,
+                }
             )
             self.changesets.add(cs)
             emit("changeset.proposed", proposed_event(cs))
@@ -1503,6 +1622,9 @@ class Worker:
                 resolved_by=decider,
             )
             error = outcome.error
+            if error is None and cs.variant_renames:
+                self._execute_pending_renames(cs, emit, decider)
+                self._replan_waiting(None)
         else:
             log_line("info", "already in place")
         conflict.state = "moved" if cs is not None else "in_place"
@@ -1653,18 +1775,80 @@ class Worker:
         entry_id, run_id = payload.get("entry_id"), payload.get("run_id")
         try:
             if isinstance(entry_id, str):
-                one = undo_entry(entry_id, ctx)
-                result: dict[str, JsonValue] = {
-                    "undone": [one.entry_id] if one.undone else [],
-                    "undo_entries": [one.undo_entry_id] if one.undone else [],
-                    "stopped_at": None if one.undone else one.entry_id,
-                    "conflicts": [c.as_json() for c in one.conflicts],
-                    "problems": [
-                        f"{p.target.label()} {p.field}: {p.message}" for p in one.problems
-                    ],
-                    "changed_files": list(one.changed_files),
-                    "skipped_files": list(one.skipped_files),
-                }
+                entry = self.journal.get(entry_id)
+                linked = (
+                    [
+                        r
+                        for r in self.choices.for_variant_rename_changeset(entry.changeset_id)
+                        if r.variant_rename_state == "applied"
+                    ]
+                    if entry is not None
+                    else []
+                )
+                if linked:
+                    # LIBRARY-MOVE-20: undo library folder moves, library tags, the album's
+                    # move, and carried memories as one unit (newest first).
+                    order: list[str] = []
+                    for review in reversed(linked):
+                        for cs_id in reversed(review.variant_rename_applied_ids):
+                            for je in reversed(self.journal.for_changeset(cs_id)):
+                                if je.state in ("applied", "partial") and je.undone_by is None:
+                                    order.append(je.id)
+                    order.append(entry_id)
+                    undone_ids: list[JsonValue] = []
+                    undo_entries: list[JsonValue] = []
+                    stopped_one = None
+                    for eid in order:
+                        one = undo_entry(eid, ctx)
+                        if one.undone:
+                            undone_ids.append(one.entry_id)
+                            if one.undo_entry_id is not None:
+                                undo_entries.append(one.undo_entry_id)
+                        else:
+                            stopped_one = one
+                            break
+                    if stopped_one is None:
+                        for review in reversed(linked):
+                            if review.variant_edits:
+                                emit = self._changeset_emitter(review.run_id, review.step_id)
+                                variants.undo(
+                                    self._variant_context(review, emit, None),
+                                    review.variant_edits,
+                                )
+                                review.variant_edits = []
+                            review.variant_rename_state = "dropped"
+                            review.variant_rename_changeset_id = None
+                            review.variant_rename_applied_ids = []
+                            self.choices.release(review)
+                    result = {
+                        "undone": undone_ids,
+                        "undo_entries": undo_entries,
+                        "stopped_at": stopped_one.entry_id if stopped_one else None,
+                        "conflicts": [c.as_json() for c in stopped_one.conflicts]
+                        if stopped_one
+                        else [],
+                        "problems": [
+                            f"{p.target.label()} {p.field}: {p.message}"
+                            for p in stopped_one.problems
+                        ]
+                        if stopped_one
+                        else [],
+                        "changed_files": list(stopped_one.changed_files) if stopped_one else [],
+                        "skipped_files": list(stopped_one.skipped_files) if stopped_one else [],
+                    }
+                else:
+                    one = undo_entry(entry_id, ctx)
+                    result = {
+                        "undone": [one.entry_id] if one.undone else [],
+                        "undo_entries": [one.undo_entry_id] if one.undone else [],
+                        "stopped_at": None if one.undone else one.entry_id,
+                        "conflicts": [c.as_json() for c in one.conflicts],
+                        "problems": [
+                            f"{p.target.label()} {p.field}: {p.message}" for p in one.problems
+                        ],
+                        "changed_files": list(one.changed_files),
+                        "skipped_files": list(one.skipped_files),
+                    }
             elif isinstance(run_id, str):
                 undone = undo_run(run_id, ctx)
                 result = undone.as_json()
@@ -2052,7 +2236,10 @@ class Worker:
         """Plan the waiting moves of ``albums`` (all, for ``None``) again."""
         for stored in self.changesets.waiting_moves(self.profile.name):
             cs = stored.changeset
-            if cs.album is not None and (albums is None or cs.album.id in albums):
+            rename_targets = {aid for r in cs.variant_renames for aid in r.album_ids}
+            if cs.album is not None and (
+                albums is None or cs.album.id in albums or bool(rename_targets & albums)
+            ):
                 try:
                     self._refresh_move(cs)
                 except Exception as exc:  # one album's trouble mustn't stop the job
@@ -2102,6 +2289,27 @@ class Worker:
         if not plan.files:
             return cs, ["its files are already where the move would put them"]
         stamp = settings.stamp
+        pending_reviews = self.choices.pending_variant_renames(
+            self.profile.name,
+            run_id=cs.run_id,
+            album_id=cs.album.id,
+            move_step_id=cs.step_id,
+        )
+        planned_renames = []
+        if pending_reviews:
+            open_albums = self.lanes.open_albums(cs.run_id)
+            for review in pending_reviews:
+                planned = variant_offers.plan_pending_rename(
+                    self.backend,
+                    review,
+                    snapshots[0],
+                    move_settings=settings,
+                    profile_dir=self.profile.root,
+                    open_albums=open_albums,
+                    album_dst_dir=plan.dst_dir,
+                )
+                if planned is not None:
+                    planned_renames.append(planned)
         new = file_changeset(
             plan,
             stamp,
@@ -2113,8 +2321,18 @@ class Worker:
             source=cs.source.name,
             now=datetime.now(UTC),
             show=cs.show,
-        ).model_copy(update={"replan": cs.replan, "created_at": cs.created_at})
-        if new.files == cs.files and _olds(new) == _olds(cs):
+        ).model_copy(
+            update={
+                "replan": cs.replan,
+                "created_at": cs.created_at,
+                "variant_renames": planned_renames,
+            }
+        )
+        if (
+            new.files == cs.files
+            and _olds(new) == _olds(cs)
+            and new.variant_renames == cs.variant_renames
+        ):
             return cs, []
         return new, []
 

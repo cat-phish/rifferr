@@ -2809,6 +2809,11 @@ export interface components {
              */
             targets: components["schemas"]["TargetChange"][];
             /**
+             * Variant Renames
+             * @description With ``files`` from library.move: pending library renames queued by an earlier artist-variants step on this lane, executed when accepted (LIBRARY-MOVE-20)
+             */
+            variant_renames?: components["schemas"]["PendingVariantRename"][];
+            /**
              * Why
              * @description The conditions that made each action propose (REVIEW-CONTEXT-1)
              */
@@ -3331,6 +3336,26 @@ export interface components {
              * @description options_from_variants: the field asked about
              */
             variant_field?: string | null;
+            /**
+             * Variant Rename Applied Ids
+             * @description ChangeSet ids (tags and library folder moves) created when the deferred rename ran (LIBRARY-MOVE-20)
+             */
+            variant_rename_applied_ids?: string[];
+            /**
+             * Variant Rename Changeset Id
+             * @description The library.move FileChangeSet id that executed this deferred rename, for unified undo (LIBRARY-MOVE-20)
+             */
+            variant_rename_changeset_id?: string | null;
+            /**
+             * Variant Rename State
+             * @description Deferred library rename lifecycle (ARTIST-VARIANTS-12h): 'pending' until move_with executes it ('applied') or the lane drops/reopens it ('dropped')
+             */
+            variant_rename_state?: ("pending" | "applied" | "dropped") | null;
+            /**
+             * Variant Rename Step Id
+             * @description The move_with step id where this deferred library rename executes (ARTIST-VARIANTS-12h)
+             */
+            variant_rename_step_id?: string | null;
             /**
              * Variant Value
              * @description That field's value when the review was made
@@ -5333,6 +5358,50 @@ export interface components {
             workflow: string;
         };
         /**
+         * PendingVariantRename
+         * @description A deferred library rename attached to a ``library.move`` FileChangeSet
+         *     (ARTIST-VARIANTS-12h, LIBRARY-MOVE-20).
+         */
+        PendingVariantRename: {
+            /** Album Ids */
+            album_ids?: string[];
+            /** Albums */
+            albums?: string[];
+            /** Carry */
+            carry?: components["schemas"]["VariantCarry"][];
+            /**
+             * Current Value
+             * @description The album's current value for field when planned (shown if spelling_changed)
+             */
+            current_value?: string | null;
+            /** Field */
+            field: string;
+            /** Move Problems */
+            move_problems?: string[];
+            /** Move Step Id */
+            move_step_id: string;
+            /** Moves */
+            moves?: components["schemas"]["VariantMove"][];
+            /** New */
+            new: string;
+            /** Old */
+            old: string;
+            /** Review Id */
+            review_id: string;
+            /** Sort */
+            sort?: string | null;
+            /** Sort Field */
+            sort_field?: string | null;
+            /**
+             * Spelling Changed
+             * @description True when the album's own value for field changed since variant_step_id
+             * @default false
+             */
+            spelling_changed: boolean;
+            /** Variant Step Id */
+            variant_step_id: string;
+        };
+        /**
          * PipelineFailed
          * @description An album whose lane failed, at the step it failed at (UI-REFRESH-27).
          */
@@ -7091,6 +7160,11 @@ export interface components {
              */
             move_problems?: string[];
             move_settings?: components["schemas"]["MoveSettings"] | null;
+            /**
+             * Move Step Id
+             * @description rename: the move_with step id where the library rename executes (ARTIST-VARIANTS-12h)
+             */
+            move_step_id?: string | null;
             /** Moves */
             moves?: components["schemas"]["VariantMove"][];
             /**

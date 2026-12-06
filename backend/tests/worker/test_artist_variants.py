@@ -9,11 +9,13 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from rifferr.appdb import AppLanes
+from rifferr.appdb import AppJournal, AppLanes
 from rifferr.backends.base import RUN_MARKER
 from rifferr.choice_memory import load_memory
 from rifferr.core.artist_variants import FuzzyRules, VariantRules
+from rifferr.core.changeset import ChangeSet, ChangeSource, FieldChange, TargetChange, TargetRef
 from rifferr.core.choices import ChoiceReview
+from rifferr.core.ids import new_ulid
 from rifferr.core.selection import Selection
 from rifferr.engine import Lane, StepTypeRegistry
 from rifferr.engine.choices import ChoiceDecisionError
@@ -21,6 +23,7 @@ from rifferr.steps.library_move import LibraryMoveStep
 from rifferr.steps.review import ReviewStep
 from rifferr.steps.tags_choose import TagsChooseParams, TagsChooseStep
 from rifferr.worker.process import Worker
+from rifferr.worker.protocol import WorkerCommand
 from tests.engine.steps import ALL
 from tests.worker.conftest import wf
 from tests.worker.test_gates import RUN, serving
@@ -38,10 +41,15 @@ GENRE = (
     "remember: {file: artist-genres.yaml, by: albumartist}}}"
 )
 MOVE = "{id: into, uses: library.move, apply: auto, with: {directory: /library}}"
+MOVE_REVIEW = "{id: into, uses: library.move, apply: review, with: {directory: /library}}"
 
 
 def flow(extra: str = "") -> str:
     return wf(VARIANTS % extra, GENRE, MOVE, AFTER)
+
+
+def review_flow(extra: str = "") -> str:
+    return wf(VARIANTS % extra, GENRE, MOVE_REVIEW, AFTER)
 
 
 class VariantHarness(ChooseHarness):
@@ -515,3 +523,390 @@ async def test_ARTIST_VARIANTS_14a_no_fallback_when_ambiguous_fuzzy_mbid_or_stag
         h4.incoming()
         assert (await waiting(h4, flow())).suggested is None
     h4.db.close()
+
+
+async def test_ARTIST_VARIANTS_12h_rename_deferred_until_move_with_accepted(
+    h: VariantHarness,
+) -> None:
+    h.library_album()
+    before_path = h.album_named("Old")["_path"]
+    h.incoming()
+    h.rules.mkdir(exist_ok=True)
+    memory = h.rules / "artist-genres.yaml"
+    memory.write_text(f"remembered:\n  {OLD}: {{Country: 3}}\n")
+    h.backend.add_artist_name(OLD)
+
+    review = await waiting(h, review_flow())
+    rename = by_kind(review, "rename")
+    assert rename.variant is not None
+    assert rename.variant.move_step_id == "into"
+
+    await h.supervisor.decide_choice(review.id, "choose", option=rename.key)
+    await h.until(lambda: bool(h.changesets.waiting(run_id=RUN)))
+    assert h.state() == "waiting_review"
+
+    # Nothing in the library or memory files has changed yet!
+    assert h.album_named("Old")["albumartist"] == OLD
+    assert h.album_named("Old")["_path"] == before_path
+    assert load_memory(memory) == {OLD: {"Country": 3}}
+    assert OLD in h.backend.artist_names().names
+    assert NEW not in h.backend.artist_names().names
+    assert h.backend.variant_memory().preferred == {}
+
+    # The FileChangeSet waiting at `into` carries the planned pending rename.
+    (stored,) = h.changesets.waiting(run_id=RUN)
+    cs = stored.changeset
+    assert len(cs.variant_renames) == 1
+    pending = cs.variant_renames[0]
+    assert (pending.old, pending.new, pending.variant_step_id, pending.move_step_id) == (
+        OLD,
+        NEW,
+        "variants",
+        "into",
+    )
+    assert pending.albums == [f"{OLD} - Old"]
+    assert len(pending.moves) == 1
+    assert pending.move_problems == []
+    assert pending.spelling_changed is False
+    assert {c.kind for c in pending.carry} == {"remember", "known_name"}
+
+    # Accepting the move executes everything together.
+    await h.supervisor.decide(cs.id, accept=True, by="ui")
+    await h.until(lambda: h.state() == "succeeded")
+    assert h.album_named("Old")["albumartist"] == NEW
+    assert f"/{NEW}/" in str(h.album_named("Old")["_path"])
+    assert f"/{NEW}/" in str(h.album_named("New")["_path"])
+    assert load_memory(memory) == {NEW: {"Country": 3}}
+    assert NEW in h.backend.artist_names().names
+    assert OLD not in h.backend.artist_names().names
+    assert h.backend.variant_memory().preferred == {"merle haggard & the strangers": NEW}
+
+
+async def test_ARTIST_VARIANTS_12h_reject_or_reopen_before_move_drops_pending_rename(
+    tmp_path: Path,
+) -> None:
+    # 1. Rejecting the FileChangeSet at `into` drops the pending rename with nothing touched.
+    h1 = VariantHarness(tmp_path / "reject")
+    async with serving(h1):
+        h1.library_album()
+        before = h1.album_named("Old")["_path"]
+        h1.incoming()
+        review = await waiting(h1, review_flow())
+        await h1.supervisor.decide_choice(review.id, "choose", option=by_kind(review, "rename").key)
+        await h1.until(lambda: bool(h1.changesets.waiting(run_id=RUN)))
+        (stored,) = h1.changesets.waiting(run_id=RUN)
+        await h1.supervisor.decide(stored.changeset.id, accept=False, by="ui")
+        await h1.until(lambda: h1.state() == "succeeded")
+        assert h1.album_named("Old")["albumartist"] == OLD
+        assert h1.album_named("Old")["_path"] == before
+        assert h1.backend.variant_memory().preferred == {}
+        updated = h1.reviews.get(review.id)
+        assert updated is not None
+        assert updated.variant_rename_state == "dropped"
+    h1.db.close()
+
+    # 2. Reopening back to `variants` while waiting at `into` drops the pending rename.
+    h2 = VariantHarness(tmp_path / "reopen")
+    async with serving(h2):
+        h2.library_album()
+        before = h2.album_named("Old")["_path"]
+        h2.incoming()
+        review = await waiting(h2, review_flow())
+        await h2.supervisor.decide_choice(review.id, "choose", option=by_kind(review, "rename").key)
+        await h2.until(lambda: bool(h2.changesets.waiting(run_id=RUN)))
+        lane = next(iter(AppLanes(h2.db).load(RUN)))
+        await h2.supervisor.reopen(
+            RUN, lane, "variants", ["variants", "genre", "into", "after"], by="ui"
+        )
+        await h2.until(lambda: len(h2.reviews.pending(run_id=RUN)) == 1)
+        assert h2.album_named("Old")["albumartist"] == OLD
+        assert h2.album_named("Old")["_path"] == before
+        assert h2.backend.variant_memory().preferred == {}
+        old_review = h2.reviews.get(review.id)
+        assert old_review is not None
+        assert old_review.variant_rename_state == "dropped"
+    h2.db.close()
+
+
+async def test_ARTIST_VARIANTS_12h_batch_deduplication_and_idempotent_apply(
+    h: VariantHarness,
+) -> None:
+    h.library_album()
+    h.incoming()
+    # Run 1 queues rename OLD -> NEW and waits at `into`.
+    review1 = await waiting(h, review_flow())
+    await h.supervisor.decide_choice(review1.id, "choose", option=by_kind(review1, "rename").key)
+    await h.until(lambda: bool(h.changesets.waiting(run_id=RUN)))
+
+    # Run 2 imports a second album with NEW while Run 1's lane is still open:
+    # artist-variants treats OLD as already queued to become NEW and does NOT re-ask.
+    run2 = "01RUNVARIANT00000000000002"
+    album2 = h.backend.add_album(
+        {
+            "album": "New 2",
+            RUN_MARKER: run2,
+            "albumartist": NEW,
+            "items": [{"title": "n2", "track": 1}],
+        }
+    )
+    h.backend.album_files(album2.id)
+    h.db.submit(
+        "main", {"source": review_flow(), "source_name": "wf.yaml", "vars": {}}, run_id=run2
+    )
+    h.queue.put_nowait(WorkerCommand(kind="start_run", profile="main"))
+    await h.until(lambda: bool(h.changesets.waiting(run_id=run2)))
+    assert h.reviews.pending(run_id=run2) == []
+    (cs2,) = h.changesets.waiting(run_id=run2)
+    assert cs2.changeset.variant_renames == []
+
+    # Accepting Run 1 executes the rename; accepting Run 2 moves New 2 cleanly.
+    (cs1,) = h.changesets.waiting(run_id=RUN)
+    await h.supervisor.decide(cs1.changeset.id, accept=True, by="ui")
+    await h.until(lambda: h.state() == "succeeded")
+    await h.supervisor.decide(cs2.changeset.id, accept=True, by="ui")
+    await h.until(lambda: (j := h.db.job_for_run(run2)) is not None and j.state == "succeeded")
+    assert h.album_named("Old")["albumartist"] == NEW
+    assert f"/{NEW}/" in str(h.album_named("New 2")["_path"])
+
+
+async def test_ARTIST_VARIANTS_12h_same_batch_duplicate_rename_not_requeued(
+    h: VariantHarness,
+) -> None:
+    h.library_album()
+    for title in ("New A", "New B"):
+        album = h.backend.add_album(
+            {
+                "album": title,
+                RUN_MARKER: RUN,
+                "albumartist": NEW,
+                "items": [{"title": "t", "track": 1}],
+            }
+        )
+        h.backend.album_files(album.id)
+    h.submit(review_flow())
+    await h.until(lambda: len(h.reviews.pending(run_id=RUN)) == 2)
+    r1, r2 = h.reviews.pending(run_id=RUN)
+    await h.supervisor.decide_choice(r1.id, "choose", option=by_kind(r1, "rename").key)
+    await h.until(lambda: (r := h.reviews.get(r1.id)) is not None and r.state == "chosen")
+    await h.supervisor.decide_choice(r2.id, "choose", option=by_kind(r2, "rename").key)
+    await h.until(lambda: len(h.changesets.waiting(run_id=RUN)) == 2)
+
+    u1, u2 = h.reviews.get(r1.id), h.reviews.get(r2.id)
+    assert u1 is not None
+    assert u2 is not None
+    assert u1.variant_rename_state == "pending"
+    assert u2.variant_rename_state is None  # deduplicated
+    waiting_cs = h.changesets.waiting(run_id=RUN)
+    renaming = [s for s in waiting_cs if s.changeset.variant_renames]
+    plain = [s for s in waiting_cs if not s.changeset.variant_renames]
+    assert len(renaming) == 1
+    assert len(plain) == 1
+
+
+async def test_ARTIST_VARIANTS_12h_read_only_downstream_memory_and_known_name(
+    h: VariantHarness,
+) -> None:
+    h.library_album()
+    h.rules.mkdir(exist_ok=True)
+    memory = h.rules / "artist-genres.yaml"
+    memory.write_text(f"remembered:\n  {OLD}: {{Country: 3}}\n")
+    h.backend.add_artist_name(OLD)
+
+    album = h.backend.add_album(
+        {
+            "album": "New",
+            RUN_MARKER: RUN,
+            "albumartist": NEW,
+            "albumartists": ["Merle Haggard", "The Strangers"],
+            "items": [{"title": "n", "track": 1}],
+        }
+    )
+    h.backend.album_files(album.id)
+    album_kind = (
+        "{id: kind, uses: tags.choose, with: {"
+        "query: 'rf_count_albumartists:2.. rf_known_albumartist:0', "
+        "options: [{label: Collaboration, actions: [{set: {albumartist: Collaboration}}]}]}}"
+    )
+    genre_live = (
+        "{id: genre, uses: tags.choose, with: {options: ["
+        "{label: Country, actions: [{set: {genre: Country}}]}, "
+        "{label: Rock, actions: [{set: {genre: Rock}}]}], "
+        "remember: {file: artist-genres.yaml, by: albumartist}}}"
+    )
+    source = wf(VARIANTS % "", album_kind, genre_live, MOVE_REVIEW, AFTER)
+    review = await waiting(h, source)
+    await h.supervisor.decide_choice(review.id, "choose", option=by_kind(review, "rename").key)
+
+    # `kind` is skipped (rf_known_albumartist treats NEW as known via OLD without writing file);
+    # `genre` opens with Country preselected from OLD's 3 remembered decisions.
+    await h.until(lambda: any(r.step_id == "genre" for r in h.reviews.pending(run_id=RUN)))
+    assert OLD in h.backend.artist_names().names
+    assert NEW not in h.backend.artist_names().names
+    assert load_memory(memory) == {OLD: {"Country": 3}}
+
+    (genre_review,) = [r for r in h.reviews.pending(run_id=RUN) if r.step_id == "genre"]
+    country = next(o for o in genre_review.options if o.label == "Country")
+    assert genre_review.suggested == country.key
+    assert country.remembered == 3
+    assert genre_review.remember is not None
+    assert genre_review.remember.total == 3
+
+    await h.supervisor.decide_choice(genre_review.id, "choose", option=country.key)
+    await h.until(lambda: bool(h.changesets.waiting(run_id=RUN)))
+    # Before `into` is accepted, OLD's 3 stay under OLD and the new choice is under NEW.
+    assert load_memory(memory) == {OLD: {"Country": 3}, NEW: {"Country": 1}}
+
+    (stored,) = h.changesets.waiting(run_id=RUN)
+    await h.supervisor.decide(stored.changeset.id, accept=True, by="ui")
+    await h.until(lambda: h.state() == "succeeded")
+    # Carrying merges OLD's 3 onto NEW's 1 -> 4, and moves known name.
+    assert load_memory(memory) == {NEW: {"Country": 4}}
+    assert NEW in h.backend.artist_names().names
+    assert OLD not in h.backend.artist_names().names
+
+
+async def test_LIBRARY_MOVE_20_spelling_changed_detected_on_plan_and_replan(
+    h: VariantHarness,
+) -> None:
+    h.library_album()
+    h.incoming()
+    review = await waiting(h, review_flow())
+    await h.supervisor.decide_choice(review.id, "choose", option=by_kind(review, "rename").key)
+    await h.until(lambda: bool(h.changesets.waiting(run_id=RUN)))
+    (stored,) = h.changesets.waiting(run_id=RUN)
+    assert stored.changeset.variant_renames[0].spelling_changed is False
+
+    # Simulate an edit to albumartist (e.g. from Tag Grid / manual edit while waiting at `into`).
+    aid = album_id(h, "New")
+    manual = ChangeSet(
+        id=new_ulid(),
+        profile="main",
+        run_id=None,
+        step_id=None,
+        source=ChangeSource(kind="manual", name="tag-grid"),
+        created_at=h.now,
+        targets=[
+            TargetChange(
+                target=TargetRef(scope="album", id=aid),
+                changes=[FieldChange(field="albumartist", old=NEW, new="Collaboration")],
+            )
+        ],
+    )
+    await h.supervisor.apply_manual("main", [manual], by="ui")
+    await h.until(
+        lambda: (
+            (s := h.changesets.get(stored.changeset.id)) is not None
+            and bool(s.changeset.variant_renames)
+            and s.changeset.variant_renames[0].spelling_changed
+        )
+    )
+    refreshed = h.changesets.get(stored.changeset.id)
+    assert refreshed is not None
+    pending = refreshed.changeset.variant_renames[0]
+    assert pending.spelling_changed is True
+    assert pending.current_value == "Collaboration"
+    assert pending.variant_step_id == "variants"
+
+
+async def test_LIBRARY_MOVE_20_rename_problem_blocks_accept(h: VariantHarness) -> None:
+    h.library_album()
+    before_old = h.album_named("Old")["_path"]
+    h.incoming()
+    review = await waiting(h, review_flow())
+    await h.supervisor.decide_choice(review.id, "choose", option=by_kind(review, "rename").key)
+    await h.until(lambda: bool(h.changesets.waiting(run_id=RUN)))
+    (stored,) = h.changesets.waiting(run_id=RUN)
+
+    # Move the library album outside `/library` before `into` is accepted.
+    old_id = album_id(h, "Old")
+    old_album = next(a for a in h.backend._albums if a.id == old_id)  # pyright: ignore[reportPrivateUsage]
+    old_album.path = "/elsewhere/Old"
+    old_album.fields["path"] = "/elsewhere/Old"
+    old_album.items[0].path = "/elsewhere/Old/1 t.flac"
+    h.backend.album_files(old_id)
+
+    job_id = await h.supervisor.decide(stored.changeset.id, accept=True, by="ui")
+    await h.until(
+        lambda: (j := h.db.job(job_id)) is not None and j.state in ("succeeded", "failed")
+    )
+    job = h.db.job(job_id)
+    assert job is not None
+    assert job.state == "failed"
+    assert job.error is not None
+    assert "outside the library folder" in job.error
+    # Neither album moved or changed tags!
+    assert h.album_named("Old")["albumartist"] == OLD
+    assert str(h.album_named("New")["_path"]).startswith("/fake/")
+    assert before_old != "/elsewhere/Old/1 t.flac"
+
+
+async def test_LIBRARY_MOVE_20_unified_undo_at_move_reverts_everything(
+    tmp_path: Path,
+) -> None:
+    # 1. Reopening at `into` reverts library rename + folder moves + album move + memories,
+    #    and restores the pending rename so `into` sees it again!
+    h1 = VariantHarness(tmp_path / "reopen_move")
+    async with serving(h1):
+        h1.library_album()
+        before_old = h1.album_named("Old")["_path"]
+        h1.incoming()
+        h1.rules.mkdir(exist_ok=True)
+        memory = h1.rules / "artist-genres.yaml"
+        memory.write_text(f"remembered:\n  {OLD}: {{Country: 3}}\n")
+        h1.backend.add_artist_name(OLD)
+        review = await waiting(h1, review_flow())
+        await h1.supervisor.decide_choice(review.id, "choose", option=by_kind(review, "rename").key)
+        await h1.until(lambda: bool(h1.changesets.waiting(run_id=RUN)))
+        (stored,) = h1.changesets.waiting(run_id=RUN)
+        await h1.supervisor.decide(stored.changeset.id, accept=True, by="ui")
+        await h1.until(lambda: h1.state() == "succeeded")
+        assert h1.album_named("Old")["albumartist"] == NEW
+
+        lane = next(iter(AppLanes(h1.db).load(RUN)))
+        await h1.supervisor.reopen(RUN, lane, "into", ["into", "after"], by="ui")
+        await h1.until(lambda: bool(h1.changesets.waiting(run_id=RUN)))
+        assert h1.album_named("Old")["albumartist"] == OLD
+        assert h1.album_named("Old")["_path"] == before_old
+        assert str(h1.album_named("New")["_path"]).startswith("/fake/")
+        assert load_memory(memory) == {OLD: {"Country": 3}}
+        assert OLD in h1.backend.artist_names().names
+        assert NEW not in h1.backend.artist_names().names
+        assert h1.backend.variant_memory().preferred == {}
+        # The pending rename is re-attached to the new waiting move!
+        (re_stored,) = h1.changesets.waiting(run_id=RUN)
+        assert len(re_stored.changeset.variant_renames) == 1
+    h1.db.close()
+
+    # 2. Single journal-entry undo on the `into` FileChangeSet reverts everything as one unit.
+    h2 = VariantHarness(tmp_path / "entry_undo")
+    async with serving(h2):
+        h2.library_album()
+        before_old = h2.album_named("Old")["_path"]
+        h2.incoming()
+        h2.rules.mkdir(exist_ok=True)
+        memory = h2.rules / "artist-genres.yaml"
+        memory.write_text(f"remembered:\n  {OLD}: {{Country: 3}}\n")
+        h2.backend.add_artist_name(OLD)
+        review = await waiting(h2, review_flow())
+        await h2.supervisor.decide_choice(review.id, "choose", option=by_kind(review, "rename").key)
+        await h2.until(lambda: bool(h2.changesets.waiting(run_id=RUN)))
+        (stored,) = h2.changesets.waiting(run_id=RUN)
+        await h2.supervisor.decide(stored.changeset.id, accept=True, by="ui")
+        await h2.until(lambda: h2.state() == "succeeded")
+
+        (entry,) = AppJournal(h2.db).for_changeset(stored.changeset.id)
+        undo_job = await h2.supervisor.undo(entry_id=entry.id, by="ui")
+        await h2.until(
+            lambda: (j := h2.db.job(undo_job)) is not None and j.state in ("succeeded", "failed")
+        )
+        job = h2.db.job(undo_job)
+        assert job is not None
+        assert job.state == "succeeded", job.error
+        assert h2.album_named("Old")["albumartist"] == OLD
+        assert h2.album_named("Old")["_path"] == before_old
+        assert str(h2.album_named("New")["_path"]).startswith("/fake/")
+        assert load_memory(memory) == {OLD: {"Country": 3}}
+        assert OLD in h2.backend.artist_names().names
+        assert NEW not in h2.backend.artist_names().names
+        assert h2.backend.variant_memory().preferred == {}
+    h2.db.close()

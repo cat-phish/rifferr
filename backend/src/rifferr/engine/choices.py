@@ -16,6 +16,18 @@ class ChoiceReviewStore(Protocol):
 
     def get(self, review_id: str) -> ChoiceReview | None: ...
 
+    def pending_variant_renames(
+        self,
+        profile: str,
+        *,
+        run_id: str | None = None,
+        album_id: str | None = None,
+        move_step_id: str | None = None,
+    ) -> list[ChoiceReview]:
+        """Chosen artist-variant reviews holding a pending deferred library rename
+        (ARTIST-VARIANTS-12h), scoped to open lanes."""
+        ...
+
 
 class InMemoryChoiceStore:
     def __init__(self) -> None:
@@ -28,6 +40,25 @@ class InMemoryChoiceStore:
 
     def get(self, review_id: str) -> ChoiceReview | None:
         return self.items.get(review_id)
+
+    def pending_variant_renames(
+        self,
+        profile: str,
+        *,
+        run_id: str | None = None,
+        album_id: str | None = None,
+        move_step_id: str | None = None,
+    ) -> list[ChoiceReview]:
+        return [
+            r
+            for r in self.items.values()
+            if r.profile == profile
+            and r.state == "chosen"
+            and r.variant_rename_state == "pending"
+            and (run_id is None or r.run_id == run_id)
+            and (album_id is None or r.album_id == album_id)
+            and (move_step_id is None or r.variant_rename_step_id == move_step_id)
+        ]
 
 
 class ChoiceDecisionError(ValueError):

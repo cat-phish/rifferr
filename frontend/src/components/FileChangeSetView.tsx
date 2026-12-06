@@ -1,8 +1,8 @@
-import { Alert, Button, Group, Stack, Table, Text, Tooltip } from "@mantine/core";
+import { Alert, Badge, Button, Group, Stack, Table, Text, Tooltip } from "@mantine/core";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, ok } from "../api/client";
-import type { ChangeSet } from "../api/types";
+import type { ChangeSet, PendingVariantRename } from "../api/types";
 import { AlbumCheck } from "./AlbumCheck";
 import { DestinationTree } from "./DestinationTree";
 import { Diff } from "./Diff";
@@ -11,6 +11,7 @@ import { HeaderActions } from "./HeaderActions";
 import { TokenBadge } from "./MatchBadge";
 import { NoteField } from "./NoteField";
 import { jobOf, useMarkDecided } from "./Decided";
+import { VariantMovesList, formatCarry } from "./VariantDetails";
 
 type FileEffect = NonNullable<ChangeSet["files"]>[number];
 
@@ -101,8 +102,32 @@ export function FileChangeSetView({
       void queryClient.invalidateQueries({ queryKey: ["review"] });
     },
   });
-  const busy = decide.isPending || sendBack.isPending;
+  const reopenVariant = useMutation({
+    mutationFn: async (toStep: string) => {
+      const runId = changeset.run_id ?? back?.runId;
+      const albumId = changeset.album?.id ?? back?.album;
+      if (!runId || !albumId) throw new Error("missing run or album id");
+      return ok(
+        await api.POST("/api/runs/{run_id}/lanes/{album_id}/reopen", {
+          params: { path: { run_id: runId, album_id: albumId } },
+          body: { to_step: toStep, workflow: "stored" },
+        }),
+      );
+    },
+    onSuccess: (res) => {
+      markDecided(jobOf(res));
+      void queryClient.invalidateQueries({ queryKey: ["review"] });
+    },
+  });
+  const busy = decide.isPending || sendBack.isPending || reopenVariant.isPending;
   const files = changeset.files ?? [];
+  const renames: readonly PendingVariantRename[] = changeset.variant_renames ?? [];
+  const hasRenames = renames.length > 0;
+  const totalRenameAlbums = renames.reduce((sum, r) => sum + (r.album_ids?.length ?? 0), 0);
+  const totalRenameMoves = renames.reduce((sum, r) => sum + (r.moves?.length ?? 0), 0);
+  const hasRenameProblems = renames.some((r) => (r.move_problems?.length ?? 0) > 0);
+  const canReopen =
+    (changeset.run_id ?? back?.runId) != null && (changeset.album?.id ?? back?.album) != null;
   const { from, to } = folders(files);
   const copy = files.some((f) => f.mode === "copy");
   const stamp = changeset.stamp;
@@ -117,6 +142,13 @@ export function FileChangeSetView({
       <AlbumCheck changeset={changeset} />
       <Group gap="xs" wrap="wrap" data-testid="file-folders">
         <TokenBadge token="changed">{copy ? "copy" : "move"}</TokenBadge>
+        {hasRenames && (
+          <Badge size="xs" color="yellow" variant="light" data-testid="move-rename-badge">
+            {totalRenameMoves > 0
+              ? `renames library · ${String(totalRenameMoves)} folder(s)`
+              : "renames library"}
+          </Badge>
+        )}
         <Text size="sm" ff="monospace" data-testid="old-folder">
           <Diff old={from} new={to} side="old" />
         </Text>
@@ -138,6 +170,73 @@ export function FileChangeSetView({
         </Button>
       </Group>
       <DestinationTree entries={[{ itemId: id, files }]} />
+      {hasRenames && (
+        <Alert color="yellow" p="xs" data-testid="move-rename-warning">
+          <Stack gap={6}>
+            {renames.map((r) => {
+              const affectedCount = r.album_ids?.length ?? 0;
+              const albums = r.albums ?? [];
+              const more = affectedCount - albums.length;
+              const moves = r.moves ?? [];
+              const problems = r.move_problems ?? [];
+              const carry = r.carry ?? [];
+              return (
+                <Stack key={r.review_id} gap={4}>
+                  <Text size="xs" fw={500}>
+                    {affectedCount > 0
+                      ? `Accepting will rename ${String(affectedCount)} existing library album(s): “${r.old}” → “${r.new}”`
+                      : `Queued rename “${r.old}” → “${r.new}” (already renamed in the library).`}
+                  </Text>
+                  {albums.length > 0 && (
+                    <Text size="xs" c="dimmed" data-testid="move-rename-albums">
+                      Renames: {albums.join("; ")}
+                      {more > 0 ? ` and ${String(more)} more` : ""}
+                    </Text>
+                  )}
+                  <VariantMovesList moves={moves} />
+                  {carry.length > 0 && (
+                    <Text size="xs" c="dimmed" data-testid="move-rename-carry">
+                      Also moves to the new spelling: {formatCarry(carry)}
+                    </Text>
+                  )}
+                  {r.spelling_changed && (
+                    <Group gap="xs" wrap="wrap" data-testid="move-rename-spelling-changed">
+                      <Text size="xs" fw={500}>
+                        This album&rsquo;s {r.field} changed since {r.variant_step_id} (now &ldquo;
+                        {r.current_value ?? "(empty)"}&rdquo;, queued rename keeps &ldquo;{r.new}
+                        &rdquo;).
+                      </Text>
+                      {canReopen && (
+                        <Button
+                          size="compact-xs"
+                          variant="default"
+                          disabled={busy}
+                          loading={
+                            reopenVariant.isPending && reopenVariant.variables === r.variant_step_id
+                          }
+                          data-testid="move-rename-back"
+                          onClick={() => {
+                            reopenVariant.mutate(r.variant_step_id);
+                          }}
+                        >
+                          Back to {r.variant_step_id}
+                        </Button>
+                      )}
+                    </Group>
+                  )}
+                  {problems.length > 0 && (
+                    <Alert color="red" p={6} data-testid="move-rename-problems">
+                      <Text size="xs">
+                        Can&rsquo;t rename library albums: {problems.join("; ")}
+                      </Text>
+                    </Alert>
+                  )}
+                </Stack>
+              );
+            })}
+          </Stack>
+        </Alert>
+      )}
       {open && (
         <>
           {stamp && (
@@ -179,23 +278,26 @@ export function FileChangeSetView({
           <Text size="xs" c="dimmed">
             Accepted or rejected as a whole album, never file by file.
           </Text>
-          {!decide.isSuccess && !sendBack.isSuccess && (
+          {!decide.isSuccess && !sendBack.isSuccess && !reopenVariant.isSuccess && (
             <NoteField value={note} onChange={setNote} />
           )}
         </>
       )}
       {decide.error && <Alert color="red">{decide.error.message}</Alert>}
       {sendBack.error && <Alert color="red">{sendBack.error.message}</Alert>}
-      {decide.isSuccess || sendBack.isSuccess ? (
+      {reopenVariant.error && <Alert color="red">{reopenVariant.error.message}</Alert>}
+      {decide.isSuccess || sendBack.isSuccess || reopenVariant.isSuccess ? (
         <HeaderActions>
           <Text size="sm" c="dimmed" data-testid="decision-sent">
-            {sendBack.isSuccess
-              ? `Sent back to ${sendBack.variables.to}…`
-              : decide.variables === "accept"
-                ? copy
-                  ? "Copying…"
-                  : "Moving…"
-                : "Rejecting…"}
+            {reopenVariant.isSuccess
+              ? `Sent back to ${reopenVariant.variables}…`
+              : sendBack.isSuccess
+                ? `Sent back to ${sendBack.variables.to}…`
+                : decide.variables === "accept"
+                  ? copy
+                    ? "Copying…"
+                    : "Moving…"
+                  : "Rejecting…"}
           </Text>
         </HeaderActions>
       ) : (
@@ -203,13 +305,18 @@ export function FileChangeSetView({
           <HeaderActions>
             <Button
               size="xs"
-              disabled={busy}
+              color={hasRenames ? "yellow" : undefined}
+              disabled={busy || hasRenameProblems}
               loading={decide.isPending && decide.variables === "accept"}
               onClick={() => {
                 decide.mutate("accept");
               }}
             >
-              {copy ? "Copy album" : "Move album"}
+              {hasRenames
+                ? `${copy ? "Copy" : "Move"} album & rename ${String(totalRenameAlbums)} library album(s)`
+                : copy
+                  ? "Copy album"
+                  : "Move album"}
             </Button>
             {back && (
               <Tooltip

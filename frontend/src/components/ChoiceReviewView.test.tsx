@@ -396,7 +396,7 @@ test("ARTIST_VARIANTS_13 Different artists remembers only the ticked pairs", asy
   });
 });
 
-test("ARTIST_VARIANTS_12g rename shows warning badge, selection alert, submit label and collapses moves", async () => {
+test("ARTIST_VARIANTS_12g ARTIST_VARIANTS_12h rename shows warning badge, queue alert, submit label and collapses moves", async () => {
   const moves = Array.from({ length: 7 }, (_, i) => ({
     album_id: `album:${String(i + 1)}`,
     label: `A & B - Album ${String(i + 1)}`,
@@ -446,6 +446,7 @@ test("ARTIST_VARIANTS_12g rename shows warning badge, selection alert, submit la
             albums: moves.map((m) => m.label),
             moves,
             move_problems: [],
+            move_step_id: "final-move",
             carry: [],
             pairs: [],
           },
@@ -477,12 +478,14 @@ test("ARTIST_VARIANTS_12g rename shows warning badge, selection alert, submit la
   fireEvent.click(toggle);
   expect(within(renameOpt).getAllByRole("listitem")).toHaveLength(5);
 
-  // Selecting the rename option shows warning alert and explicit submit label
+  // Selecting the rename option shows queue warning alert and explicit submit label
   fireEvent.click(within(renameOpt).getByRole("radio"));
   expect(within(card).getByTestId("variant-rename-warning")).toHaveTextContent(
-    "This will retag 7 existing library album(s) and move 7 folder(s) in the library.",
+    "Queues a rename of 7 existing library album(s) and 7 folder move(s) — runs when accepted at final-move.",
   );
-  const submit = within(card).getByRole("button", { name: "Rename 7 library album(s)" });
+  const submit = within(card).getByRole("button", {
+    name: "Queue rename of 7 library album(s) at final-move",
+  });
   fireEvent.click(submit);
   await waitFor(() => {
     expect(bodies(calls)).toHaveLength(1);

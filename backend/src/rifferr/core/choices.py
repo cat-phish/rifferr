@@ -13,6 +13,21 @@ from typing import Annotated, Any, Final, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, JsonValue
 
+from rifferr.core.artist_variants import (
+    CarryKind as CarryKind,
+)
+from rifferr.core.artist_variants import (
+    PendingVariantRename as PendingVariantRename,
+)
+from rifferr.core.artist_variants import (
+    VariantCarry as VariantCarry,
+)
+from rifferr.core.artist_variants import (
+    VariantMove as VariantMove,
+)
+from rifferr.core.artist_variants import (
+    VariantRenameState,
+)
 from rifferr.core.changeset import TargetRef
 from rifferr.core.covers import SearchLink, unique_link_names
 from rifferr.core.moves import MoveSettings
@@ -102,30 +117,6 @@ class ChoicePreview(BaseModel):
 
 
 VariantKind = Literal["use", "rename", "different"]
-CarryKind = Literal["remember", "known_name", "different"]
-
-
-class VariantMove(BaseModel):
-    """One library album folder a rename moves (ARTIST-VARIANTS-12b)."""
-
-    model_config = _FROZEN
-
-    album_id: str
-    label: str
-    src_dir: str
-    dst_dir: str
-    files: int = 0
-
-
-class VariantCarry(BaseModel):
-    """Something remembered under the old spelling that moves to the new one
-    (ARTIST-VARIANTS-12e): remember-file decisions, a known name, different pairs."""
-
-    model_config = _FROZEN
-
-    kind: CarryKind
-    file: str | None = Field(default=None, description="remember: relative to rules/")
-    count: int = Field(default=0, description="Decisions (remember) or pairs (different)")
 
 
 class VariantChoice(BaseModel):
@@ -155,6 +146,11 @@ class VariantChoice(BaseModel):
         default_factory=list[str], description="Planning conflicts; the option can't be chosen"
     )
     move_settings: MoveSettings | None = None
+    move_step_id: str | None = Field(
+        default=None,
+        description="rename: the move_with step id where the library rename executes "
+        "(ARTIST-VARIANTS-12h)",
+    )
     carry: list[VariantCarry] = Field(default_factory=list[VariantCarry])
     pairs: list[list[str]] = Field(
         default_factory=list[list[str]], description="different: the pairs remembered"
@@ -369,6 +365,26 @@ class ChoiceReview(BaseModel):
     variant_edits: list[VariantEdit] = Field(
         default_factory=list[VariantEdit],
         description="Memory writes the decision made; undone with it (ARTIST-VARIANTS-12e)",
+    )
+    variant_rename_state: VariantRenameState | None = Field(
+        default=None,
+        description="Deferred library rename lifecycle (ARTIST-VARIANTS-12h): 'pending' until "
+        "move_with executes it ('applied') or the lane drops/reopens it ('dropped')",
+    )
+    variant_rename_step_id: str | None = Field(
+        default=None,
+        description="The move_with step id where this deferred library rename executes "
+        "(ARTIST-VARIANTS-12h)",
+    )
+    variant_rename_changeset_id: str | None = Field(
+        default=None,
+        description="The library.move FileChangeSet id that executed this deferred rename, "
+        "for unified undo (LIBRARY-MOVE-20)",
+    )
+    variant_rename_applied_ids: list[str] = Field(
+        default_factory=list[str],
+        description="ChangeSet ids (tags and library folder moves) created when the deferred "
+        "rename ran (LIBRARY-MOVE-20)",
     )
 
     def hold_key(self) -> str:

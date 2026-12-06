@@ -92,6 +92,8 @@ def reject_gate_lanes(
                 gates.cancel(hold.ref)
         lane.state, lane.position, lane.holds = "rejected", None, []
         emit("lane.finished", None, lane_json(lane))
+    if rejected:
+        AppChoiceReviews(db).drop_pending_variant_renames(run_id, rejected)
     return RejectOutcome(settle(db, run_id, emit), rejected)
 
 
@@ -380,6 +382,7 @@ def close_choice(
         for key in moved:
             data = {"key": key, "state": "rejected", "reason": "rejected at a choice review"}
             emit("lane.finished", review.step_id, dict(data))
+        AppChoiceReviews(db).drop_pending_variant_renames(run_id, [review.album_id])
     emit(
         "choice.resolved",
         review.step_id,
@@ -440,7 +443,9 @@ def cancel_pending_items(db: AppDB, run_id: str) -> None:
     AppCleanupDecisions(db).cancel_for_run(run_id)
     AppPruneDecisions(db).cancel_for_run(run_id)
     AppCoverReviews(db).cancel_for_run(run_id)
-    AppChoiceReviews(db).cancel_for_run(run_id)
+    choices = AppChoiceReviews(db)
+    choices.cancel_for_run(run_id)
+    choices.drop_pending_variant_renames(run_id)
     AppMoveConflicts(db).cancel_for_run(run_id)
 
 

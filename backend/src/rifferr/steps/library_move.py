@@ -19,6 +19,7 @@ from rifferr.core.moves import ArtifactRule, MoveSettings, PathFormat
 from rifferr.core.workflow.template_fields import TEMPLATE_EXTRA
 from rifferr.engine import StepContext, StepFailure, StepResult
 from rifferr.engine.steps import FileExtras
+from rifferr.steps import variant_offers
 
 BEETS_PATHS = (
     "https://beets.readthedocs.io/en/stable/reference/config.html#path-format-configuration"
@@ -113,7 +114,7 @@ class LibraryMoveStep:
     async def run(self, ctx: StepContext) -> StepResult:
         params = ctx.params
         assert isinstance(params, LibraryMoveParams)
-        ctx.albums()  # the step's targets (and their snapshots for the stamp)
+        by_id = {a.id: a for a in ctx.albums()}  # the step's targets (and snapshots for stamp)
         settings = params.settings()
         try:
             plans = ctx.backend.plan_moves(
@@ -126,6 +127,7 @@ class LibraryMoveStep:
         except (QueryError, TemplateError) as exc:
             raise StepFailure(str(exc)) from exc
         proposed = files = conflicts = 0
+        open_albums: set[str] | None = None
         for plan in plans:
             if ctx.cancelled:
                 break
@@ -139,13 +141,35 @@ class LibraryMoveStep:
             if not plan.files:
                 ctx.log(f"{plan.label}: already in place", target=album)
                 continue
+            pending_reviews = ctx.pending_variant_renames(album_id=album, move_step_id=ctx.step.id)
+            planned_renames = []
+            if pending_reviews and (snap := by_id.get(album)) is not None:
+                if open_albums is None:
+                    open_albums = ctx.open_albums()
+                for review in pending_reviews:
+                    planned = variant_offers.plan_pending_rename(
+                        ctx.backend,
+                        review,
+                        snap,
+                        move_settings=settings,
+                        profile_dir=ctx.profile_dir,
+                        open_albums=open_albums,
+                        album_dst_dir=plan.dst_dir,
+                    )
+                    if planned is not None:
+                        planned_renames.append(planned)
             ctx.log(
                 f"{plan.label}: {params.mode} {len(plan.files)} files: "
                 f"{plan.src_dir} -> {plan.dst_dir}",
                 target=album,
             )
             try:
-                ctx.propose_files(plan, params.stamp, params.show, FileExtras(replan=settings))
+                ctx.propose_files(
+                    plan,
+                    params.stamp,
+                    params.show,
+                    FileExtras(replan=settings, variant_renames=tuple(planned_renames)),
+                )
             except StepFailure as exc:  # LIBRARY-MOVE-10: this album's lane fails
                 ctx.fail_target(album, str(exc))
                 continue

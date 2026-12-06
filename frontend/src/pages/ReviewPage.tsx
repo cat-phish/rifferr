@@ -832,6 +832,9 @@ function StepSectionCard({ section, focus }: { section: StepSection; focus: stri
   const [groupFailures, setGroupFailures] = useState<{ label: string; reason: string }[]>([]);
   const [confirm, setConfirm] = useState<"accept" | "reject" | null>(null);
   const proposed = section.items.filter((i) => i.kind === "changeset" && i.state === "proposed");
+  // LIBRARY-MOVE-20: bulk Move/Copy all skips albums carrying a pending library rename.
+  const bulkAcceptable = proposed.filter((i) => (i.changeset?.variant_renames?.length ?? 0) === 0);
+  const skippedRenames = proposed.length - bulkAcceptable.length;
   // A stage of library moves reads "Move all N" (UI-REFRESH-21).
   const moves = proposed.length > 0 && proposed.every(isFileMove);
   const fileMoveItems = proposed.filter(isFileMove);
@@ -853,7 +856,8 @@ function StepSectionCard({ section, focus }: { section: StepSection; focus: stri
   const what = moves ? "album" : "ChangeSet";
   const [failures, setFailures] = useState<BulkFailure[]>([]);
   const bulk = useMutation({
-    mutationFn: async (decision: "accept" | "reject") => decideAll(proposed, decision),
+    mutationFn: async (decision: "accept" | "reject") =>
+      decideAll(decision === "accept" ? bulkAcceptable : proposed, decision),
     onSuccess: (failed) => {
       setFailures(failed);
     },
@@ -891,11 +895,16 @@ function StepSectionCard({ section, focus }: { section: StepSection; focus: stri
               <Button
                 size="xs"
                 variant="light"
+                disabled={bulkAcceptable.length === 0}
                 onClick={() => {
                   setConfirm("accept");
                 }}
               >
-                {moves ? `${acceptVerb} all ${String(proposed.length)}` : "Accept all"}
+                {moves
+                  ? skippedRenames > 0
+                    ? `${acceptVerb} all ${String(bulkAcceptable.length)} (${String(skippedRenames)} rename library)`
+                    : `${acceptVerb} all ${String(bulkAcceptable.length)}`
+                  : "Accept all"}
               </Button>
               <Button
                 size="xs"
@@ -1000,9 +1009,13 @@ function StepSectionCard({ section, focus }: { section: StepSection; focus: stri
       >
         <Stack>
           <Text data-testid="bulk-confirm">
-            {confirm === "accept" ? acceptVerb : "Reject"} {count(proposed.length, what)} of{" "}
-            {section.label}? {moves ? "Albums with a conflict" : "Conflicted ChangeSets"} are left
-            alone.
+            {confirm === "accept" ? acceptVerb : "Reject"}{" "}
+            {count(confirm === "accept" ? bulkAcceptable.length : proposed.length, what)} of{" "}
+            {section.label}?{" "}
+            {confirm === "accept" && skippedRenames > 0
+              ? `${count(skippedRenames, "album")} carrying a library rename ${skippedRenames === 1 ? "is" : "are"} skipped and must be confirmed individually. `
+              : ""}
+            {moves ? "Albums with a conflict" : "Conflicted ChangeSets"} are left alone.
           </Text>
           <Group justify="flex-end">
             <Button
@@ -1020,7 +1033,8 @@ function StepSectionCard({ section, focus }: { section: StepSection; focus: stri
                 if (confirm !== null) bulk.mutate(confirm);
               }}
             >
-              {confirm === "accept" ? acceptVerb : "Reject"} {String(proposed.length)}
+              {confirm === "accept" ? acceptVerb : "Reject"}{" "}
+              {String(confirm === "accept" ? bulkAcceptable.length : proposed.length)}
             </Button>
           </Group>
         </Stack>

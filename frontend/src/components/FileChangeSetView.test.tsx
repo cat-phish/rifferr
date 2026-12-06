@@ -406,3 +406,162 @@ test("LIBRARY_MOVE_16b combined stage tree starts collapsed, cycles levels and j
   expect(within(tree).getByTestId("tree-level")).toHaveTextContent("Collapsed");
   expect(within(tree).queryAllByTestId("tree-file")).toHaveLength(0);
 });
+
+test("LIBRARY_MOVE_20 pending library rename shows badge, warning, collapsed moves, carry and yellow submit", async () => {
+  const moves = Array.from({ length: 6 }, (_, i) => ({
+    album_id: `album:${String(i + 10)}`,
+    label: `A & B - Old ${String(i + 1)}`,
+    src_dir: `/music/A & B/Old ${String(i + 1)}`,
+    dst_dir: `/music/A and B/Old ${String(i + 1)}`,
+    files: 4,
+  }));
+  const cs: S["ChangeSet"] = {
+    ...changeset(),
+    album: { scope: "album", id: "album:1" },
+    variant_renames: [
+      {
+        review_id: "r1",
+        variant_step_id: "artist-variants",
+        move_step_id: "into-library",
+        field: "albumartist",
+        old: "A & B",
+        new: "A and B",
+        album_ids: moves.map((m) => m.album_id),
+        albums: moves.map((m) => m.label),
+        moves,
+        move_problems: [],
+        carry: [
+          { kind: "remember", file: "artist-genres.yaml", count: 3 },
+          { kind: "known_name", count: 0 },
+        ],
+        spelling_changed: false,
+        current_value: "A and B",
+      },
+    ],
+  };
+  const { calls } = mockApi({
+    "GET /api/profiles": () => PROFILES,
+    "GET /api/review": () => [queueItem(cs)],
+    "POST /api/changesets/cs1/decision": () => ({ job_id: "j1" }),
+  });
+  renderApp("/review?profile=main");
+  const card = await screen.findByTestId("file-changeset");
+  expect(within(card).getByTestId("move-rename-badge")).toHaveTextContent(
+    "renames library · 6 folder(s)",
+  );
+  const warning = within(card).getByTestId("move-rename-warning");
+  expect(warning).toHaveTextContent(
+    "Accepting will rename 6 existing library album(s): “A & B” → “A and B”",
+  );
+  expect(within(warning).getByTestId("move-rename-albums")).toHaveTextContent("A & B - Old 1");
+  expect(within(warning).getByTestId("move-rename-carry")).toHaveTextContent(
+    "artist-genres.yaml: 3 remembered decisions; known artist name",
+  );
+  // >5 moves collapsed initially
+  expect(within(warning).getAllByRole("listitem")).toHaveLength(5);
+  fireEvent.click(within(warning).getByTestId("variant-moves-toggle"));
+  expect(within(warning).getAllByRole("listitem")).toHaveLength(6);
+
+  const item = card.closest<HTMLElement>('[data-testid="queue-item"]') as HTMLElement;
+  const submit = within(item).getByRole("button", {
+    name: "Move album & rename 6 library album(s)",
+  });
+  expect(submit).toBeEnabled();
+  fireEvent.click(submit);
+  await waitFor(() => {
+    expect(calls.some((c: Call) => c.path === "/api/changesets/cs1/decision")).toBe(true);
+  });
+});
+
+test("LIBRARY_MOVE_20 spelling changed offers Back to variant step; move problems disable accept", async () => {
+  const cs: S["ChangeSet"] = {
+    ...changeset(),
+    album: { scope: "album", id: "album:1" },
+    variant_renames: [
+      {
+        review_id: "r1",
+        variant_step_id: "artist-variants",
+        move_step_id: "into-library",
+        field: "albumartist",
+        old: "A & B",
+        new: "A and B",
+        album_ids: ["album:10"],
+        albums: ["A & B - Old"],
+        moves: [],
+        move_problems: ["A & B - Old: outside the library folder (/elsewhere/Old)"],
+        carry: [],
+        spelling_changed: true,
+        current_value: "Collaboration",
+      },
+    ],
+  };
+  const { calls } = mockApi({
+    "GET /api/profiles": () => PROFILES,
+    "GET /api/review": () => [queueItem(cs)],
+    [`POST /api/runs/${RUN}/lanes/album%3A1/reopen`]: () => ({ job_id: "j-reopen" }),
+  });
+  renderApp("/review?profile=main");
+  const card = await screen.findByTestId("file-changeset");
+  expect(within(card).getByTestId("move-rename-spelling-changed")).toHaveTextContent(
+    "This album’s albumartist changed since artist-variants (now “Collaboration”, queued rename keeps “A and B”).",
+  );
+  expect(within(card).getByTestId("move-rename-problems")).toHaveTextContent(
+    "outside the library folder",
+  );
+  const item = card.closest<HTMLElement>('[data-testid="queue-item"]') as HTMLElement;
+  expect(
+    within(item).getByRole("button", { name: "Move album & rename 1 library album(s)" }),
+  ).toBeDisabled();
+
+  fireEvent.click(within(card).getByTestId("move-rename-back"));
+  await waitFor(() => {
+    const reopenCalls = calls.filter(
+      (c: Call) => c.path === `/api/runs/${RUN}/lanes/album%3A1/reopen`,
+    );
+    expect(reopenCalls.map((c) => c.body)).toEqual([
+      { to_step: "artist-variants", workflow: "stored" },
+    ]);
+  });
+});
+
+test("LIBRARY_MOVE_20 bulk Move all skips albums carrying a pending library rename", async () => {
+  const plain: S["ChangeSet"] = { ...changeset(), id: "cs1" };
+  const renaming: S["ChangeSet"] = {
+    ...changeset(),
+    id: "cs2",
+    variant_renames: [
+      {
+        review_id: "r1",
+        variant_step_id: "artist-variants",
+        move_step_id: "into-library",
+        field: "albumartist",
+        old: "A & B",
+        new: "A and B",
+        album_ids: ["album:10"],
+        albums: ["A & B - Old"],
+        moves: [],
+        move_problems: [],
+        carry: [],
+        spelling_changed: false,
+        current_value: "A and B",
+      },
+    ],
+  };
+  const { calls } = mockApi({
+    "GET /api/profiles": () => PROFILES,
+    "GET /api/review": () => [queueItem(plain), queueItem(renaming)],
+    "POST /api/changesets/cs1/decision": () => ({ job_id: "j1" }),
+    "POST /api/changesets/cs2/decision": () => ({ job_id: "j2" }),
+  });
+  renderApp("/review?profile=main");
+  fireEvent.click(await screen.findByRole("button", { name: "Move all 1 (1 rename library)" }));
+  expect(await screen.findByTestId("bulk-confirm")).toHaveTextContent(
+    "1 album carrying a library rename is skipped and must be confirmed individually.",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Move 1" }));
+  await waitFor(() => {
+    expect(calls.filter((c) => c.method === "POST").map((c) => c.path)).toEqual([
+      "/api/changesets/cs1/decision",
+    ]);
+  });
+});

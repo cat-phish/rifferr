@@ -15,6 +15,7 @@ from typing import Annotated, Final, Literal, Self
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, JsonValue, model_validator
 
+from rifferr.core.artist_variants import PendingVariantRename
 from rifferr.core.selection import Scope
 from rifferr.core.snapshot import FieldValue
 
@@ -250,6 +251,13 @@ class ChangeSet(BaseModel):
         description=(
             "With ``files`` from library.move: the step's resolved settings (MoveSettings), "
             "to plan the move again when the album changes while it waits (LIBRARY-MOVE-19)"
+        ),
+    )
+    variant_renames: list[PendingVariantRename] = Field(
+        default_factory=list[PendingVariantRename],
+        description=(
+            "With ``files`` from library.move: pending library renames queued by an earlier "
+            "artist-variants step on this lane, executed when accepted (LIBRARY-MOVE-20)"
         ),
     )
 

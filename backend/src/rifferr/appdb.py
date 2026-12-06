@@ -1380,6 +1380,72 @@ class AppChoiceReviews:
         rows = self._conn.execute(sql + " ORDER BY created_at, id", args).fetchall()
         return [ChoiceReview.model_validate_json(r["body"]) for r in rows]
 
+    def pending_variant_renames(
+        self,
+        profile: str,
+        *,
+        run_id: str | None = None,
+        album_id: str | None = None,
+        move_step_id: str | None = None,
+    ) -> list[ChoiceReview]:
+        """Chosen artist-variant reviews whose deferred library rename is still ``pending``
+        on an open lane of an unfinished run (ARTIST-VARIANTS-12h)."""
+        sql = (
+            "SELECT c.body FROM choice_reviews AS c"
+            " JOIN run_lanes AS l ON l.run_id = c.run_id AND l.key = c.album_id"
+            " JOIN jobs AS j ON j.run_id = c.run_id AND j.kind = 'run'"
+            " WHERE c.state = 'chosen' AND c.profile = ?"
+            " AND json_extract(c.body, '$.variant_rename_state') = 'pending'"
+            " AND l.state IN ('active', 'waiting')"
+            " AND j.state IN ('queued', 'running', 'waiting_review')"
+        )
+        args: list[Any] = [profile]
+        if run_id is not None:
+            sql, args = sql + " AND c.run_id = ?", [*args, run_id]
+        if album_id is not None:
+            sql, args = sql + " AND c.album_id = ?", [*args, album_id]
+        if move_step_id is not None:
+            sql, args = (
+                sql + " AND json_extract(c.body, '$.variant_rename_step_id') = ?",
+                [*args, move_step_id],
+            )
+        rows = self._conn.execute(sql + " ORDER BY c.created_at, c.id", args).fetchall()
+        return [ChoiceReview.model_validate_json(r["body"]) for r in rows]
+
+    def for_variant_rename_changeset(self, changeset_id: str) -> list[ChoiceReview]:
+        """Chosen reviews whose deferred library rename was applied with ``changeset_id``
+        (LIBRARY-MOVE-20 unified undo)."""
+        rows = self._conn.execute(
+            "SELECT body FROM choice_reviews WHERE state = 'chosen'"
+            " AND json_extract(body, '$.variant_rename_changeset_id') = ?"
+            " ORDER BY created_at, id",
+            (changeset_id,),
+        ).fetchall()
+        return [ChoiceReview.model_validate_json(r["body"]) for r in rows]
+
+    def drop_pending_variant_renames(
+        self,
+        run_id: str,
+        album_ids: Iterable[str] | None = None,
+        *,
+        move_step_id: str | None = None,
+    ) -> int:
+        """Mark pending deferred library renames of ``run_id`` (optionally limited to
+        ``album_ids`` / ``move_step_id``) as ``dropped`` (ARTIST-VARIANTS-12h)."""
+        wanted = set(album_ids) if album_ids is not None else None
+        dropped = 0
+        for review in self.chosen(run_id):
+            if review.variant_rename_state != "pending":
+                continue
+            if wanted is not None and review.album_id not in wanted:
+                continue
+            if move_step_id is not None and review.variant_rename_step_id != move_step_id:
+                continue
+            review.variant_rename_state = "dropped"
+            self.release(review)
+            dropped += 1
+        return dropped
+
     def claim(self, review_id: str, job: str) -> ChoiceReview:
         """Reserve a pending review for one decision. Raises ``KeyError`` (unknown),
         ``ChoiceResolvedError`` (not pending) or ``ChoiceBusyError`` (claimed)."""

@@ -65,6 +65,7 @@ from rifferr.core.workflow.interpolation import rewrite, substitute
 from rifferr.core.workflow.template_fields import interpolate_fields
 from rifferr.engine.changesets import (
     ChangeSetStore,
+    EmitChange,
     InMemoryChangeSetStore,
     ProposalError,
     SnapshotIndex,
@@ -233,9 +234,11 @@ class Engine:
         prunes: PruneDecisionStore | None = None,
         removals: RemovalJournal | None = None,
         ai: AIAccess | None = None,
+        on_files_applied: Callable[[ChangeSet, EmitChange, str | None], None] | None = None,
     ) -> None:
         self.registry = registry
         self.ai = ai
+        self._on_files_applied = on_files_applied
         self.prunes: PruneDecisionStore = prunes or InMemoryPruneStore()
         self.removals: RemovalJournal = removals or InMemoryRemovals()
         self.moves: MoveConflictStore = moves or InMemoryMoveConflictStore()
@@ -986,6 +989,14 @@ class Engine:
                 ai_emit=lambda type_, data: self._emit_from_step(state, spec.id, type_, data),
                 workflow=state.run.workflow,
                 other_steps=lambda uses: self._other_steps(state, uses),
+                pending_variant_renames=lambda album_id, move_step_id, all_runs: (
+                    self.choices.pending_variant_renames(
+                        run.profile,
+                        run_id=None if all_runs else run.id,
+                        album_id=album_id,
+                        move_step_id=move_step_id,
+                    )
+                ),
             )
             result = await self._run_cancellable(state, step_type.run(ctx))
             if state.cancel.is_set():
@@ -1298,6 +1309,8 @@ class Engine:
         )
         if extras is not None and extras.replan is not None:
             cs = cs.model_copy(update={"replan": extras.replan.model_dump(mode="json")})
+        if extras is not None and extras.variant_renames:
+            cs = cs.model_copy(update={"variant_renames": list(extras.variant_renames)})
         try:
             problems = state.backend.check(cs) if cs.targets else []
         except CapabilityError as exc:
@@ -1306,10 +1319,15 @@ class Engine:
             detail = "; ".join(f"{p.target.label()} {p.field}: {p.message}" for p in problems)
             raise StepFailure(f"proposed changes can't be applied: {detail}")
         emit = self._change_emitter(state, spec.id)
+        force_review = bool(getattr(step_type, "force_review", False))
+        auto = apply_policy(spec, step_type) == "auto" and not force_review
+        if auto and cs.variant_renames:
+            rename_problems = [p for r in cs.variant_renames for p in r.move_problems]
+            if rename_problems:
+                raise StepFailure("can't rename library albums: " + "; ".join(rename_problems))
         self.changesets.add(cs)
         emit("changeset.proposed", proposed_event(cs))
-        force_review = bool(getattr(step_type, "force_review", False))
-        if apply_policy(spec, step_type) == "auto" and not force_review:
+        if auto:
             outcome = apply_changeset(
                 cs,
                 backend=state.backend,
@@ -1322,6 +1340,11 @@ class Engine:
             self._log_outcome(state, spec.id, outcome.entry)
             if outcome.error is not None:
                 raise StepFailure(f"{plan.label}: {outcome.error}")
+            if cs.variant_renames and self._on_files_applied is not None:
+                try:
+                    self._on_files_applied(cs, emit, None)
+                except Exception as exc:
+                    raise StepFailure(f"{plan.label}: {exc}") from exc
         else:
             state.holds.setdefault(spec.id, []).append(cs.id)
             state.lane_holds.setdefault(plan.album.id, []).append(Hold("changeset", cs.id))
