@@ -79,6 +79,7 @@ class _Handle:
     pending: dict[str, _Request] = field(default_factory=dict[str, _Request])
     tasks: list[asyncio.Task[None]] = field(default_factory=list[asyncio.Task[None]])
     exited: asyncio.Event = field(default_factory=asyncio.Event)
+    send_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
 class PreviewSupervisor:
@@ -237,9 +238,12 @@ class PreviewSupervisor:
             request_id=request_id,
             request=request,
         )
-        with contextlib.suppress(BrokenPipeError, ConnectionResetError):
-            stdin.write(encode(command))
-            await stdin.drain()
+        async with handle.send_lock:
+            if handle.exited.is_set():
+                return
+            with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+                stdin.write(encode(command))
+                await stdin.drain()
 
     @staticmethod
     def _settle(handle: _Handle, req: _Request, exc: Exception) -> None:

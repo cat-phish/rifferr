@@ -36,28 +36,35 @@ function LibraryHub({
   summary: ProfileSummary | undefined;
 }) {
   const [params, setParams] = useSearchParams();
-  const [tab, setTab] = useState<LibraryTab>(() => initialTab(params));
-  const [query, setQuery] = useState(() => params.get("query") ?? "");
-  const [scope, setScope] = useState<Scope>(() =>
-    params.get("scope") === "item" ? "item" : "album",
-  );
+  const tab = initialTab(params);
+  const urlQuery = params.get("query") ?? "";
+  const urlScope: Scope = params.get("scope") === "item" ? "item" : "album";
+  const [prevUrl, setPrevUrl] = useState({ query: urlQuery, scope: urlScope });
+  const [query, setQuery] = useState(urlQuery);
+  const [scope, setScope] = useState<Scope>(urlScope);
+
+  if (prevUrl.query !== urlQuery || prevUrl.scope !== urlScope) {
+    setPrevUrl({ query: urlQuery, scope: urlScope });
+    setQuery(urlQuery);
+    setScope(urlScope);
+  }
 
   const switchTab = (next: LibraryTab) => {
-    setTab(next);
     const updated = new URLSearchParams(params);
     updated.set("tab", next);
-    setParams(updated, { replace: true });
+    setParams(updated, { replace: false });
   };
 
   const openBrowse = (nextQuery: string, nextScope: Scope = "album") => {
     setQuery(nextQuery);
     setScope(nextScope);
-    setTab("browse");
     const updated = new URLSearchParams(params);
     updated.set("tab", "browse");
     if (nextQuery) updated.set("query", nextQuery);
     else updated.delete("query");
-    setParams(updated, { replace: true });
+    if (nextScope === "item") updated.set("scope", "item");
+    else updated.delete("scope");
+    setParams(updated, { replace: false });
   };
 
   return (

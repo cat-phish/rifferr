@@ -16,7 +16,7 @@ import pytest
 from rifferr.ai.base import AIError
 from rifferr.ai.http import AIHttp
 from rifferr.api.security import OriginCheck, SecurityConfig, SignInThrottle, write_token_file
-from rifferr.api.state import EventHub
+from rifferr.api.state import REVIEW_EVENTS, EventHub, on_all_stream
 from rifferr.appdb import AppDB
 from rifferr.backends.beets import config as beets_config
 from rifferr.backends.fake import FakeBackend
@@ -25,12 +25,14 @@ from rifferr.core.ai import base_url_problem, is_metadata_host
 from rifferr.core.profile import Profile
 from rifferr.core.workflow import load_workflow, safety_report
 from rifferr.engine import Engine, Event, InMemoryEventSink, StepTypeRegistry
+from rifferr.notify.service import NotificationService
 from rifferr.profile_store import config_root, profile_dir
 from rifferr.script_store import ScriptPathError, find_script
 from rifferr.steps.beets_adopt import BeetsAdoptStep
 from rifferr.steps.cleanup_plan import Patterns
 from rifferr.steps.shell import ShellStep
 from rifferr.worker.process import Worker
+from rifferr.worker.readonly import library_duplicates
 from tests.api.conftest import Api, api  # noqa: F401
 from tests.backends.beets.conftest import BeetsEnv, beets_env  # noqa: F401
 
@@ -367,3 +369,39 @@ def test_W1_SEC_5_promote_albums_refuses_symlinks(tmp_path: Path) -> None:
         assert not (target_inbox / "Album").exists()
     finally:
         db.close()
+
+
+def test_W1_live_bugs_prune_and_loose_duplicates(tmp_path: Path) -> None:
+    assert "prune.requested" in REVIEW_EVENTS
+    assert "prune.resolved" in REVIEW_EVENTS
+    ev = Event(seq=1, ts=datetime.now(UTC), run_id="r1", type="prune.requested", data={})
+    assert on_all_stream(ev)
+
+    # NotificationService._collect must accept kind="prune"
+    db = AppDB(tmp_path / "n.db")
+    try:
+        svc = NotificationService(
+            db,
+            load_profile=lambda _n: Profile.model_validate({"name": "p", "root": tmp_path}),
+            notifier=lambda _t, _b, _u: None,  # type: ignore[arg-type]
+            publish=lambda _e: None,
+        )
+        svc._collect(  # pyright: ignore[reportPrivateUsage]
+            "r1", {"label": "Album", "holds": [{"kind": "prune", "ref": "prune-1"}]}
+        )
+        assert "prune-1" in svc._held["r1"].items  # pyright: ignore[reportPrivateUsage]
+    finally:
+        db.close()
+
+    # readonly.library_duplicates must preserve by="loose"
+    called_by: list[str] = []
+
+    class _FakeDupBackend(FakeBackend):
+        def find_duplicates(
+            self, *, by: Any = "album", query: str = "", limit: int = 200, loose: Any = None
+        ) -> list[Any]:
+            called_by.append(by)
+            return []
+
+    library_duplicates(_FakeDupBackend(), {"payload": {"by": "loose"}})
+    assert called_by == ["loose"]

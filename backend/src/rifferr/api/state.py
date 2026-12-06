@@ -42,6 +42,8 @@ REVIEW_EVENTS = frozenset(
         "choice.resolved",
         "move.requested",
         "move.resolved",
+        "prune.requested",
+        "prune.resolved",
         "job.finished",
     }
 )

@@ -80,7 +80,7 @@ export function LibraryActions({
   const queryClient = useQueryClient();
 
   const stats = useQuery({
-    queryKey: ["library-stats", profile],
+    queryKey: ["library-stats", profile, 0],
     retry: false,
     queryFn: async ({ signal }) =>
       ok(
