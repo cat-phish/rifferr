@@ -129,7 +129,12 @@ def python_licenses() -> list[str]:
     ]
     run("uv", "sync", "--frozen", "--all-extras", cwd=BACKEND)
     rows = json.loads(run("uv", "run", "--frozen", "python", "-c", PY_LIST, *names, cwd=BACKEND))
-    lines = ["# Third-party Python packages", "", "| Package | Version | License |", "|---|---|---|"]
+    lines = [
+        "# Third-party Python packages",
+        "",
+        "| Package | Version | License |",
+        "|---|---|---|",
+    ]
     bad = []
     for name, version, license_ in sorted(rows, key=lambda r: r[0].lower()):
         license_ = license_ or KNOWN.get(name.lower(), "")

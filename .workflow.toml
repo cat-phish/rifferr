@@ -1,0 +1,12 @@
+version = 1
+project = "rifferr"
+stack = "python-react"
+managed_by = "dev-workflow"
+
+[specs]
+dir = "specs"
+backlog = "BACKLOG.md"
+check_overview = true
+
+[ratchet]
+max_lines = 600

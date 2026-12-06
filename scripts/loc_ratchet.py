@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""File-size ratchet check to stop god-file creep.
+
+Checks source files against a line-count cap (default: 600 lines). Files listed
+in an optional allowlist (grandfathered debt) are allowed up to their recorded
+line count and fail if they grow further.
+
+Usage:
+    python3 scripts/loc_ratchet.py [--max-lines 600] [--baseline .loc-baseline.json] [--update]
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+SOURCE_EXTS = {".py", ".ts", ".tsx", ".js", ".jsx", ".vue"}
+SKIP_DIRS = {
+    ".git",
+    "node_modules",
+    "dist",
+    "build",
+    ".venv",
+    "venv",
+    "__pycache__",
+    ".plans",
+    "coverage",
+    "test-results",
+    "drizzle",
+    "migrations",
+}
+
+
+def iter_sources(root: Path) -> list[Path]:
+    files: list[Path] = []
+    for path in root.rglob("*"):
+        if not path.is_file() or path.suffix not in SOURCE_EXTS:
+            continue
+        if any(part in SKIP_DIRS for part in path.relative_to(root).parts):
+            continue
+        name = path.name.lower()
+        if ".test." in name or ".spec." in name or name.startswith("test_"):
+            continue
+        if "tests" in path.relative_to(root).parts or "e2e" in path.relative_to(root).parts:
+            continue
+        files.append(path)
+    return sorted(files)
+
+
+def line_count(path: Path) -> int:
+    return len(path.read_text(encoding="utf-8", errors="replace").splitlines())
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Enforce a line-count ratchet on source files.")
+    parser.add_argument("--root", type=Path, default=Path.cwd())
+    parser.add_argument("--max-lines", type=int, default=600)
+    parser.add_argument("--baseline", type=Path, default=None)
+    parser.add_argument(
+        "--update", action="store_true", help="Write current over-cap files to baseline."
+    )
+    args = parser.parse_args()
+
+    root = args.root.resolve()
+    baseline_path = args.baseline or (root / ".loc-baseline.json")
+
+    over: dict[str, int] = {}
+    for p in iter_sources(root):
+        n = line_count(p)
+        if n > args.max_lines:
+            over[str(p.relative_to(root))] = n
+
+    if args.update:
+        baseline_path.write_text(
+            json.dumps(over, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+        print(f"Wrote {len(over)} grandfathered files to {baseline_path}")
+        return 0
+
+    baseline: dict[str, int] = {}
+    if baseline_path.is_file():
+        baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
+
+    errors: list[str] = []
+    for rel, n in over.items():
+        if rel not in baseline:
+            errors.append(f"NEW over cap ({n} > {args.max_lines}): {rel}")
+        elif n > baseline[rel]:
+            errors.append(f"GREW past baseline ({n} > {baseline[rel]}): {rel}")
+
+    if errors:
+        print("LOC ratchet failed (split the file or update baseline deliberately):")
+        for e in errors:
+            print(f"  - {e}")
+        return 1
+
+    shrinks = [
+        f"{rel} ({baseline[rel]} -> {over.get(rel, f'<={args.max_lines}')})"
+        for rel in baseline
+        if over.get(rel, 0) < baseline[rel]
+    ]
+    print(f"OK: {len(over)} grandfathered file(s), 0 new/grown violations (cap={args.max_lines}).")
+    if shrinks:
+        print("Shrunk files (you can tighten .loc-baseline.json with --update):")
+        for s in shrinks[:10]:
+            print(f"  - {s}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

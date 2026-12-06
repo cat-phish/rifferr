@@ -1,0 +1,18 @@
+#!/bin/sh
+# Pushing `testing` must add to docs/testing-checklist.md when it changes app
+# code. Pushes that only change tests, test config, docs, hooks or scripts pass.
+zero=0000000000000000000000000000000000000000
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [ "$remote_ref" = refs/heads/testing ] || continue
+  [ "$local_sha" = "$zero" ] && continue
+  [ "$remote_sha" = "$zero" ] && continue
+  git diff --quiet "$remote_sha" "$local_sha" -- docs/testing-checklist.md 2>/dev/null || continue
+  app=$(git diff --name-only "$remote_sha" "$local_sha" -- backend/src frontend/src docker examples schemas \
+    ':(exclude,glob)**/*.test.ts' ':(exclude,glob)**/*.test.tsx' ':(exclude,glob)**/tests/**' \
+    ':(exclude,glob)**/e2e/**')
+  [ -z "$app" ] && continue
+  echo "pre-push: this push of testing changes the app but not docs/testing-checklist.md." >&2
+  echo "Add a section for it first." >&2
+  exit 1
+done
+exit 0
