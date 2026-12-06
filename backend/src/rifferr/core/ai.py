@@ -213,6 +213,28 @@ class AINotConfiguredError(Exception):
     """No usable provider (AI-CORE-5, -7)."""
 
 
+_METADATA_NETS = (
+    ipaddress.ip_network("169.254.0.0/16"),  # AWS/GCP/Azure/DO link-local IMDS
+    ipaddress.ip_network("100.100.100.200/32"),  # Alibaba Cloud IMDS
+    ipaddress.ip_network("fd00:ec2::254/128"),  # AWS IPv6 IMDS
+)
+_METADATA_HOSTS = frozenset(
+    {"metadata.google.internal", "metadata.goog", "metadata.azure.internal", "instance-data"}
+)
+
+
+def is_metadata_host(host: str) -> bool:
+    """Cloud instance-metadata addresses/hostnames that AI calls must never reach."""
+    name = host.strip("[]").lower().rstrip(".")
+    if name in _METADATA_HOSTS:
+        return True
+    try:
+        ip = ipaddress.ip_address(name)
+    except ValueError:
+        return False
+    return any(ip in net for net in _METADATA_NETS)
+
+
 def is_private_host(host: str) -> bool:
     """Loopback, private-network or overlay-network host (AI-CORE-4)."""
     name = host.strip("[]").lower().rstrip(".")
@@ -234,6 +256,8 @@ def base_url_problem(url: str) -> str | None:
         return "base_url must not contain credentials; put the key in secrets"
     if parts.query or parts.fragment:
         return "base_url must not have a query or fragment"
+    if is_metadata_host(parts.hostname):
+        return f"base_url host {parts.hostname!r} is a blocked metadata address"
     if parts.scheme == "http" and not is_private_host(parts.hostname):
         return "http:// is allowed only for local and private-network hosts; use https://"
     return None

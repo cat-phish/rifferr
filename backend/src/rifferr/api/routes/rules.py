@@ -57,7 +57,9 @@ class RememberOut(_Model):
 
 class RememberBody(_Model):
     sha256: str | None = Field(max_length=64, description="From the GET this edit started from")
-    remembered: dict[str, dict[str, Annotated[int, Field(ge=0)]]] = Field(max_length=100_000)
+    remembered: dict[
+        str, Annotated[dict[str, Annotated[int, Field(ge=0)]], Field(max_length=100)]
+    ] = Field(max_length=100_000)
 
 
 def _steps(state: ServerState, profile: str) -> list[tuple[str, str, dict[str, Any]]]:

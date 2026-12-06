@@ -313,17 +313,56 @@ class SignInThrottle:
         self._failures: dict[str, deque[float]] = {}
         self._all: deque[float] = deque()
         self._blocked: dict[str, float] = {}
+        self._inflight: dict[str, int] = {}
+        self._inflight_total = 0
         self._paused_until = 0.0
 
     def _trim(self, times: deque[float], now: float) -> None:
         while times and times[0] <= now - self.window:
             times.popleft()
 
+    def _prune(self, now: float) -> None:
+        for addr in [a for a, t in self._blocked.items() if t <= now]:
+            del self._blocked[addr]
+        for addr in list(self._failures):
+            times = self._failures[addr]
+            self._trim(times, now)
+            if not times:
+                del self._failures[addr]
+
     def retry_after(self, address: str) -> float | None:
         """Seconds until ``address`` may try again, or None when it may now."""
         now = self.clock()
         until = max(self._blocked.get(address, 0.0), self._paused_until)
         return until - now if until > now else None
+
+    def try_begin(self, address: str) -> float | None:
+        """Reserve an in-flight verification slot so concurrent requests can't bypass the
+        rate limit while Argon2id runs. Returns retry-after seconds if refused, else None."""
+        now = self.clock()
+        self._prune(now)
+        wait = self.retry_after(address)
+        if wait is not None:
+            return wait
+        addr_fail = len(self._failures.get(address, ()))
+        addr_in = self._inflight.get(address, 0)
+        if addr_fail + addr_in >= self.per_address:
+            return self.pause
+        self._trim(self._all, now)
+        if len(self._all) + self._inflight_total >= self.total:
+            return self.pause
+        self._inflight[address] = addr_in + 1
+        self._inflight_total += 1
+        return None
+
+    def end_attempt(self, address: str) -> None:
+        cur = self._inflight.get(address, 0)
+        if cur <= 1:
+            self._inflight.pop(address, None)
+        else:
+            self._inflight[address] = cur - 1
+        if self._inflight_total > 0:
+            self._inflight_total -= 1
 
     def failed(self, address: str) -> None:
         now = self.clock()
@@ -338,8 +377,7 @@ class SignInThrottle:
         if len(self._all) >= self.total:
             self._paused_until = now + self.pause
             self._all.clear()
-        for addr in [a for a, t in self._blocked.items() if t <= now]:
-            del self._blocked[addr]
+        self._prune(now)
 
 
 @dataclass(frozen=True)
@@ -414,16 +452,11 @@ def token_file_path(port: int, env: MutableMapping[str, str] | None = None) -> P
 
 
 def write_token_file(port: int, token: str, env: MutableMapping[str, str] | None = None) -> Path:
+    from rifferr.profile_store import atomic_write
+
     path = token_file_path(port, env)
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    try:
-        os.fchmod(fd, 0o600)
-        os.write(fd, token.encode())
-    finally:
-        os.close(fd)
-    os.replace(tmp, path)
+    atomic_write(path, token.encode(), mode=0o600)
     return path
 
 
@@ -593,6 +626,9 @@ class OriginCheck:
             return
         origin = _header(scope, b"origin")
         if origin is not None and origin.lower() not in self.origins:
+            if scope["type"] == "websocket":
+                await send({"type": "websocket.close", "code": 1008})
+                return
             await _respond(send, 403, "cross_origin", "cross-origin request refused")
             return
         if scope["type"] == "http" and _api_path(scope):
@@ -947,7 +983,7 @@ class TokenAuth:
             await _respond(send, 403, "https_required", "password sign-in needs https")
             return
         address = _client_address(scope)
-        wait = self.config.throttle.retry_after(address)
+        wait = self.config.throttle.try_begin(address)
         if wait is not None:
             await _respond(
                 send,
@@ -957,17 +993,21 @@ class TokenAuth:
                 [(b"retry-after", str(int(wait) + 1).encode())],
             )
             return
-        raw = await _read_body(receive, MAX_SIGN_IN_BODY)
         try:
-            data = json.loads(raw) if raw is not None else None
-        except ValueError:
-            data = None
-        user = data.get("username") if isinstance(data, dict) else None  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
-        password = data.get("password") if isinstance(data, dict) else None  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
-        if not isinstance(user, str) or not isinstance(password, str):
-            await _respond(send, 400, "bad_request", "send a username and a password")
-            return
-        if not await asyncio.to_thread(passwords.verify, user, password):
+            raw = await _read_body(receive, MAX_SIGN_IN_BODY)
+            try:
+                data = json.loads(raw) if raw is not None else None
+            except ValueError:
+                data = None
+            user = data.get("username") if isinstance(data, dict) else None  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+            password = data.get("password") if isinstance(data, dict) else None  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+            if not isinstance(user, str) or not isinstance(password, str):
+                await _respond(send, 400, "bad_request", "send a username and a password")
+                return
+            verified = await asyncio.to_thread(passwords.verify, user, password)
+        finally:
+            self.config.throttle.end_attempt(address)
+        if not verified:
             self.config.throttle.failed(address)
             log.warning("password sign-in failed from %s", address)
             await _respond(send, 401, "bad_credentials", "wrong user name or password")

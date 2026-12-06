@@ -2337,6 +2337,9 @@ class Worker:
                 errors.append(f"{name}: album has no folder path")
                 continue
             src = Path(src_str)
+            if src.is_symlink():
+                errors.append(f"{name}: folder {src} is a symbolic link; refusing to copy it")
+                continue
             if not src.is_dir():
                 errors.append(f"{name}: folder {src} does not exist")
                 continue
@@ -2346,7 +2349,14 @@ class Worker:
                 continue
             tmp = target_folder / f".rifferr-promote-{new_ulid()}"
             try:
-                shutil.copytree(src, tmp, symlinks=False)
+
+                def _refuse_symlinks(folder: str, entries: list[str]) -> set[str]:
+                    for entry in entries:
+                        if os.path.islink(os.path.join(folder, entry)):
+                            raise ValueError(f"refusing to copy symbolic link {entry!r}")
+                    return set()
+
+                shutil.copytree(src, tmp, symlinks=True, ignore=_refuse_symlinks)
                 tmp.rename(dst)
             except Exception as exc:
                 shutil.rmtree(tmp, ignore_errors=True)

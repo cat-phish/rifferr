@@ -19,7 +19,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from rifferr.ai.base import AIError
-from rifferr.core.ai import is_private_host
+from rifferr.core.ai import is_metadata_host, is_private_host
 from rifferr.core.profile import Redactor
 
 ERROR_SNIPPET = 300
@@ -78,6 +78,8 @@ class AIHttp:
         host = (parts.hostname or "").lower()
         if host != self.host:
             raise AIError(f"host {host or '?'} is not this provider's host", retryable=False)
+        if is_metadata_host(host):
+            raise AIError(f"host {host} is a blocked metadata address", retryable=False)
         if parts.scheme == "https":
             return
         if parts.scheme == "http" and is_private_host(host):

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated, Any
@@ -89,18 +90,33 @@ def get_profile(state: ServerState, name: str) -> Profile:
         raise ApiError(422, "validation_failed", f"profile '{name}' is invalid: {exc}") from None
 
 
+_MAX_NAME_LEN = 128
+
+
 def workflow_files(state: ServerState, profile: str) -> dict[str, list[Path]]:
     folder = profile_dir(state.config_root, profile) / WORKFLOWS_DIR
     files: dict[str, list[Path]] = {}
     if folder.is_dir():
+        real_folder = Path(os.path.realpath(folder))
         for f in sorted(folder.iterdir()):
-            if f.is_file() and f.suffix in WORKFLOW_SUFFIXES:
+            if f.suffix not in WORKFLOW_SUFFIXES or f.is_symlink():
+                continue
+            real = Path(os.path.realpath(f))
+            if real.is_relative_to(real_folder) and f.is_file():
                 files.setdefault(f.stem, []).append(f)
     return files
 
 
 def check_name(name: str) -> None:
-    if not name or "/" in name or "\\" in name or ".." in name or name.startswith("."):
+    if (
+        not name
+        or len(name) > _MAX_NAME_LEN
+        or "/" in name
+        or "\\" in name
+        or ".." in name
+        or name.startswith(".")
+        or any(ord(c) < 32 or ord(c) == 127 for c in name)
+    ):
         raise ApiError(400, "invalid_workflow_name", f"invalid workflow name {name!r}")
 
 
@@ -300,6 +316,8 @@ async def check_workflow(
 ) -> ValidateResult:
     """Validate text that isn't saved (WORKFLOW-EDIT-8): nothing is written."""
     check_name(body.name)
+    if len(body.yaml.encode("utf-8", errors="replace")) > MAX_WORKFLOW_BYTES:
+        raise ApiError(413, "too_large", "a workflow file may be at most 1 MiB")
     p = get_profile(state, profile)
     path = _target(state, profile, body.name)
     c = check_text(state, p, body.name, path, body.yaml, workflow_hash(body.yaml), {})
@@ -332,6 +350,8 @@ async def save_workflow(
     if len(data) > MAX_WORKFLOW_BYTES:
         raise ApiError(413, "too_large", "a workflow file may be at most 1 MiB")
     path = _target(state, profile, name)
+    if path.is_symlink():
+        raise ApiError(400, "invalid_workflow_name", f"workflow '{name}' is a symbolic link")
     exists = path.is_file()
     if body.sha256 is None and exists:
         raise ApiError(409, "exists", f"workflow '{name}' already exists in profile '{profile}'")

@@ -9266,6 +9266,7 @@
                 "minimum": 0.0,
                 "type": "integer"
               },
+              "maxProperties": 100,
               "type": "object"
             },
             "maxProperties": 100000,

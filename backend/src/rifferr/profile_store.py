@@ -33,16 +33,17 @@ SCRIPTS_DIR = "scripts"
 APP_DB_FILE = "rifferr.db"
 
 
-def atomic_write(path: Path, data: bytes) -> None:
+def atomic_write(path: Path, data: bytes, *, mode: int | None = None) -> None:
     """SEC-09: write via a fresh unique temp file (never a pre-existing name or link)."""
     fd, name = tempfile.mkstemp(dir=path.parent, prefix=".tmp-")
     try:
         with os.fdopen(fd, "wb") as fh:
             fh.write(data)
-        try:
-            mode = path.stat().st_mode & 0o777
-        except OSError:
-            mode = 0o644
+        if mode is None:
+            try:
+                mode = path.stat().st_mode & 0o777
+            except OSError:
+                mode = 0o644
         os.chmod(name, mode)
         os.replace(name, path)
     except BaseException:

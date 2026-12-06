@@ -53,23 +53,27 @@ def _glob_regex(pattern: str) -> re.Pattern[str]:
     file name at any depth (as ``.gitignore`` does)."""
     if "/" not in pattern.strip("/"):
         pattern = "**/" + pattern.strip("/")
+    # Collapse repeated "**/" and "**" segments to prevent catastrophic backtracking (ReDoS).
+    normalized = re.sub(r"\*{2,}", "**", pattern)
+    normalized = re.sub(r"(?:\*\*/)+", "**/", normalized)
+    normalized = re.sub(r"(?:/\*\*)+", "/**", normalized)
     out, i = "", 0
-    while i < len(pattern):
-        c = pattern[i]
-        if pattern.startswith("**/", i):
+    while i < len(normalized):
+        c = normalized[i]
+        if normalized.startswith("**/", i):
             out, i = out + "(?:.*/)?", i + 3
-        elif pattern.startswith("**", i):
+        elif normalized.startswith("**", i):
             out, i = out + ".*", i + 2
         elif c == "*":
             out, i = out + "[^/]*", i + 1
         elif c == "?":
             out, i = out + "[^/]", i + 1
         elif c == "[":
-            end = pattern.find("]", i + 1)
+            end = normalized.find("]", i + 1)
             if end == -1:
                 out, i = out + re.escape(c), i + 1
             else:
-                body = pattern[i + 1 : end].replace("\\", "\\\\")
+                body = normalized[i + 1 : end].replace("\\", "\\\\")
                 if body.startswith("!"):
                     body = "^" + body[1:]
                 out, i = out + f"[{body}]", end + 1
