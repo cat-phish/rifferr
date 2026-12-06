@@ -331,3 +331,78 @@ test("REVIEW_QUEUE_22 the move card offers Back to the earlier gate", async () =
     expect(posted.map((c) => c.body)).toEqual([{ to_step: "final-write" }]);
   });
 });
+
+test("LIBRARY_MOVE_16a per-album destination tree starts collapsed and expands per level without a cycle button", async () => {
+  mockApi({
+    "GET /api/profiles": () => PROFILES,
+    "GET /api/review": () => [queueItem(changeset())],
+  });
+  renderApp("/review?profile=main");
+  const card = await screen.findByTestId("file-changeset");
+  const tree = within(card).getByTestId("destination-tree");
+  // Individual album tree has no cycle button.
+  expect(within(tree).queryByTestId("tree-cycle")).toBeNull();
+  expect(within(tree).getByTestId("tree-root")).toHaveTextContent("/music/");
+  // Starts collapsed at artist folder.
+  expect(within(tree).queryAllByTestId("tree-file")).toHaveLength(0);
+  const artistToggle = within(tree).getByRole("button", { name: /Beatles, The\// });
+  expect(artistToggle).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(artistToggle);
+  const albumToggle = within(tree).getByRole("button", { name: /\(1969\) Abbey Road \[FLAC\]\// });
+  expect(albumToggle).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(albumToggle);
+  // Direct album files visible, subfolders still collapsed.
+  expect(within(tree).getAllByTestId("tree-file")).toHaveLength(2);
+  fireEvent.click(within(tree).getByRole("button", { name: /Art\// }));
+  fireEvent.click(within(tree).getByRole("button", { name: /Disc 2\// }));
+  const files = within(tree).getAllByTestId("tree-file");
+  expect(files).toHaveLength(4);
+  expect(files.map((f) => f.dataset.kind)).toEqual(["artifact", "item", "item", "art"]);
+});
+
+test("LIBRARY_MOVE_16b combined stage tree starts collapsed, cycles levels and jumps to album cards", async () => {
+  const collabDir = "/music/ᐧCollaborations/A ∕ B -- Duet (2020) [FLAC]";
+  const cs2: S["ChangeSet"] = {
+    ...changeset(),
+    id: "cs2",
+    files: [effect("item", "/inbox/Duet/01.flac", `${collabDir}/01. Duet.flac`, "item:9")],
+  };
+  mockApi({
+    "GET /api/profiles": () => PROFILES,
+    "GET /api/review": () => [queueItem(changeset()), queueItem(cs2)],
+  });
+  renderApp("/review?profile=main");
+  const panel = await screen.findByTestId("combined-tree-panel");
+  const toggle = within(panel).getByTestId("combined-tree-toggle");
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  expect(toggle).toHaveTextContent("Destination file tree · 2 albums · 5 files");
+  expect(within(panel).queryByTestId("destination-tree")).toBeNull();
+
+  // Open combined tree: collapsed by default at artist level.
+  fireEvent.click(toggle);
+  const tree = within(panel).getByTestId("destination-tree");
+  expect(within(tree).getByTestId("tree-level")).toHaveTextContent("Collapsed");
+  expect(within(tree).getAllByTestId("tree-folder")).toHaveLength(2);
+
+  // Cycle: Collapsed -> Artists -> Albums -> All files -> Collapsed
+  const cycle = within(tree).getByTestId("tree-cycle");
+  expect(cycle).toHaveTextContent("Expand: Artists");
+  fireEvent.click(cycle);
+  expect(within(tree).getByTestId("tree-level")).toHaveTextContent("Artists");
+  expect(within(tree).getAllByTestId("tree-jump")).toHaveLength(2);
+
+  expect(cycle).toHaveTextContent("Expand: Albums");
+  fireEvent.click(cycle);
+  expect(within(tree).getByTestId("tree-level")).toHaveTextContent("Albums");
+  expect(within(tree).getAllByTestId("tree-file")).toHaveLength(3);
+
+  expect(cycle).toHaveTextContent("Expand: All files");
+  fireEvent.click(cycle);
+  expect(within(tree).getByTestId("tree-level")).toHaveTextContent("All files");
+  expect(within(tree).getAllByTestId("tree-file")).toHaveLength(5);
+
+  expect(cycle).toHaveTextContent("Collapse all");
+  fireEvent.click(cycle);
+  expect(within(tree).getByTestId("tree-level")).toHaveTextContent("Collapsed");
+  expect(within(tree).queryAllByTestId("tree-file")).toHaveLength(0);
+});

@@ -146,6 +146,27 @@ effect when this spec is Approved:
 - LIBRARY-MOVE-16: In the review queue, a FileChangeSet MUST show per album the old and new
   folder, and per file the old and new name, with partial accept per album (not per file, so an
   album never ends up split across folders).
+- LIBRARY-MOVE-16a (author, 2026-12-05): Each FileChangeSet review card MUST also include a
+  browsable **destination file tree** built from its planned `dst` paths (audio tracks, cover
+  art and artifacts under their destination folders, e.g. artist → album → `Disc N/` / `Art/`
+  → files), alongside the existing old → new file diff table:
+  - every folder level is individually collapsible and starts collapsed by default;
+  - folder nodes show their name and file count; file leaves show their filename and kind
+    (`track`, `cover`, `artifact`).
+- LIBRARY-MOVE-16b (author, 2026-12-05): When a review stage holds one or more proposed
+  FileChangeSets (e.g. `final-move`), the top of the stage MUST offer an optional **combined
+  destination file tree** panel, collapsed by default (showing the album and file counts in
+  its toggle header):
+  - opening it merges all waiting FileChangeSets in that stage into one alphabetical folder
+    tree rooted at their common destination directory (e.g. `/music/library`), so cross-album
+    naming issues (artist folders, `ᐧCollaborations/`, suffix casing) stand out before any
+    file moves into the library;
+  - every level from artist down through album and subfolders (`Disc N/`, `Art/`) is
+    individually collapsible and starts collapsed by default, with a level-cycle button that
+    cycles expansion depth (`Collapsed` → `Artists` → `Albums` → `All files` → `Collapsed`,
+    skipping depths that don't exist in that tree);
+  - each album node provides a jump action that scrolls to that album's review card below so
+    the reviewer can immediately approve it or send it back to an earlier step.
 - LIBRARY-MOVE-17: `with: show: {album: [field, ...], item: [field, ...]}` names the fields the
   reviewer sees with each album; the step MUST copy it onto every FileChangeSet it proposes
   (`ChangeSet.show`). Field names are the backend's (beets fields and flexible attributes);
@@ -300,6 +321,8 @@ cover goes in an `Art` sub-folder (artifact rules).
 - [x] Re-plan a waiting move when its album changes; accepting a partial move fails the lane (LIBRARY-MOVE-19, B-097).
 - [x] C-CHANGESET amendment: `files` change kind; narrow the file-operation non-goal to deletes.
 - [x] C-JOURNAL amendment: file effects, per-file states, recovery, undo rules (LIBRARY-MOVE-7..15).
+- [x] Per-album destination file tree on `FileChangeSetView` with collapsible levels (LIBRARY-MOVE-16a).
+- [x] Collapsed-by-default combined destination file tree at the top of a `library.move` review stage with depth-cycle button and jump-to-card links (LIBRARY-MOVE-16b).
 - [x] C-BACKEND amendment: `move` capability; contract tests for `Item.destination()` with path
   formats, `replace:`, the `the` plugin and Rifferr template functions.
 - [x] FakeBackend `move` capability on an in-memory filesystem.

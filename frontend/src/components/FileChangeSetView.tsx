@@ -4,6 +4,7 @@ import { useState } from "react";
 import { api, ok } from "../api/client";
 import type { ChangeSet } from "../api/types";
 import { AlbumCheck } from "./AlbumCheck";
+import { DestinationTree } from "./DestinationTree";
 import { Diff } from "./Diff";
 import { useFold } from "./Fold";
 import { HeaderActions } from "./HeaderActions";
@@ -136,6 +137,7 @@ export function FileChangeSetView({
           {open ? "Hide the files" : `Show the ${n}`}
         </Button>
       </Group>
+      <DestinationTree entries={[{ itemId: id, files }]} />
       {open && (
         <>
           {stamp && (

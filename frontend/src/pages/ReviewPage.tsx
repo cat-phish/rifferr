@@ -27,6 +27,7 @@ import { ChoiceGroupCard, groupChoices } from "../components/ChoiceGroupView";
 import { ChoiceReviewView } from "../components/ChoiceReviewView";
 import { AlbumLine, TracksSection, WhyLines } from "../components/ReviewContext";
 import { CleanupDecisionView } from "../components/CleanupDecisionView";
+import { DestinationTree } from "../components/DestinationTree";
 import { FileChangeSetView } from "../components/FileChangeSetView";
 import { MoveConflictView } from "../components/MoveConflictView";
 import { PruneDecisionView } from "../components/PruneDecisionView";
@@ -833,6 +834,20 @@ function StepSectionCard({ section, focus }: { section: StepSection; focus: stri
   const proposed = section.items.filter((i) => i.kind === "changeset" && i.state === "proposed");
   // A stage of library moves reads "Move all N" (UI-REFRESH-21).
   const moves = proposed.length > 0 && proposed.every(isFileMove);
+  const fileMoveItems = proposed.filter(isFileMove);
+  const [treeOpen, setTreeOpen] = useState(false);
+  const treeFileCount = fileMoveItems.reduce(
+    (sum, item) => sum + (item.changeset?.files?.length ?? 0),
+    0,
+  );
+  const jumpToItem = (itemId: string) => {
+    const el = [...document.querySelectorAll<HTMLElement>("[data-item]")].find(
+      (e) => e.dataset.item === itemId,
+    );
+    // jsdom has no scrollIntoView.
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+    el?.scrollIntoView?.({ block: "center" });
+  };
   const copies = moves && proposed.some((i) => i.changeset?.files?.some((f) => f.mode === "copy"));
   const acceptVerb = moves ? (copies ? "Copy" : "Move") : "Accept";
   const what = moves ? "album" : "ChangeSet";
@@ -896,6 +911,36 @@ function StepSectionCard({ section, focus }: { section: StepSection; focus: stri
           )}
         </Group>
         {bulk.error && <Alert color="red">{bulk.error.message}</Alert>}
+        {fileMoveItems.length > 0 && (
+          <Card withBorder padding="xs" data-testid="combined-tree-panel">
+            <Stack gap="xs">
+              <Group justify="space-between">
+                <Button
+                  variant="subtle"
+                  size="compact-xs"
+                  aria-expanded={treeOpen}
+                  data-testid="combined-tree-toggle"
+                  onClick={() => {
+                    setTreeOpen((o) => !o);
+                  }}
+                >
+                  {treeOpen ? "▾" : "▸"} Destination file tree ·{" "}
+                  {count(fileMoveItems.length, "album")} · {count(treeFileCount, "file")}
+                </Button>
+              </Group>
+              {treeOpen && (
+                <DestinationTree
+                  entries={fileMoveItems.map((item) => ({
+                    itemId: item.id,
+                    files: item.changeset?.files ?? [],
+                  }))}
+                  cycleLevels
+                  onJump={jumpToItem}
+                />
+              )}
+            </Stack>
+          </Card>
+        )}
         {failures.length > 0 && (
           <Alert color="red" data-testid="section-failures">
             {count(failures.length, "item")} could not be decided.
