@@ -1369,6 +1369,25 @@ class AppChoiceReviews:
         rows = self._conn.execute(sql + " ORDER BY created_at, id", args).fetchall()
         return [ChoiceReview.model_validate_json(r["body"]) for r in rows]
 
+    def pending_unclaimed(self, profile: str) -> list[ChoiceReview]:
+        """Pending reviews of ``profile`` not currently claimed by a decision job."""
+        rows = self._conn.execute(
+            "SELECT body FROM choice_reviews WHERE state = 'pending' AND claim IS NULL"
+            " AND profile = ? ORDER BY created_at, id",
+            (profile,),
+        ).fetchall()
+        return [ChoiceReview.model_validate_json(r["body"]) for r in rows]
+
+    def update_pending(self, review: ChoiceReview) -> bool:
+        """Replace a pending, unclaimed review's body (live memory/variant refresh).
+        False if the review was claimed or decided meanwhile."""
+        cur = self._conn.execute(
+            "UPDATE choice_reviews SET body = ? WHERE id = ? AND state = 'pending'"
+            " AND claim IS NULL",
+            (review.model_dump_json(), review.id),
+        )
+        return cur.rowcount == 1
+
     def chosen(self, run_id: str, album_id: str | None = None) -> list[ChoiceReview]:
         """The run's reviews (or one album's) that were decided with ``choose``."""
         sql, args = (

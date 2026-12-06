@@ -39,12 +39,14 @@ from rifferr.appdb import (
     AppPruneDecisions,
     AppRemovalJournal,
     AppReviewGates,
+    ChoiceBusyError,
+    ChoiceResolvedError,
     Job,
     JobState,
 )
 from rifferr.backends.base import CapabilityError, LibraryBackend, QueryError, TemplateError
 from rifferr.backends.loader import load_backend
-from rifferr.choice_memory import record
+from rifferr.choice_memory import favourite, load_memory, lookup, record
 from rifferr.choice_rules import (
     RulesError,
     append_rule,
@@ -62,7 +64,14 @@ from rifferr.core.changeset import (
     TargetChange,
     TargetRef,
 )
-from rifferr.core.choices import CUSTOM, ChoiceReview, VariantEdit
+from rifferr.core.choices import (
+    CUSTOM,
+    ChoiceOffer,
+    ChoicePreview,
+    ChoiceReview,
+    VariantChoice,
+    VariantEdit,
+)
 from rifferr.core.covers import ART_FIELD
 from rifferr.core.editions import (
     EDITION_TASK,
@@ -1355,6 +1364,7 @@ class Worker:
             },
         )
         self.lanes.resolve_hold(review.run_id, review.id)
+        self._refresh_pending_choices(review, variant=variant, job_id=job.id)
         result_data: dict[str, JsonValue] = {
             "changeset_id": changeset_id,
             "learned": review.learned,
@@ -1365,6 +1375,247 @@ class Worker:
             review.run_id,
             lambda type, step, d: self._changeset_emitter(review.run_id, step)(type, d),
         )
+
+    def _refresh_pending_choices(
+        self, decided: ChoiceReview, *, variant: VariantChoice | None, job_id: str
+    ) -> None:
+        """Live-refresh other unclaimed pending choice reviews in the same profile when a
+        decision records memory or resolves an artist variant (CHOICE-MEMORY-5a,
+        ARTIST-VARIANTS-12h)."""
+        if decided.remember is not None and decided.remembered is not None:
+            self._refresh_pending_memory(decided)
+        if variant is not None:
+            self._refresh_pending_variants(decided, variant, job_id)
+
+    def _refresh_pending_memory(self, decided: ChoiceReview) -> None:
+        """CHOICE-MEMORY-5a: update other unclaimed pending reviews for the same remember
+        file & value with the new counts, total, and preselected favourite."""
+        rem = decided.remember
+        assert rem is not None
+        try:
+            path = resolve_rules(self.profile.root, rem.file, must_exist=False)
+            memory = load_memory(path)
+        except (RulesError, OSError):
+            return
+        for other in self.choices.pending_unclaimed(self.profile.name):
+            if other.id == decided.id or other.remember is None:
+                continue
+            if (
+                other.remember.file != rem.file
+                or other.remember.value.casefold() != rem.value.casefold()
+            ):
+                continue
+            counts = dict(lookup(memory, other.remember.value))
+            # Include read-only fallback counts from any pending rename on `other`'s lane.
+            for pr in self.choices.pending_variant_renames(
+                self.profile.name, run_id=other.run_id, album_id=other.album_id
+            ):
+                po = pr.option(pr.chosen) if pr.chosen else None
+                pv = po.variant if po is not None else None
+                if (
+                    pv is not None
+                    and pv.kind == "rename"
+                    and pv.field == other.remember.by
+                    and pv.new.casefold() == other.remember.value.casefold()
+                    and pv.old.casefold() != other.remember.value.casefold()
+                ):
+                    for lbl, n in lookup(memory, pv.old).items():
+                        counts[lbl] = counts.get(lbl, 0) + n
+            if not counts:
+                continue
+            options = list(other.options)
+            taken = {o.label for o in options}
+            missing = [name for name in counts if name not in taken]
+            if missing and other.remember.field is not None:
+                found = self.backend.query(Selection(ids=(other.album_id,)))
+                if found:
+                    album = found[0]
+                    field = other.remember.field
+                    is_list = isinstance(album.fields.get(field), list)
+                    if not is_list:
+                        try:
+                            is_list = isinstance(self.backend.coerce(field, "a"), list)
+                        except (ValueError, TypeError):
+                            is_list = False
+                    for name in missing:
+                        text = self.backend.escape_template(name)
+                        val: Any = [text] if is_list else text
+                        actions: list[dict[str, Any]] = [{"set": {field: val}}]
+                        script = TagScript.model_validate(
+                            {"idempotence": "off", "actions": actions}
+                        )
+                        res = run_script(script, album, self.backend)
+                        if res.error is not None:
+                            continue
+                        options.append(
+                            ChoiceOffer(
+                                key=f"m{len(options)}",
+                                label=name,
+                                actions=actions,
+                                preview=[
+                                    ChoicePreview(
+                                        target=d.target,
+                                        field=d.field,
+                                        before=d.before,
+                                        after=d.after,
+                                        deleted=d.deleted,
+                                    )
+                                    for d in res.diffs()
+                                ],
+                                current=not res.diffs(),
+                            )
+                        )
+            options = [o.model_copy(update={"remembered": counts.get(o.label, 0)}) for o in options]
+            other.options = options
+            other.remember = other.remember.model_copy(update={"total": sum(counts.values())})
+            best = favourite(counts)
+            other.suggested = next((o.key for o in options if o.label == best), other.suggested)
+            self.choices.update_pending(other)
+
+    def _refresh_pending_variants(
+        self, decided: ChoiceReview, variant: VariantChoice, job_id: str
+    ) -> None:
+        """ARTIST-VARIANTS-12h: live-refresh other unclaimed pending artist-variants cards
+        after a decision (preferred preselection, queued rename deduplication, different)."""
+        rules = self.backend.artist_variant_rules()
+        if rules is None:
+            return
+        vmem = self.backend.variant_memory()
+        runs_to_settle: set[str] = set()
+        for other in self.choices.pending_unclaimed(self.profile.name):
+            if other.id == decided.id or other.variant_field != decided.variant_field:
+                continue
+            if variant.kind == "use":
+                pref_key = rules.key(variant.new)
+                spelling = variant.new
+                match = next(
+                    (
+                        o.key
+                        for o in other.options
+                        if o.variant is not None
+                        and o.variant.kind in ("use", "rename")
+                        and rules.key(o.variant.new) == pref_key
+                        and o.variant.new == spelling
+                    ),
+                    None,
+                )
+                if match is not None:
+                    other.options = [
+                        o.model_copy(update={"remembered": 1 if o.key == match else 0})
+                        if o.variant is not None
+                        and o.variant.kind in ("use", "rename")
+                        and rules.key(o.variant.new) == pref_key
+                        else o
+                        for o in other.options
+                    ]
+                    other.suggested = match
+                    self.choices.update_pending(other)
+                continue
+            kept: list[ChoiceOffer] = []
+            changed = False
+            if variant.kind == "rename":
+                for o in other.options:
+                    ov = o.variant
+                    if ov is None:
+                        kept.append(o)
+                        continue
+                    if ov.kind == "use" and (ov.field, ov.new, ov.old) == (
+                        variant.field,
+                        variant.old,
+                        variant.new,
+                    ):
+                        changed = True
+                        continue
+                    if (
+                        ov.kind == "rename"
+                        and ov.field == variant.field
+                        and (
+                            ov.old == variant.old or (ov.old, ov.new) == (variant.new, variant.old)
+                        )
+                    ):
+                        changed = True
+                        continue
+                    if ov.kind == "different":
+                        pairs = [p for p in ov.pairs if set(p) != {variant.old, variant.new}]
+                        if len(pairs) != len(ov.pairs):
+                            changed = True
+                            if not pairs:
+                                continue
+                            o = o.model_copy(
+                                update={
+                                    "variant": ov.model_copy(
+                                        update={
+                                            "pairs": pairs,
+                                            "new": ", ".join(p[1] for p in pairs),
+                                        }
+                                    )
+                                }
+                            )
+                    kept.append(o)
+                release_note = f"rename of {variant.old!r} to {variant.new!r} already queued"
+            else:  # variant.kind == "different"
+                for o in other.options:
+                    ov = o.variant
+                    if ov is None:
+                        kept.append(o)
+                        continue
+                    if ov.kind in ("use", "rename") and vmem.is_different(ov.old, ov.new, rules):
+                        changed = True
+                        continue
+                    if ov.kind == "different":
+                        pairs = [p for p in ov.pairs if not vmem.is_different(p[0], p[1], rules)]
+                        if len(pairs) != len(ov.pairs):
+                            changed = True
+                            if not pairs:
+                                continue
+                            o = o.model_copy(
+                                update={
+                                    "variant": ov.model_copy(
+                                        update={
+                                            "pairs": pairs,
+                                            "new": ", ".join(p[1] for p in pairs),
+                                        }
+                                    )
+                                }
+                            )
+                    kept.append(o)
+                release_note = "marked as different artists"
+            if not changed:
+                continue
+            remaining = [o for o in kept if o.variant is not None and o.variant.kind != "different"]
+            if not remaining:
+                try:
+                    claimed = self.choices.claim(other.id, f"auto:{job_id}")
+                except (KeyError, ChoiceResolvedError, ChoiceBusyError):
+                    continue
+
+                def emit_other(
+                    type: str, step: str | None, d: dict[str, JsonValue], rid: str = claimed.run_id
+                ) -> None:
+                    self._changeset_emitter(rid, step)(type, d)
+
+                close_choice(
+                    self.db,
+                    claimed,
+                    "skip",
+                    by="rifferr",
+                    note=release_note,
+                    at=datetime.now(UTC),
+                    emit=emit_other,
+                )
+                if claimed.run_id != decided.run_id:
+                    runs_to_settle.add(claimed.run_id)
+            else:
+                other.options = kept
+                if other.suggested not in {o.key for o in kept}:
+                    other.suggested = None
+                self.choices.update_pending(other)
+        for rid in runs_to_settle:
+            settle(
+                self.db,
+                rid,
+                lambda type, step, d, r=rid: self._changeset_emitter(r, step)(type, d),
+            )
 
     def _remember(self, review: ChoiceReview, label: str, delta: int) -> str | None:
         """Count a decision in the step's remember file, or take it back (CHOICE-MEMORY-4).

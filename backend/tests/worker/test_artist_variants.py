@@ -670,37 +670,181 @@ async def test_ARTIST_VARIANTS_12h_batch_deduplication_and_idempotent_apply(
 
 
 async def test_ARTIST_VARIANTS_12h_same_batch_duplicate_rename_not_requeued(
-    h: VariantHarness,
+    tmp_path: Path,
 ) -> None:
-    h.library_album()
-    for title in ("New A", "New B"):
-        album = h.backend.add_album(
-            {
-                "album": title,
-                RUN_MARKER: RUN,
-                "albumartist": NEW,
-                "items": [{"title": "t", "track": 1}],
-            }
-        )
-        h.backend.album_files(album.id)
-    h.submit(review_flow())
-    await h.until(lambda: len(h.reviews.pending(run_id=RUN)) == 2)
-    r1, r2 = h.reviews.pending(run_id=RUN)
-    await h.supervisor.decide_choice(r1.id, "choose", option=by_kind(r1, "rename").key)
-    await h.until(lambda: (r := h.reviews.get(r1.id)) is not None and r.state == "chosen")
-    await h.supervisor.decide_choice(r2.id, "choose", option=by_kind(r2, "rename").key)
-    await h.until(lambda: len(h.changesets.waiting(run_id=RUN)) == 2)
+    # 1. Deciding one card individually auto-releases another unclaimed card whose only
+    #    variant was the same rename; only one pending rename is queued.
+    h1 = VariantHarness(tmp_path / "individual")
+    async with serving(h1):
+        h1.library_album()
+        for title in ("New A", "New B"):
+            album = h1.backend.add_album(
+                {
+                    "album": title,
+                    RUN_MARKER: RUN,
+                    "albumartist": NEW,
+                    "items": [{"title": "t", "track": 1}],
+                }
+            )
+            h1.backend.album_files(album.id)
+        h1.submit(review_flow())
+        await h1.until(lambda: len(h1.reviews.pending(run_id=RUN)) == 2)
+        r1, r2 = h1.reviews.pending(run_id=RUN)
+        await h1.supervisor.decide_choice(r1.id, "choose", option=by_kind(r1, "rename").key)
+        await h1.until(lambda: len(h1.changesets.waiting(run_id=RUN)) == 2)
 
-    u1, u2 = h.reviews.get(r1.id), h.reviews.get(r2.id)
-    assert u1 is not None
-    assert u2 is not None
-    assert u1.variant_rename_state == "pending"
-    assert u2.variant_rename_state is None  # deduplicated
-    waiting_cs = h.changesets.waiting(run_id=RUN)
-    renaming = [s for s in waiting_cs if s.changeset.variant_renames]
-    plain = [s for s in waiting_cs if not s.changeset.variant_renames]
-    assert len(renaming) == 1
-    assert len(plain) == 1
+        u1, u2 = h1.reviews.get(r1.id), h1.reviews.get(r2.id)
+        assert u1 is not None
+        assert u2 is not None
+        assert u1.variant_rename_state == "pending"
+        assert u2.state == "skipped"
+        assert u2.variant_rename_state is None
+        waiting_cs = h1.changesets.waiting(run_id=RUN)
+        renaming = [s for s in waiting_cs if s.changeset.variant_renames]
+        plain = [s for s in waiting_cs if not s.changeset.variant_renames]
+        assert len(renaming) == 1
+        assert len(plain) == 1
+    h1.db.close()
+
+    # 2. Group decision claiming both cards up-front deduplicates in `_apply_choice`.
+    h2 = VariantHarness(tmp_path / "grouped")
+    async with serving(h2):
+        h2.library_album()
+        for title in ("New A", "New B"):
+            album = h2.backend.add_album(
+                {
+                    "album": title,
+                    RUN_MARKER: RUN,
+                    "albumartist": NEW,
+                    "items": [{"title": "t", "track": 1}],
+                }
+            )
+            h2.backend.album_files(album.id)
+        h2.submit(review_flow())
+        await h2.until(lambda: len(h2.reviews.pending(run_id=RUN)) == 2)
+        r1, r2 = h2.reviews.pending(run_id=RUN)
+        await h2.supervisor.decide_choice(
+            r1.id, "choose", option=by_kind(r1, "rename").key, settle_run=False
+        )
+        await h2.supervisor.decide_choice(
+            r2.id, "choose", option=by_kind(r2, "rename").key, settle_run=False
+        )
+        await h2.supervisor.settle_run(RUN, "main")
+        await h2.until(lambda: len(h2.changesets.waiting(run_id=RUN)) == 2)
+
+        u1, u2 = h2.reviews.get(r1.id), h2.reviews.get(r2.id)
+        assert u1 is not None
+        assert u2 is not None
+        assert u1.state == "chosen"
+        assert u2.state == "chosen"
+        assert u1.variant_rename_state == "pending"
+        assert u2.variant_rename_state is None  # deduplicated
+        waiting_cs = h2.changesets.waiting(run_id=RUN)
+        renaming = [s for s in waiting_cs if s.changeset.variant_renames]
+        plain = [s for s in waiting_cs if not s.changeset.variant_renames]
+        assert len(renaming) == 1
+        assert len(plain) == 1
+    h2.db.close()
+
+
+async def test_ARTIST_VARIANTS_12h_live_refresh_other_waiting_cards(tmp_path: Path) -> None:
+    # 1. Choosing "Use" updates preferred preselection on another waiting card.
+    h1 = VariantHarness(tmp_path / "use_refresh")
+    h1.backend.variant_rules = VariantRules(equivalent=[[" & ", " and ", " + "]])
+    async with serving(h1):
+        h1.library_album(OLD, "Old 1")
+        h1.library_album("Merle Haggard + The Strangers", "Old 2")
+        for title in ("New A", "New B"):
+            album = h1.backend.add_album(
+                {
+                    "album": title,
+                    RUN_MARKER: RUN,
+                    "albumartist": NEW,
+                    "items": [{"title": "t", "track": 1}],
+                }
+            )
+            h1.backend.album_files(album.id)
+        h1.submit(review_flow())
+        await h1.until(lambda: len(h1.reviews.pending(run_id=RUN)) == 2)
+        r1, r2 = h1.reviews.pending(run_id=RUN)
+        assert r2.suggested is None
+        use_old = next(o for o in r1.options if o.label == f"Use {OLD}")
+        await h1.supervisor.decide_choice(r1.id, "choose", option=use_old.key)
+        await h1.until(lambda: (r := h1.reviews.get(r2.id)) is not None and r.suggested is not None)
+        refreshed = h1.reviews.get(r2.id)
+        assert refreshed is not None
+        picked = next(o for o in refreshed.options if o.key == refreshed.suggested)
+        assert picked.label == f"Use {OLD}"
+        assert picked.remembered == 1
+    h1.db.close()
+
+    # 2. Choosing "Keep ... rename" for one of two library spellings strips that spelling from
+    #    the other waiting card while leaving the remaining unresolved spelling intact.
+    h2 = VariantHarness(tmp_path / "partial_rename_refresh")
+    other_spelling = "Merle Haggard And The Strangers"
+    async with serving(h2):
+        h2.library_album(OLD, "Old 1")
+        h2.library_album(other_spelling, "Old 2")
+        for title in ("New A", "New B"):
+            album = h2.backend.add_album(
+                {
+                    "album": title,
+                    RUN_MARKER: RUN,
+                    "albumartist": NEW,
+                    "items": [{"title": "t", "track": 1}],
+                }
+            )
+            h2.backend.album_files(album.id)
+        h2.submit(review_flow())
+        await h2.until(lambda: len(h2.reviews.pending(run_id=RUN)) == 2)
+        r1, r2 = h2.reviews.pending(run_id=RUN)
+        rename_old = next(
+            o
+            for o in r1.options
+            if o.variant and o.variant.kind == "rename" and o.variant.old == OLD
+        )
+        await h2.supervisor.decide_choice(r1.id, "choose", option=rename_old.key)
+        await h2.until(
+            lambda: (
+                (r := h2.reviews.get(r2.id)) is not None
+                and all(OLD not in o.label for o in r.options)
+            )
+        )
+        refreshed = h2.reviews.get(r2.id)
+        assert refreshed is not None
+        assert refreshed.state == "pending"
+        labels = [o.label for o in refreshed.options]
+        assert f"Use {OLD}" not in labels
+        assert f"Use {other_spelling}" in labels
+        assert any(
+            o.variant and o.variant.kind == "rename" and o.variant.old == other_spelling
+            for o in refreshed.options
+        )
+    h2.db.close()
+
+    # 3. Choosing "Different artists" auto-releases another waiting card with the same pair.
+    h3 = VariantHarness(tmp_path / "different_refresh")
+    async with serving(h3):
+        h3.library_album()
+        for title in ("New A", "New B"):
+            album = h3.backend.add_album(
+                {
+                    "album": title,
+                    RUN_MARKER: RUN,
+                    "albumartist": NEW,
+                    "items": [{"title": "t", "track": 1}],
+                }
+            )
+            h3.backend.album_files(album.id)
+        h3.submit(review_flow())
+        await h3.until(lambda: len(h3.reviews.pending(run_id=RUN)) == 2)
+        r1, r2 = h3.reviews.pending(run_id=RUN)
+        await h3.supervisor.decide_choice(r1.id, "choose", option="vd")
+        await h3.until(lambda: len(h3.changesets.waiting(run_id=RUN)) == 2)
+        u2 = h3.reviews.get(r2.id)
+        assert u2 is not None
+        assert u2.state == "skipped"
+    h3.db.close()
 
 
 async def test_ARTIST_VARIANTS_12h_read_only_downstream_memory_and_known_name(

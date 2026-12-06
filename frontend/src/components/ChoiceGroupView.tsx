@@ -18,7 +18,7 @@ import { useContext, useState } from "react";
 import { api, ok } from "../api/client";
 import { BulkUndoMenu } from "./UndoAlbum";
 import { tc } from "../theme";
-import type { ChoiceGroupResult, ChoiceReview, QueueItem } from "../api/types";
+import type { ChoiceGroupResult, ChoiceReview, QueueItem, VariantChoice } from "../api/types";
 import type { SearchLinkQuery } from "../lib/covers";
 import { type FieldValue, show } from "../lib/grid";
 import { count } from "../lib/review";
@@ -26,6 +26,7 @@ import { hint } from "./ChoiceReviewView";
 import { DecidedContext } from "./Decided";
 import { NoteField } from "./NoteField";
 import { SearchLinks } from "./SearchLinks";
+import { VariantDetails } from "./VariantDetails";
 
 const CUSTOM = "custom";
 
@@ -66,6 +67,10 @@ export type GroupOption = {
   current: number;
   /** The most it was remembered for any of the albums (CHOICE-MEMORY-5, -6a). */
   remembered: number;
+  /** Variant metadata when this is an artist-variant option (ARTIST-VARIANTS-12g). */
+  variant: VariantChoice | null;
+  /** True if any ticked album has move_problems blocking this option (ARTIST-VARIANTS-12b). */
+  blocked: boolean;
 };
 
 export function groupOptions(reviews: readonly ChoiceReview[]): {
@@ -84,12 +89,26 @@ export function groupOptions(reviews: readonly ChoiceReview[]): {
         order: byLabel.size,
         current: 0,
         remembered: 0,
+        variant: null,
+        blocked: false,
       };
       g.offered += 1;
       if (o.current) g.current += 1;
       g.remembered = Math.max(g.remembered, o.remembered);
       g.bestRank = Math.min(g.bestRank, rank);
       if (o.key === r.suggested) g.suggested += 1;
+      if (o.variant != null) {
+        if (g.variant == null) {
+          g.variant = o.variant;
+        } else {
+          const existing = g.variant.move_problems ?? [];
+          const extra = (o.variant.move_problems ?? []).filter((p) => !existing.includes(p));
+          if (extra.length > 0) {
+            g.variant = { ...g.variant, move_problems: [...existing, ...extra] };
+          }
+        }
+        if ((o.variant.move_problems ?? []).length > 0) g.blocked = true;
+      }
       byLabel.set(o.label, g);
     });
   }
@@ -207,7 +226,18 @@ export function ChoiceGroupCard({
   }));
   const learns = group.items.some((i) => i.choice_review?.learn != null);
   const [picked, setPicked] = useState<string | null>(null);
-  const current = picked ?? suggested ?? (options.length === 0 && custom.length ? CUSTOM : "");
+  const validPicked =
+    picked !== null &&
+    (picked === CUSTOM || picked.startsWith(AI) || options.some((o) => o.label === picked))
+      ? picked
+      : null;
+  const current = validPicked ?? suggested ?? (options.length === 0 && custom.length ? CUSTOM : "");
+  const pickedOption = options.find((o) => o.label === current);
+  const pickedVariant = pickedOption?.variant ?? null;
+  const isRename = pickedVariant?.kind === "rename";
+  const renameAlbums = isRename ? (pickedVariant.album_ids?.length ?? 0) : 0;
+  const renameMoves = isRename ? (pickedVariant.moves?.length ?? 0) : 0;
+  const renameStep = isRename ? (pickedVariant.move_step_id ?? null) : null;
   const [values, setValues] = useState<Record<string, FieldValue>>(() =>
     Object.fromEntries(custom.map((c) => [c.field, c.kind === "list" ? [] : ""])),
   );
@@ -405,12 +435,24 @@ export function ChoiceGroupCard({
               <div key={o.label} data-testid="choice-group-option">
                 <Radio
                   value={o.label}
-                  disabled={busy}
+                  disabled={busy || o.blocked}
                   label={
                     <Group gap="xs">
                       <Text size="sm" fw={500}>
                         {o.label}
                       </Text>
+                      {o.variant?.kind === "rename" && (
+                        <Badge
+                          size="xs"
+                          color="yellow"
+                          variant="light"
+                          data-testid="variant-rename-badge"
+                        >
+                          {(o.variant.moves?.length ?? 0) > 0
+                            ? `renames library · ${String(o.variant.moves?.length ?? 0)} folder(s)`
+                            : "renames library"}
+                        </Badge>
+                      )}
                       {o.label === suggested && (
                         <Badge size="xs" variant="light">
                           suggested
@@ -437,6 +479,11 @@ export function ChoiceGroupCard({
                     </Group>
                   }
                 />
+                {o.variant && (
+                  <Stack gap={0} pl={28}>
+                    <VariantDetails variant={o.variant} />
+                  </Stack>
+                )}
               </div>
             ))}
             {aiSuggestions.length > 0 && (
@@ -519,6 +566,19 @@ export function ChoiceGroupCard({
           </Alert>
         )}
         <NoteField value={note} onChange={setNote} disabled={busy} />
+        {isRename && !pickedOption?.blocked && (
+          <Alert color="yellow" p="xs" data-testid="variant-rename-warning">
+            <Text size="xs">
+              Queues a rename of {renameAlbums} existing library album(s)
+              {renameMoves > 0
+                ? ` and ${String(renameMoves)} folder move(s)`
+                : " (no folders move)"}
+              {renameStep
+                ? ` — runs when accepted at ${renameStep} (queued once for the group).`
+                : " — runs when the album's move is accepted (queued once for the group)."}
+            </Text>
+          </Alert>
+        )}
         {askAI.error && <Alert color="red">{askAI.error.message}</Alert>}
         <Group gap="xs" justify="flex-end">
           {asksAI && (
@@ -538,13 +598,20 @@ export function ChoiceGroupCard({
           )}
           <Button
             size="xs"
-            disabled={busy || current === "" || chosen.length === 0}
+            color={isRename ? "yellow" : undefined}
+            disabled={
+              busy || current === "" || chosen.length === 0 || Boolean(pickedOption?.blocked)
+            }
             loading={busy && decide.variables === "choose"}
             onClick={() => {
               decide.mutate("choose");
             }}
           >
-            Apply to {count(chosen.length, "album")}
+            {isRename
+              ? renameStep
+                ? `Queue rename of ${String(renameAlbums)} library album(s) at ${renameStep} (${count(chosen.length, "album")})`
+                : `Queue rename of ${String(renameAlbums)} library album(s) (${count(chosen.length, "album")})`
+              : `Apply to ${count(chosen.length, "album")}`}
           </Button>
           <Button
             size="xs"

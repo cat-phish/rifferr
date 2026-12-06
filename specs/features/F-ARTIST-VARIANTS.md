@@ -186,16 +186,19 @@ included, against a cached index rather than a library scan per album.
   can't be written is reported in the run log; the decision itself stands.
 - ARTIST-VARIANTS-12g (author, 2026-12-05): Because a "Keep …
   rename" option modifies existing library albums rather than only the incoming album, the
-  review card MUST flag it visibly:
+  review card (both individual and grouped by `group_by`) MUST flag it visibly:
   1. every `rename` option carries a warning badge next to its label (e.g. "renames library"
      or the number of library folders moved);
   2. when a `rename` option is selected, the card shows a warning alert above the action
      buttons stating how many existing library albums will be retagged and how many folders
      will move, and the submit button uses warning styling with an explicit label ("Rename N
-     library album(s)");
+     library album(s)" / "Queue rename of N library album(s) at <move_with>");
   3. when a `rename` option has more than 5 folder moves, the card shows the first 5 and
      collapses the rest behind a "Show all N folder moves" toggle so the card stays usable
      while still letting the reviewer inspect every move (ARTIST-VARIANTS-12b).
+  On a grouped card, variant details (affected albums, collapsible moves, carried memories,
+  and move problems) are shown under each option and any option with `move_problems` is
+  disabled.
 - ARTIST-VARIANTS-12h (author, 2026-12-05): Choosing a "Keep …,
   rename N album(s)" option MUST NOT modify existing library albums, library folders, or
   memory files during the `artist-variants` step. Instead, it queues a **pending library
@@ -215,7 +218,12 @@ included, against a cached index rather than a library scan per album.
      known when `old` is in `artist-names.yaml` (so `album-kind` doesn't re-ask);
   4. rejecting or cancelling the lane before `move_with`, or sending it back to or past
      `artist-variants`, drops the pending rename with nothing in the library or memory files
-     touched.
+     touched;
+  5. deciding an `artist-variants` card MUST also live-refresh other unclaimed pending
+     `artist-variants` cards in the same profile: `"Use"` updates `preferred` preselection,
+     `"Keep … rename"` and `"Different artists"` drop options/pairs already resolved by that
+     decision, and any waiting card left with no remaining variant options is automatically
+     skipped/released so its lane advances without asking again.
 
 ### Memory
 - ARTIST-VARIANTS-13: The rules file MAY name a memory file (`memory: <file>`, a plain file

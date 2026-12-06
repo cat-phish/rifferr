@@ -56,6 +56,11 @@ and asks again about holiday albums.
   matches; on a tie, the one chosen
   most recently (last in the file) wins. It is only preselected: the review still waits for
   a person. A remembered label that is no longer an option is offered as a custom value.
+- CHOICE-MEMORY-5a (author, 2026-12-05): When a review with `remember` is decided with
+  `choose`, other unclaimed pending reviews in the same profile for the same `remember` file
+  and `by` value (ignoring case) MUST be refreshed in place with the updated counts, total,
+  and preselected favourite (including adding a newly remembered custom value as an option
+  when `remember.field` is set), still waiting for a person.
 - CHOICE-MEMORY-6: `by` values match exactly, ignoring case. The file is plain YAML that the
   person may edit or empty; a missing file means nothing is remembered.
 

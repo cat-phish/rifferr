@@ -60,9 +60,23 @@ export function ChoiceReviewView({ review }: { review: ChoiceReview }) {
   // Rules the AI named appear with its suggestions, not as rules options (AI-SUGGEST-13).
   const options = review.options.filter((o) => !o.from_ai);
   const custom = review.custom ?? [];
-  const [picked, setPicked] = useState<string>(
-    review.suggested ?? (options.length === 0 && custom.length > 0 ? CUSTOM : ""),
-  );
+  const [userPicked, setUserPicked] = useState<string | null>(null);
+  // Keep live updates to review.suggested (CHOICE-MEMORY-5a, ARTIST-VARIANTS-12h) reflected
+  // while the reviewer hasn't clicked an option yet, or if a clicked option was removed.
+  const validUserPicked =
+    userPicked !== null &&
+    (userPicked === CUSTOM ||
+      userPicked.startsWith(AI_PREFIX) ||
+      options.some((o) => o.key === userPicked))
+      ? userPicked
+      : null;
+  const picked =
+    validUserPicked ??
+    review.suggested ??
+    (options.length === 0 && custom.length > 0 ? CUSTOM : "");
+  const setPicked = (next: string) => {
+    setUserPicked(next);
+  };
   const [values, setValues] = useState<Record<string, FieldValue>>(() => initialValues(review));
   const [note, setNote] = useState("");
   const [unpicked, setUnpicked] = useState<Set<string>>(() => new Set());

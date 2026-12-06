@@ -278,3 +278,29 @@ async def test_CHOICE_MEMORY_9_the_review_carries_the_grouping_default(h: Choose
     album(h, [], "Punk")
     review = await waiting(h, bucket(", group_default: true"))
     assert review.group_default
+
+
+async def test_CHOICE_MEMORY_5a_live_refresh_pending_remember_cards(h: ChooseHarness) -> None:
+    album(h, [], "Punk", "Rock", artist="Merle Haggard")
+    album(h, [], "Punk", "Rock", artist="Merle Haggard")
+    h.submit(remembering())
+    await h.until(lambda: len(h.reviews.pending(run_id=RUN)) == 2)
+    r1, r2 = h.reviews.pending(run_id=RUN)
+    assert r2.remember is not None
+    assert r2.remember.total == 0
+    rock = next(o for o in r1.options if o.label == "Rock")
+    await h.supervisor.decide_choice(r1.id, "choose", option=rock.key)
+    await h.until(
+        lambda: (
+            (r := h.reviews.get(r2.id)) is not None
+            and r.remember is not None
+            and r.remember.total == 1
+        )
+    )
+    refreshed = h.reviews.get(r2.id)
+    assert refreshed is not None
+    assert refreshed.remember is not None
+    assert refreshed.remember.total == 1
+    picked = next(o for o in refreshed.options if o.key == refreshed.suggested)
+    assert picked.label == "Rock"
+    assert picked.remembered == 1

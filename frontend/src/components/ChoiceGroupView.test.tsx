@@ -468,3 +468,121 @@ test("CHOICE_GROUPS_14 an album suggesting something else than the group is flag
     "1 album suggests something else",
   );
 });
+
+test("ARTIST_VARIANTS_12g ARTIST_VARIANTS_12h grouped variant card shows rename badge, details, warning alert and disables blocked rename", async () => {
+  window.localStorage.setItem("rifferr.review.group.artist-variants", "1");
+  const moves = Array.from({ length: 6 }, (_, i) => ({
+    album_id: `album:${String(i + 10)}`,
+    label: `A & B - Old ${String(i + 1)}`,
+    src_dir: `/m/A & B/Old ${String(i + 1)}`,
+    dst_dir: `/m/A and B/Old ${String(i + 1)}`,
+    files: 3,
+  }));
+  const opts: S["ChoiceOffer"][] = [
+    {
+      ...offer("v0", "Use A & B"),
+      actions: [{ set: { albumartist: "A & B" } }],
+      variant: {
+        kind: "use",
+        field: "albumartist",
+        scope: "album",
+        old: "A and B",
+        new: "A & B",
+        matched_by: "key",
+        album_ids: [],
+        albums: [],
+        moves: [],
+        move_problems: [],
+        carry: [],
+        pairs: [],
+      },
+    },
+    {
+      ...offer("v1", "Keep A and B, rename 6 album(s)"),
+      actions: [],
+      preview: [],
+      variant: {
+        kind: "rename",
+        field: "albumartist",
+        scope: "album",
+        old: "A & B",
+        new: "A and B",
+        matched_by: "key",
+        album_ids: moves.map((m) => m.album_id),
+        albums: moves.map((m) => m.label),
+        moves,
+        move_problems: [],
+        move_step_id: "final-move",
+        carry: [{ kind: "remember", file: "artist-genres.yaml", count: 2 }],
+        pairs: [],
+      },
+    },
+    {
+      ...offer("v2", "Keep A and B, rename 1 album(s)"),
+      actions: [],
+      preview: [],
+      variant: {
+        kind: "rename",
+        field: "albumartist",
+        scope: "album",
+        old: "A + B",
+        new: "A and B",
+        matched_by: "key",
+        album_ids: ["album:99"],
+        albums: ["A + B - Blocked"],
+        moves: [],
+        move_problems: ["A + B - Blocked: outside the library folder (/elsewhere/Blocked)"],
+        move_step_id: "final-move",
+        carry: [],
+        pairs: [],
+      },
+    },
+  ];
+  const reviews = [
+    review("c1", "A and B", opts, { step_id: "artist-variants", suggested: null }),
+    review("c2", "A and B", opts, { step_id: "artist-variants", suggested: null }),
+  ];
+  const { calls } = setup(reviews);
+  renderApp("/review?profile=main");
+  const group = await screen.findByTestId("choice-group");
+  const [useOpt, okRename, blockedRename] = within(group).getAllByTestId("choice-group-option") as [
+    HTMLElement,
+    HTMLElement,
+    HTMLElement,
+  ];
+  expect(within(useOpt).queryByTestId("variant-rename-badge")).toBeNull();
+  expect(within(okRename).getByTestId("variant-rename-badge")).toHaveTextContent(
+    "renames library · 6 folder(s)",
+  );
+  // Collapsible moves (>5) and carry shown in grouped card
+  expect(within(okRename).getAllByRole("listitem")).toHaveLength(5);
+  fireEvent.click(within(okRename).getByTestId("variant-moves-toggle"));
+  expect(within(okRename).getAllByRole("listitem")).toHaveLength(6);
+  expect(within(okRename).getByTestId("variant-carry")).toHaveTextContent(
+    "artist-genres.yaml: 2 remembered decisions",
+  );
+  // Blocked rename option is disabled and shows problem
+  expect(within(blockedRename).getByRole("radio")).toBeDisabled();
+  expect(within(blockedRename).getByTestId("variant-problems")).toHaveTextContent(
+    "outside the library folder",
+  );
+
+  // Selecting the rename option shows queue warning alert and yellow queue submit label
+  fireEvent.click(within(okRename).getByRole("radio"));
+  expect(within(group).getByTestId("variant-rename-warning")).toHaveTextContent(
+    "Queues a rename of 6 existing library album(s) and 6 folder move(s) — runs when accepted at final-move (queued once for the group).",
+  );
+  fireEvent.click(
+    within(group).getByRole("button", {
+      name: "Queue rename of 6 library album(s) at final-move (2 albums)",
+    }),
+  );
+  await waitFor(() => {
+    expect(posted(calls)).toHaveLength(1);
+  });
+  expect(posted(calls)[0]).toMatchObject({
+    ids: ["c1", "c2"],
+    decision: "choose",
+    option: "Keep A and B, rename 6 album(s)",
+  });
+});
