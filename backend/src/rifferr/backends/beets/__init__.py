@@ -354,6 +354,7 @@ class BeetsBackend:
                     items,
                     include_items=want_items,
                     include_art_hash=include_art_hash,
+                    include_path=selection.album_ids is not None,
                 )
                 snaps.append(snap)
                 if want_items:

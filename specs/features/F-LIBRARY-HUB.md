@@ -29,7 +29,8 @@ Architecture: §4 (tag grid), §8 (LibraryBackend, read-only worker, security).
   SHA-256 hashing of cover files). `BeetsBackend.browse` MUST open the library once per page
   request, count and slice in one pass (using SQL `COUNT(*)` for unfiltered album queries),
   batch-load item counts in a single SQL query, and in `item` scope load only the albums
-  matching the found items rather than scanning the entire library.
+  matching the found items rather than scanning the entire library. Album lookups by ID
+  return the album folder when tracks are excluded.
 - LIBRARY-HUB-3: `GET /api/albums/{album_id}/art` MUST accept `thumb=true` to return a
   resized thumbnail (at most 128×128, preserving aspect ratio) with a distinct ETag.
   `BeetsBackend.album_art_info` MUST look up the album's art path and hash without loading

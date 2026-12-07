@@ -33,8 +33,8 @@ test("REVIEW_4 a cover change shows the images, not their sha256", () => {
   expect(within(row).getByTestId("gate-change-field")).toHaveTextContent("cover");
   expect(row).not.toHaveTextContent(after);
   const [old, next] = within(row).getAllByRole("img");
-  expect(old).toHaveAttribute("src", `/api/profiles/main/art/${before}`);
-  expect(next).toHaveAttribute("src", `/api/profiles/main/art/${after}`);
+  expect(old).toHaveAttribute("src", `/api/profiles/main/art/${before}?thumb=1`);
+  expect(next).toHaveAttribute("src", `/api/profiles/main/art/${after}?thumb=1`);
   expect(
     within(row)
       .getAllByTestId("gate-change-step")

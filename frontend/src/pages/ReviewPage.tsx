@@ -17,13 +17,13 @@ import {
   Title,
   Tooltip,
 } from "@mantine/core";
-import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { Link, Navigate, useSearchParams } from "react-router";
 import { api, ok } from "../api/client";
 import { AlbumCheckView } from "../components/AlbumCheck";
 import { CoverPicker } from "../components/CoverPicker";
-import { ChoiceGroupCard, groupChoices } from "../components/ChoiceGroupView";
+import { ChoiceGroupCard, groupChoices, type ChoiceGroup } from "../components/ChoiceGroupView";
 import { ChoiceReviewView } from "../components/ChoiceReviewView";
 import { AlbumLine, TracksSection, WhyLines } from "../components/ReviewContext";
 import { CleanupDecisionView } from "../components/CleanupDecisionView";
@@ -111,7 +111,7 @@ export function ReviewPage({
   workflow: fixed,
   hub = false,
 }: { workflow?: string; hub?: boolean } = {}) {
-  const { profile } = useProfile();
+  const { profile, profilesPending } = useProfile();
   // Inside a workflow's page (`workflow`), on the Workflows hub (`hub`, UI-REFRESH-23), or
   // the old `/review` link, which goes on to the workflow's page.
   const embedded = fixed !== undefined;
@@ -120,26 +120,6 @@ export function ReviewPage({
   const runFilter = params.get("run");
   const queue = useReviewQueue(profile);
   const items = (queue.data ?? []).filter((i) => runFilter === null || i.run_id === runFilter);
-  // One run per workflow gives that workflow's step order for the sections (same query and
-  // cache as the run page; lane and step events refresh it).
-  const firstRuns = [...new Map(items.map((i) => [i.workflow ?? "", i.run_id])).entries()];
-  const runs = useQueries({
-    queries: firstRuns.map(([, runId]) => ({
-      queryKey: ["run", runId],
-      retry: false,
-      queryFn: async () =>
-        ok(await api.GET("/api/runs/{run_id}", { params: { path: { run_id: runId } } })),
-    })),
-  });
-  const stepOrders = new Map<string, string[]>();
-  firstRuns.forEach(([workflow], i) => {
-    const data = runs[i]?.data;
-    if (data)
-      stepOrders.set(
-        workflow,
-        data.steps.map((st) => st.id),
-      );
-  });
   const queryClient = useQueryClient();
   const [picked, setPicked] = useState<Map<string, QueueItem>>(new Map());
   const [failures, setFailures] = useState<BulkFailure[]>([]);
@@ -215,14 +195,9 @@ export function ReviewPage({
   // first with items. Its stage tabs are permanent: one per step that can wait, with its
   // count (UI-REFRESH-13). A deep-linked item picks its tab; otherwise the URL's `stage`,
   // else the first tab with items. Both go into the URL, so nothing switches on its own.
-  const details = useWorkflowSteps(profile);
-  for (const d of details)
-    if ((d.steps ?? []).length > 0)
-      stepOrders.set(
-        d.name,
-        (d.steps ?? []).map((st) => st.id),
-      );
-  const workflows = reviewWorkflows(details, items, hub);
+  const workflowSteps = useWorkflowSteps(profile);
+  const workflows = reviewWorkflows(workflowSteps.data ?? [], items, hub);
+  const stepOrders = new Map(workflows.map((w) => [w.name, w.steps]));
   // The hub is the overview: every workflow with its stages (UI-REFRESH-22, -23).
   const overview = hub;
   const focusItem = items.find((i) => i.id === focus);
@@ -277,6 +252,7 @@ export function ReviewPage({
       tabs.find((t) => failuresAt(t.value).length > 0) ??
       tabs[0]
     )?.value;
+  const stageReady = stage !== undefined && urlStage === stage;
   const waitingTabs = tabs.filter((t) => (t.section?.items.length ?? 0) > 0);
   const shown = tabs.find((t) => t.value === stage)?.section;
   // UNDO-STEP-14: every album of this workflow at the stage, waiting on review or not.
@@ -289,18 +265,23 @@ export function ReviewPage({
     )
     .map((l) => ({ run_id: l.run_id, album_id: l.key, label: l.label }));
   useEffect(() => {
-    if (!embedded) return;
-    const want: [string, string | undefined][] = [["stage", stage]];
-    if (want.every(([k, v]) => v === undefined || params.get(k) === v)) return;
+    if (
+      !embedded ||
+      queue.isPending ||
+      workflowSteps.isPending ||
+      stage === undefined ||
+      urlStage === stage
+    )
+      return;
     setParams(
       (old) => {
         const next = new URLSearchParams(old);
-        for (const [k, v] of want) if (v !== undefined) next.set(k, v);
+        next.set("stage", stage);
         return next;
       },
       { replace: true },
     );
-  }, [embedded, stage, params, setParams]);
+  }, [embedded, stage, urlStage, setParams, queue.isPending, workflowSteps.isPending]);
   const pickStage = (value: string | null) => {
     if (value === null) return;
     setPicked(new Map());
@@ -320,22 +301,12 @@ export function ReviewPage({
     onSettled: () => void queryClient.invalidateQueries({ queryKey: ["review"] }),
   });
 
-  // Deep link (REVIEW-QUEUE-16): scroll to the item once it's on the page.
   const focusShown = focus !== null && items.some((i) => i.id === focus);
-  useEffect(() => {
-    if (!focusShown) return;
-    const el = [...document.querySelectorAll<HTMLElement>("[data-item]")].find(
-      (e) => e.dataset.item === focus,
-    );
-    // jsdom has no scrollIntoView.
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-    el?.scrollIntoView?.({ block: "center" });
-  }, [focus, focusShown]);
 
   if (!embedded && !overview) {
     // The old `/review` page (notifications, run pages): on to the item's or run's
     // workflow once the queue is known; with nothing to pick, to the hub (UI-REFRESH-23).
-    if (queue.data === undefined) return null;
+    if (profilesPending || queue.data === undefined || workflowSteps.isPending) return null;
     const pickedName =
       focus !== null ||
       runFilter !== null ||
@@ -443,7 +414,7 @@ export function ReviewPage({
           That item no longer waits for review.
         </Alert>
       )}
-      {embedded && waitingTabs.length > 0 && (
+      {embedded && stageReady && waitingTabs.length > 0 && (
         <Card withBorder padding="xs" data-testid="waiting-bar">
           <Group gap="xs">
             <Text size="sm" fw={600}>
@@ -467,7 +438,7 @@ export function ReviewPage({
       )}
       <SelectionContext.Provider value={selection}>
         <DecidedContext.Provider value={markDecided}>
-          {stage !== undefined && (tabs.length > 0 || items.length > 0) && (
+          {stageReady && (tabs.length > 0 || items.length > 0) && (
             <Tabs value={stage} onChange={pickStage} keepMounted={false}>
               <Tabs.List data-testid="stage-tabs">
                 {tabs.map((t) => (
@@ -494,7 +465,11 @@ export function ReviewPage({
                   </Group>
                 )}
                 {shown ? (
-                  <StepSectionCard key={shown.key} section={shown} focus={focus} />
+                  <StepSectionCard
+                    key={JSON.stringify([profile, shown.key])}
+                    section={shown}
+                    focus={focus}
+                  />
                 ) : (
                   <Text c="dimmed" data-testid="stage-empty">
                     Nothing waiting at this step.
@@ -820,6 +795,17 @@ function useGroupSwitch(
   return [on, set];
 }
 
+const REVIEW_PAGE_SIZE = 15;
+
+function scrollToReviewItem(id: string) {
+  const item = [...document.querySelectorAll<HTMLElement>("[data-item]")].find(
+    (element) => element.dataset.item === id,
+  );
+  // jsdom has no scrollIntoView.
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+  item?.scrollIntoView?.({ block: "center" });
+}
+
 function StepSectionCard({ section, focus }: { section: StepSection; focus: string | null }) {
   const queryClient = useQueryClient();
   const [, setParams] = useSearchParams();
@@ -831,7 +817,22 @@ function StepSectionCard({ section, focus }: { section: StepSection; focus: stri
     choices.some((i) => i.choice_review?.group_default),
   );
   const grouping = canGroup && grouped;
-  const groups = grouping ? groupChoices(choices) : [];
+  const cards: (ChoiceGroup | QueueItem)[] = grouping
+    ? [
+        ...groupChoices(choices.filter((i) => i.id !== focus)),
+        ...section.items.filter((i) => i.id === focus || !(i.kind === "choice" && i.choice_review)),
+      ]
+    : section.items;
+  const [page, setPage] = useState(1);
+  const lastPage = Math.ceil(cards.length / REVIEW_PAGE_SIZE);
+  const focusedIndex = cards.findIndex((card) => !("items" in card) && card.id === focus);
+  const shownPage =
+    focusedIndex >= 0 ? Math.floor(focusedIndex / REVIEW_PAGE_SIZE) + 1 : Math.min(page, lastPage);
+  const pageStart = (shownPage - 1) * REVIEW_PAGE_SIZE;
+  // Scroll after the page containing the linked card has mounted (REVIEW-QUEUE-16).
+  useEffect(() => {
+    if (focus !== null && focusedIndex >= 0) scrollToReviewItem(focus);
+  }, [focus, focusedIndex]);
   const [groupFailures, setGroupFailures] = useState<{ label: string; reason: string }[]>([]);
   const [confirm, setConfirm] = useState<"accept" | "reject" | null>(null);
   const proposed = section.items.filter((i) => i.kind === "changeset" && i.state === "proposed");
@@ -847,12 +848,18 @@ function StepSectionCard({ section, focus }: { section: StepSection; focus: stri
     0,
   );
   const jumpToItem = (itemId: string) => {
-    const el = [...document.querySelectorAll<HTMLElement>("[data-item]")].find(
-      (e) => e.dataset.item === itemId,
+    if (itemId === focus) {
+      scrollToReviewItem(itemId);
+      return;
+    }
+    setParams(
+      (old) => {
+        const next = new URLSearchParams(old);
+        next.set("item", itemId);
+        return next;
+      },
+      { replace: true },
     );
-    // jsdom has no scrollIntoView.
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-    el?.scrollIntoView?.({ block: "center" });
   };
   const copies = moves && proposed.some((i) => i.changeset?.files?.some((f) => f.mode === "copy"));
   const acceptVerb = moves ? (copies ? "Copy" : "Move") : "Accept";
@@ -971,37 +978,54 @@ function StepSectionCard({ section, focus }: { section: StepSection; focus: stri
             {groupFailures.map((f) => `${f.label} (${f.reason})`).join("; ")}
           </Alert>
         )}
-        {grouping
-          ? [
-              ...groups.map((g) =>
-                g.items.length === 1 && g.items[0] !== undefined ? (
-                  <QueueItemCard key={g.items[0].id} item={g.items[0]} focus={focus} />
-                ) : (
-                  <ChoiceGroupCard
-                    key={`group:${g.value ?? ""}`}
-                    field={groupField}
-                    group={g}
-                    onFailures={setGroupFailures}
-                    onOpen={(id) => {
-                      setGrouped(false);
-                      setParams(
-                        (p) => {
-                          const next = new URLSearchParams(p);
-                          next.set("group", "0");
-                          next.set("item", id);
-                          return next;
-                        },
-                        { replace: true },
-                      );
-                    }}
-                  />
-                ),
-              ),
-              ...section.items
-                .filter((i) => !(i.kind === "choice" && i.choice_review))
-                .map((item) => <QueueItemCard key={item.id} item={item} focus={focus} />),
-            ]
-          : section.items.map((item) => <QueueItemCard key={item.id} item={item} focus={focus} />)}
+        {cards.slice(pageStart, pageStart + REVIEW_PAGE_SIZE).map((card) => {
+          if (!("items" in card)) return <QueueItemCard key={card.id} item={card} focus={focus} />;
+          const only = card.items[0];
+          if (card.items.length === 1 && only !== undefined)
+            return <QueueItemCard key={only.id} item={only} focus={focus} />;
+          if (groupField === null) return null;
+          return (
+            <ChoiceGroupCard
+              key={`group:${card.value ?? ""}`}
+              field={groupField}
+              group={card}
+              onFailures={setGroupFailures}
+              onOpen={(id) => {
+                setGrouped(false);
+                setParams(
+                  (p) => {
+                    const next = new URLSearchParams(p);
+                    next.set("group", "0");
+                    next.set("item", id);
+                    return next;
+                  },
+                  { replace: true },
+                );
+              }}
+            />
+          );
+        })}
+        {lastPage > 1 && (
+          <nav aria-label="Review pages">
+            <Pagination
+              size="sm"
+              total={lastPage}
+              value={shownPage}
+              onChange={(nextPage) => {
+                setPage(nextPage);
+                if (focus === null) return;
+                setParams(
+                  (old) => {
+                    const next = new URLSearchParams(old);
+                    next.delete("item");
+                    return next;
+                  },
+                  { replace: true },
+                );
+              }}
+            />
+          </nav>
+        )}
       </Stack>
       <Modal
         opened={confirm !== null}

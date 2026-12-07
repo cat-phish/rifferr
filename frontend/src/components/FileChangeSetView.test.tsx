@@ -226,12 +226,15 @@ test("LIBRARY_MOVE_18 TAG_GRID_16 the album check: cover with its size, show fie
   // Durations as m:ss (TAG-GRID-16).
   const length = tracks.querySelector('tr[data-item="item:1"] td[data-field="length"]');
   expect(length).toHaveTextContent("4:20");
-  // The cover at a readable size, its pixel size once loaded.
+  // A thumbnail in the card and the original image in the full-size dialog.
   const img = within(check).getByRole("img", { name: /^Cover of The Beatles - Abbey Road$/ });
-  expect(img.getAttribute("src")).toBe("/api/albums/album%3A1/art?profile=main");
-  Object.defineProperty(img, "naturalWidth", { value: 1200 });
-  Object.defineProperty(img, "naturalHeight", { value: 1000 });
-  fireEvent.load(img);
+  expect(img).toHaveAttribute("src", "/api/albums/album%3A1/art?profile=main&thumb=1");
+  fireEvent.click(within(check).getByRole("button", { name: "Show the cover full size" }));
+  const full = await screen.findByRole("img", { name: /Cover of .* full size/ });
+  expect(full).toHaveAttribute("src", "/api/albums/album%3A1/art?profile=main");
+  Object.defineProperty(full, "naturalWidth", { value: 1200 });
+  Object.defineProperty(full, "naturalHeight", { value: 1000 });
+  fireEvent.load(full);
   expect(within(check).getByTestId("cover-size")).toHaveTextContent("1200×1000 px");
   expect(within(check).getByRole("button", { name: "Change cover" })).toBeInTheDocument();
   expect(calls.some((c: Call) => c.path === "/api/profiles/main/library")).toBe(true);

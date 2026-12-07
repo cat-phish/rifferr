@@ -378,7 +378,12 @@ async def album_art(
     response_class=Response,
     responses={**ERROR_RESPONSES, 200: IMAGE_RESPONSE},
 )
-async def stored_art(profile: str, sha256: str, state: State) -> Response:
+async def stored_art(
+    profile: str,
+    sha256: str,
+    state: State,
+    thumb: Annotated[bool, Query(description="Return a small thumbnail")] = False,
+) -> Response:
     """An image of the profile's art store by its sha256, e.g. a cover held at a review
     gate (COVER-PICKER-22). Stored images never change, so it may be cached for long."""
     if not SHA256.fullmatch(sha256):
@@ -387,8 +392,11 @@ async def stored_art(profile: str, sha256: str, state: State) -> Response:
     if found is None:
         raise not_found(f"art {sha256}")
     data = await asyncio.to_thread(found.read_bytes)
+    if thumb:
+        with contextlib.suppress(Exception):
+            data = await asyncio.to_thread(_make_thumb, data)
     response = _image_response(data)
-    response.headers["ETag"] = f'"{sha256}"'
+    response.headers["ETag"] = f'"{sha256}-thumb"' if thumb else f'"{sha256}"'
     response.headers["Cache-Control"] = "private, max-age=31536000, immutable"
     return response
 

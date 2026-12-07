@@ -254,6 +254,11 @@ async def test_API_7a_cancel_all_unfinished_runs(api: Api) -> None:
     await api.wait_finished(done)
     first = await api.start("slow")
     second = await api.start("slow")
+    url = "/api/runs/unfinished-count"
+    r = await api.client.get(url, params={"profile": "main", "workflow": "echo"})
+    assert (r.status_code, r.json()) == (200, 0)
+    r = await api.client.get(url, params={"profile": "main"})
+    assert (r.status_code, r.json()) == (200, 2)
     r = await api.client.post("/api/runs/cancel-all", json={"profile": "main", "workflow": "echo"})
     assert (r.status_code, r.json()) == (202, {"cancelled": []})  # only finished echo runs
     r = await api.client.post("/api/runs/cancel-all", json={"profile": "main"})
@@ -262,6 +267,8 @@ async def test_API_7a_cancel_all_unfinished_runs(api: Api) -> None:
     for run_id in (first, second):
         assert (await api.wait_finished(run_id))["state"] == "cancelled"
     assert (await api.client.get(f"/api/runs/{done}")).json()["state"] == "succeeded"
+    r = await api.client.get(url, params={"profile": "main"})
+    assert (r.status_code, r.json()) == (200, 0)
     r = await api.client.post("/api/runs/cancel-all", json={"profile": "nope"})
     assert r.status_code == 404
 

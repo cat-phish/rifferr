@@ -255,6 +255,17 @@ async def retry_at_step(body: PipelineRetryBody, state: State) -> PipelineRetrie
     return PipelineRetried(runs=runs, albums=albums, skipped=skipped)
 
 
+@router.get("/runs/unfinished-count", response_model=int, responses=ERROR_RESPONSES)
+async def unfinished_count(
+    state: State,
+    profile: str,
+    workflow: Annotated[str | None, Query(max_length=200)] = None,
+) -> int:
+    """Count the runs that Cancel all would act on (API-7a)."""
+    get_profile(state, profile)
+    return len(state.db.unfinished_runs(profile, workflow))
+
+
 @router.get("/runs/{run_id}", response_model=RunDetail, responses=ERROR_RESPONSES)
 async def get_run(run_id: str, state: State) -> RunDetail:
     job = state.db.job_for_run(run_id)

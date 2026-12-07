@@ -30,7 +30,13 @@ export function useMatchCount(query: string | null) {
         await api.GET("/api/profiles/{profile}/library", {
           params: {
             path: { profile: profile ?? "" },
-            query: { query: debounced ?? "", scope: "album", limit: 1 },
+            query: {
+              query: debounced ?? "",
+              scope: "album",
+              limit: 1,
+              include_items: false,
+              include_art_hash: false,
+            },
           },
         }),
       ).matched,

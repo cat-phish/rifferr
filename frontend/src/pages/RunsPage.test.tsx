@@ -31,17 +31,22 @@ function run(id: string, state: S["RunSummary"]["state"]): S["RunSummary"] {
 }
 
 test("API_7a cancel all unfinished runs after confirming", async () => {
-  let runs = [run("R1", "waiting_review"), run("R2", "queued"), run("R3", "succeeded")];
+  const runs = [run("R3", "succeeded")];
+  let unfinished = 2;
   const { calls } = mockApi({
     "GET /api/profiles": () => PROFILES,
     "GET /api/runs": () => runs,
+    "GET /api/runs/unfinished-count": () => unfinished,
     "POST /api/runs/cancel-all": () => {
-      runs = runs.map((r) => (r.state === "succeeded" ? r : { ...r, state: "cancelled" }));
+      unfinished = 0;
       return { body: { cancelled: ["R1", "R2"] }, status: 202 };
     },
   });
   renderApp("/runs?profile=main");
   fireEvent.click(await screen.findByText("Cancel all unfinished (2)"));
+  expect(calls.filter((c) => c.path === "/api/runs").map((c) => c.search.get("limit"))).toEqual([
+    "50",
+  ]);
   fireEvent.click(await screen.findByTestId("cancel-all-confirm"));
   await waitFor(() => {
     expect(screen.queryByTestId("cancel-all")).not.toBeInTheDocument();

@@ -16,7 +16,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, ok } from "../api/client";
 import type { ChangeSet } from "../api/types";
-import { albumArt } from "../lib/covers";
+import { albumArt, storedArt } from "../lib/covers";
 import {
   albumRow,
   display,
@@ -220,8 +220,8 @@ function Cover({
   heldSha?: string | null;
   onHeld?: (sha256: string, old: string | null) => void;
 }) {
-  const [size, setSize] = useState<string | null>(null);
-  const [missing, setMissing] = useState(false);
+  const [loaded, setLoaded] = useState<{ src: string; size: string } | null>(null);
+  const [missing, setMissing] = useState<string | null>(null);
   const [full, setFull] = useState(false);
   const [picker, setPicker] = useState(false);
   // Same query keys as the picker, so opening it reuses these (SEARCH-LINKS-1).
@@ -239,12 +239,12 @@ function Cover({
     queryFn: async () =>
       ok(await api.GET("/api/profiles/{profile}/covers", { params: { path: { profile } } })),
   });
-  const src = heldSha
-    ? `/api/profiles/${encodeURIComponent(profile)}/art/${heldSha}`
-    : albumArt(profile, albumId);
+  const art = heldSha ? storedArt(profile, heldSha) : albumArt(profile, albumId);
+  const thumb = heldSha ? storedArt(profile, heldSha, true) : albumArt(profile, albumId, true);
+  const size = loaded?.src === art ? loaded.size : null;
   return (
     <Stack gap={4} align="flex-start" data-testid="album-check-cover">
-      {missing ? (
+      {missing === thumb ? (
         <Text size="sm" c="dimmed" w={300}>
           No cover
         </Text>
@@ -256,18 +256,14 @@ function Cover({
           }}
         >
           <Image
-            src={src}
+            src={thumb}
             alt={`Cover of ${label}`}
             w={300}
             h={300}
             fit="contain"
             radius="sm"
-            onLoad={(e) => {
-              const img = e.currentTarget;
-              setSize(`${String(img.naturalWidth)}×${String(img.naturalHeight)}`);
-            }}
             onError={() => {
-              setMissing(true);
+              setMissing(thumb);
             }}
           />
         </UnstyledButton>
@@ -304,14 +300,27 @@ function Cover({
         title={size ?? "Cover"}
         size="auto"
       >
-        <Image src={src} alt={`Cover of ${label}, full size`} maw="90vw" mah="85vh" fit="contain" />
+        <Image
+          src={art}
+          alt={`Cover of ${label}, full size`}
+          maw="90vw"
+          mah="85vh"
+          fit="contain"
+          onLoad={(e) => {
+            const img = e.currentTarget;
+            setLoaded({
+              src: art,
+              size: `${String(img.naturalWidth)}×${String(img.naturalHeight)}`,
+            });
+          }}
+        />
       </Modal>
       <Modal
         opened={picker}
         onClose={() => {
           setPicker(false);
-          setMissing(false);
-          setSize(null);
+          setMissing(null);
+          setLoaded(null);
         }}
         title="Change cover"
         size="90%"
@@ -328,8 +337,8 @@ function Cover({
                     onHeld: (sha: string, old: string | null) => {
                       onHeld(sha, old);
                       setPicker(false);
-                      setMissing(false);
-                      setSize(null);
+                      setMissing(null);
+                      setLoaded(null);
                     },
                   }
                 : {}),

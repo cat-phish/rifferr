@@ -969,9 +969,7 @@ class AppChangeSets:
             where, args = where + " AND state = ?", [*args, state]
         if step_id is not None:
             where, args = where + " AND step_id = ?", [*args, step_id]
-        total_row = self._conn.execute(
-            f"SELECT COUNT(*) FROM changesets {where}", args
-        ).fetchone()
+        total_row = self._conn.execute(f"SELECT COUNT(*) FROM changesets {where}", args).fetchone()
         total = int(total_row[0])
         if total == 0 or offset >= total:
             return total, []

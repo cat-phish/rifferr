@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import math
 import os
@@ -111,19 +112,17 @@ def album_snapshot(
     *,
     include_items: bool = True,
     include_art_hash: bool = True,
+    include_path: bool = False,
 ) -> AlbumSnapshot:
-    if not include_items:
-        return AlbumSnapshot(
-            id=album_id(album),
-            path=None,
-            fields=stored_fields(album, include_art_hash=include_art_hash),
-            items=[],
-        )
-    chosen = sorted(list(album.items()) if items is None else items, key=_track_key)
-    try:
-        path: str | None = os.fsdecode(album.item_dir())
-    except ValueError:  # an album without items
-        path = None
+    path: str | None = None
+    if include_items or include_path:
+        with contextlib.suppress(ValueError):  # an album without items
+            path = os.fsdecode(album.item_dir())
+    chosen = (
+        sorted(list(album.items()) if items is None else items, key=_track_key)
+        if include_items
+        else []
+    )
     return AlbumSnapshot(
         id=album_id(album),
         path=path,

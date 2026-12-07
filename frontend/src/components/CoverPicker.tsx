@@ -37,6 +37,7 @@ import {
   providerRows,
   rankCandidates,
   sizeLabel,
+  storedArt,
   toBase64,
   searchLinkUrl,
 } from "../lib/covers";
@@ -742,8 +743,8 @@ function PickerBody({
               <Image
                 src={
                   review !== null
-                    ? candidateImage(profile, currentSha, false)
-                    : albumArt(profile, albumId ?? "")
+                    ? storedArt(profile, currentSha, true)
+                    : albumArt(profile, albumId ?? "", true)
                 }
                 alt="Current cover"
                 h={140}

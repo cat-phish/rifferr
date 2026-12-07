@@ -26,6 +26,8 @@ M1 additions (API-18) are specified in [S-TAGSCRIPT](../steps/S-TAGSCRIPT.md) (a
   does one by one, and return `202 {cancelled: [run ids]}`; finished runs are left alone.
   The Runs page MUST offer "Cancel all unfinished (N)" when N > 0, for its workflow filter,
   behind a confirmation naming N (author, 2026-12-03).
+  `GET /api/runs/unfinished-count?profile=&workflow=` returns N as a JSON integer.
+  It counts every unfinished run in scope, including runs outside the recent runs list.
 - API-8: `GET /api/runs/{id}/events` MUST be an SSE stream: it first replays persisted events after `Last-Event-ID` (or from the start), then streams live events; each SSE message's `id` is the event `seq`, `event` is the event type, `data` is the event JSON. The server MUST subscribe before replaying and drop duplicates by `seq`, so no event is lost or repeated. The stream MUST close after sending `run.finished` (immediately for a finished run); clients close their EventSource when they receive it. Idle streams MUST send a `: keepalive` comment every 15 seconds.
 - API-9: `GET /api/events` MUST be an SSE stream of run-level events (`run.started`, `run.finished`) across all runs for the dashboard.
 - API-10: Every request and response body MUST be a Pydantic model so the OpenAPI document fully describes it; `GET /openapi.json` MUST be available to the frontend build.

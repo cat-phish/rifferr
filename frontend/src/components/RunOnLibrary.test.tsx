@@ -87,6 +87,8 @@ test("IN_PLACE_9 Start run of an in-place workflow shows the match count", async
   expect(within(form).queryByText("Input folder")).toBeNull();
   const asked = calls.find((c) => c.path === "/api/profiles/main/library");
   expect(asked?.search.get("query")).toBe("^rf_tidied::.");
+  expect(asked?.search.get("include_items")).toBe("false");
+  expect(asked?.search.get("include_art_hash")).toBe("false");
 });
 
 test("fillVars fills vars and gives up on other expressions", () => {

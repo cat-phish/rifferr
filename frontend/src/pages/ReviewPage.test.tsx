@@ -126,7 +126,7 @@ function current(album: string | null = "Live"): S["CurrentValues"] {
 }
 
 interface Opts {
-  queue?: () => S["QueueItem"][];
+  queue?: (call: Call) => S["QueueItem"][];
   current?: (call: Call) => unknown;
   extra?: Record<string, (call: Call) => unknown>;
 }
@@ -156,14 +156,12 @@ const item = (id: string) =>
 
 test("REVIEW_QUEUE_11 queue in one section per step, oldest first, with album, run link and nav count", async () => {
   const later = { ...csItem("cs1", NEW_RUN), created_at: "2026-11-13T12:05:00Z" };
-  setup({
-    queue: () => [later, csItem("cs3", NEW_RUN), gateItem()],
+  const { calls } = setup({
+    queue: () => [later, csItem("cs3", NEW_RUN), { ...gateItem(), run_id: OLD_RUN }],
     extra: {
+      "GET /api/workflows": () => [{ ...TAGGING, steps: [TAGGING.steps[1], TAGGING.steps[3]] }],
       [`GET /api/runs/${NEW_RUN}`]: () =>
-        runDetail({
-          steps: [step("suffix"), step("check")],
-          lanes: [laneOf("A", "waiting", ["cs1"], "suffix")],
-        }),
+        runDetail({ lanes: [laneOf("A", "waiting", ["cs1"], "suffix")] }),
     },
   });
   renderApp("/review?profile=main");
@@ -195,6 +193,9 @@ test("REVIEW_QUEUE_11 queue in one section per step, oldest first, with album, r
     "href",
     `/runs/${NEW_RUN}?profile=main`,
   );
+  expect(calls.filter((c) => c.path.startsWith("/api/runs/")).map((c) => c.path)).toEqual([
+    `/api/runs/${NEW_RUN}`,
+  ]);
 });
 
 test("REVIEW_QUEUE_19 an item a decision job holds is neither listed nor counted", async () => {
@@ -289,27 +290,70 @@ function summary(name: string): S["WorkflowSummary"] {
   };
 }
 
-function detail(name: string, steps: [string, boolean][]): S["WorkflowDetail"] {
-  return {
-    ...summary(name),
-    yaml: "",
-    errors: [],
-    called: [],
-    steps: steps.map(([id, may_wait]) => ({ id, uses: "x.y", may_wait })),
-  };
-}
-
-const WORKFLOWS = {
-  "GET /api/workflows": () => [summary("older"), summary("tagging")],
-  "GET /api/workflows/tagging": () =>
-    detail("tagging", [
-      ["import", true],
-      ["suffix", true],
-      ["write", false],
-      ["check", true],
-    ]),
-  "GET /api/workflows/older": () => detail("older", [["suffix", true]]),
+const TAGGING = {
+  ...summary("tagging"),
+  steps: [
+    { id: "import", uses: "x.y", may_wait: true },
+    { id: "suffix", uses: "x.y", may_wait: true },
+    { id: "write", uses: "x.y", may_wait: false },
+    { id: "check", uses: "x.y", may_wait: true },
+  ] as const,
 };
+const OLDER = { ...summary("older"), steps: [{ id: "suffix", uses: "x.y", may_wait: true }] };
+const WORKFLOWS = {
+  "GET /api/workflows": () => [OLDER, TAGGING],
+  "GET /api/workflows/tagging": () => ({ ...TAGGING, yaml: "", errors: [], called: [] }),
+  "GET /api/workflows/older": () => ({ ...OLDER, yaml: "", errors: [], called: [] }),
+};
+
+test("REVIEW_QUEUE_16 keeps the deep link while the URL profile is being validated", async () => {
+  const { calls, fetchMock } = setup({
+    queue: ({ search }) => (search.get("profile") === "main" ? [gateItem()] : []),
+  });
+  const respond = fetchMock.getMockImplementation();
+  if (respond === undefined) throw new Error("missing fetch handler");
+  let finishProfiles: (response: Response) => void = () => undefined;
+  const profiles = new Promise<Response>((resolve) => {
+    finishProfiles = resolve;
+  });
+  fetchMock.mockImplementation((input, init) =>
+    String(input instanceof Request ? input.url : input).endsWith("/api/profiles")
+      ? profiles
+      : respond(input, init),
+  );
+  renderApp("/review?profile=missing&item=g1");
+  await waitFor(() => {
+    expect(
+      calls.some((c) => c.path === "/api/review" && c.search.get("profile") === "missing"),
+    ).toBe(true);
+  });
+  expect(currentLocation()).toBe("/review?profile=missing&item=g1");
+  finishProfiles(Response.json(PROFILES));
+  expect(await screen.findByTestId("queue-item")).toHaveAttribute("data-focused", "true");
+  expect(currentLocation()).toMatch(/^\/workflows\/tagging\?profile=main&item=g1/);
+});
+
+test("REVIEW_QUEUE_16 mounts one page of cards and opens the deep-linked page", async () => {
+  const queue = Array.from({ length: 16 }, (_, i) => ({
+    ...csItem(`cs-${String(i + 1).padStart(2, "0")}`, i === 15 ? NEW_RUN : OLD_RUN),
+    workflow: "tagging",
+  }));
+  const { calls } = setup({ queue: () => queue, extra: WORKFLOWS });
+  renderApp("/review?profile=main&item=cs-16");
+  await waitFor(() => {
+    expect(item("cs-16")).toHaveAttribute("data-focused", "true");
+  });
+  expect(screen.getAllByTestId("queue-item")).toHaveLength(1);
+  expect(calls.some((c) => c.path === "/api/changesets/cs-01/current")).toBe(false);
+  expect(calls.some((c) => c.path === `/api/runs/${OLD_RUN}`)).toBe(false);
+  fireEvent.click(
+    within(screen.getByRole("navigation", { name: "Review pages" })).getByRole("button", {
+      name: "1",
+    }),
+  );
+  expect(screen.getAllByTestId("queue-item")).toHaveLength(15);
+  expect(item("cs-01")).toBeInTheDocument();
+});
 
 test("UI_REFRESH_13 UI_REFRESH_24 a tab per step, always there; new items never switch tabs", async () => {
   let queue = [csItem("cs1", NEW_RUN)];
@@ -1451,7 +1495,7 @@ test("LANE_RETRY_6 the current workflow is offered when it changed, greyed out w
 });
 
 test("LANE_RETRY_7 a failed row shows where the album is now", async () => {
-  retrySetup([failedRow("album-1", "X - One"), failedRow("album-2", "X - Two")]);
+  const { calls } = retrySetup([failedRow("album-1", "X - One"), failedRow("album-2", "X - Two")]);
   renderApp("/workflows/tagging?profile=main");
   await waitFor(() => {
     expect(screen.getAllByTestId("failed-location").map((e) => e.textContent)).toEqual([
@@ -1459,6 +1503,12 @@ test("LANE_RETRY_7 a failed row shows where the album is now", async () => {
       "not in the library",
     ]);
   });
+  const requests = calls.filter((c) => c.path === "/api/profiles/main/library");
+  expect(requests).toHaveLength(2);
+  for (const { search } of requests) {
+    expect(search.get("include_items")).toBe("false");
+    expect(search.get("include_art_hash")).toBe("false");
+  }
   const link = screen.getByTestId("failed-library-link");
   expect(link.getAttribute("href")).toBe("/library?profile=main&query=id%3Aalbum-1");
 });

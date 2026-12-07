@@ -5,3 +5,4 @@
 
 ## Unreleased
 - (2026-12-06) Initial project scaffold.
+- Review stages load 15 cards at a time. Cover previews use thumbnails, and opening a profile or workflow starts with fewer requests.

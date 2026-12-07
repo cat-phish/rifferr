@@ -33,6 +33,11 @@ export function albumArt(profile: string, albumId: string, thumb = false): strin
   return `/api/albums/${encodeURIComponent(albumId)}/art?${params.toString()}`;
 }
 
+/** Art stored by hash for a pending or previously applied cover change. */
+export function storedArt(profile: string, sha: string, thumb = false): string {
+  return `/api/profiles/${encodeURIComponent(profile)}/art/${encodeURIComponent(sha)}${thumb ? "?thumb=1" : ""}`;
+}
+
 export function sizeLabel(c: { width?: number | null; height?: number | null }): string {
   return c.width != null && c.height != null
     ? `${String(c.width)}×${String(c.height)}`

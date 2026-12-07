@@ -149,10 +149,14 @@ export function LibraryBrowse({
     setPageState({ key: pageKey, offset: Math.max(0, next) });
   };
   const [order] = useState(() => new RequestOrder("grid"));
-  const [prefs, setPrefs] = useState<Record<Scope, ColumnPrefs>>(() => ({
-    album: loadPrefs(profile, "album", columnsFor(summary, "album")),
-    item: loadPrefs(profile, "item", columnsFor(summary, "item")),
-  }));
+  const [editedPrefs, setEditedPrefs] = useState<Partial<Record<Scope, ColumnPrefs>>>({});
+  const prefs = useMemo(
+    () => ({
+      album: editedPrefs.album ?? loadPrefs(profile, "album", columnsFor(summary, "album")),
+      item: editedPrefs.item ?? loadPrefs(profile, "item", columnsFor(summary, "item")),
+    }),
+    [profile, summary, editedPrefs],
+  );
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [loadedItems, setLoadedItems] = useState<Record<string, ItemSnapshot[]>>({});
   const [loadingItems, setLoadingItems] = useState<Set<string>>(new Set());
@@ -681,9 +685,12 @@ export function LibraryBrowse({
 
   // -- columns (TAG-GRID-3) ----------------------------------------------------------
   useEffect(() => {
-    savePrefs(profile, "album", prefs.album);
-    savePrefs(profile, "item", prefs.item);
-  }, [profile, prefs]);
+    // Wait for profile defaults before persisting columns the user hasn't edited.
+    if (summary !== undefined || editedPrefs.album !== undefined)
+      savePrefs(profile, "album", prefs.album);
+    if (summary !== undefined || editedPrefs.item !== undefined)
+      savePrefs(profile, "item", prefs.item);
+  }, [profile, prefs, summary, editedPrefs]);
   const seen = (s: Scope) =>
     s === "album"
       ? (library.data?.album_fields ?? [])
@@ -827,7 +834,7 @@ export function LibraryBrowse({
                     data={choices(s)}
                     value={prefs[s].columns}
                     onChange={(columns) => {
-                      setPrefs((p) => ({ ...p, [s]: { ...p[s], columns } }));
+                      setEditedPrefs((p) => ({ ...p, [s]: { ...(p[s] ?? prefs[s]), columns } }));
                     }}
                     searchable
                   />
@@ -1002,10 +1009,13 @@ export function LibraryBrowse({
               onChangeCover={setCoverRow}
               defaultWidth={DEFAULT_WIDTH}
               onResize={(s, field, width) => {
-                setPrefs((p) => ({
-                  ...p,
-                  [s]: { ...p[s], widths: { ...p[s].widths, [field]: width } },
-                }));
+                setEditedPrefs((p) => {
+                  const previous = p[s] ?? prefs[s];
+                  return {
+                    ...p,
+                    [s]: { ...previous, widths: { ...previous.widths, [field]: width } },
+                  };
+                });
               }}
               expanded={expanded}
               onToggle={(id) => {

@@ -15,14 +15,15 @@ export function useProfiles() {
 export function useProfile(): {
   profile: string | null;
   profiles: ProfileSummary[];
+  profilesPending: boolean;
   setProfile: (name: string) => void;
 } {
   const [params, setParams] = useSearchParams();
-  const { data = [] } = useProfiles();
-  const wanted = params.get("profile");
-  const loadable = data.filter((p) => p.error === null);
+  const { data, isPending } = useProfiles();
+  const wanted = params.get("profile") || null;
+  const loadable = (data ?? []).filter((p) => p.error === null);
   const profile =
-    wanted !== null && loadable.some((p) => p.name === wanted)
+    wanted !== null && (data === undefined || loadable.some((p) => p.name === wanted))
       ? wanted
       : (loadable[0]?.name ?? null);
   const setProfile = useCallback(
@@ -35,7 +36,7 @@ export function useProfile(): {
     },
     [setParams],
   );
-  return { profile, profiles: data, setProfile };
+  return { profile, profiles: data ?? [], profilesPending: isPending, setProfile };
 }
 
 /** Append the current profile to an app link. */

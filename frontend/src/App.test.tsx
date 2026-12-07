@@ -148,6 +148,48 @@ test("UI_SHELL_2 profile switcher defaults to the first loadable profile and kee
   });
 });
 
+test("UI_SHELL_2 requests the URL profile before validating and falls back if disabled", async () => {
+  const { calls, fetchMock } = mockApi({
+    "GET /api/runs": () => [],
+  });
+  const respond = fetchMock.getMockImplementation();
+  if (respond === undefined) throw new Error("missing fetch handler");
+  let finishProfiles: (response: Response) => void = () => undefined;
+  const profiles = new Promise<Response>((resolve) => {
+    finishProfiles = resolve;
+  });
+  fetchMock.mockImplementation((input, init) =>
+    String(input instanceof Request ? input.url : input).endsWith("/api/profiles")
+      ? profiles
+      : respond(input, init),
+  );
+  renderApp("/runs?profile=broken");
+  const requested = (profile: string) =>
+    calls.some((c) => c.path === "/api/runs" && c.search.get("profile") === profile);
+  await waitFor(() => {
+    expect(requested("broken")).toBe(true);
+  });
+  expect(requested("main")).toBe(false);
+  finishProfiles(Response.json(PROFILES));
+  await waitFor(() => {
+    expect(requested("main")).toBe(true);
+    expect(screen.getByTestId("profile")).toHaveValue("main");
+  });
+});
+
+test("UI_REFRESH_23 navigation lists workflow summaries without fetching their details", async () => {
+  const { calls } = mockApi({
+    "GET /api/profiles": () => PROFILES,
+    "GET /api/workflows": () => [workflow({ name: "first" }), workflow({ name: "second" })],
+    "GET /api/runs": () => [],
+  });
+  renderApp("/runs?profile=main");
+  for (const name of ["first", "second"]) {
+    expect(await screen.findByRole("link", { name: new RegExp(name) })).toBeInTheDocument();
+  }
+  expect(calls.filter((c) => c.path.startsWith("/api/workflows/"))).toEqual([]);
+});
+
 // -- UI-SHELL-3 ---------------------------------------------------------------------------------
 
 test("UI_SHELL_3 workflows list shows validity, trust and errors with line and column", async () => {

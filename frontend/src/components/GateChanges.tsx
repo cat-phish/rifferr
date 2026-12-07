@@ -6,6 +6,7 @@ import { formatValue } from "../lib/review";
 import { Diff } from "./Diff";
 import { useFold } from "./Fold";
 import type { ChangeRow } from "../lib/gateChanges";
+import { storedArt } from "../lib/covers";
 
 /** Rifferr's album field for the cover: beets' `artpath`, named by the image's SHA-256
  * so a ChangeSet says exactly which image (COVERS-SEARCH-22). */
@@ -86,7 +87,7 @@ function Thumb({
   return (
     <Tooltip label={size ?? sha}>
       <img
-        src={`/api/profiles/${encodeURIComponent(profile)}/art/${sha}`}
+        src={storedArt(profile, sha, true)}
         alt={faded ? "cover before" : "cover after"}
         width={48}
         height={48}

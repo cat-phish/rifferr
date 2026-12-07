@@ -10,6 +10,7 @@ import pytest
 from rifferr.backends.beets import BeetsBackend, config
 from rifferr.core.covers import ART_FIELD
 from rifferr.core.selection import Selection
+from rifferr.engine.manual import LibraryQuery, library_page
 from tests.backends.beets.conftest import BeetsEnv, seed
 
 
@@ -97,6 +98,15 @@ def test_LIBRARY_HUB_2_browse_offset_lazy_items_and_no_art_hash(
     assert albums[0].fields.get("artpath") == str(art)
     assert counts[albums[0].id] == 2
     assert counts[albums[1].id] == 1
+
+    # A failed review row looks up one album's folder without loading its tracks.
+    located = library_page(
+        ro, LibraryQuery(album=albums[0].id, include_items=False, include_art_hash=False)
+    )
+    assert len(located.albums) == 1
+    assert located.albums[0].path == "/fake/One"
+    assert located.albums[0].items == []
+    assert albums[0].path is None
 
     # Offset pagination
     page2, total2, _ = ro.browse(

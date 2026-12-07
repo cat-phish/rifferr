@@ -18,18 +18,16 @@ import { StatusBadge } from "../components/StatusBadge";
 import { useProfile, withProfile } from "../hooks/useProfile";
 import { duration, time } from "../lib/format";
 
-const UNFINISHED = new Set(["queued", "running", "waiting_review"]);
-
-/** "Cancel all unfinished (N)" with a confirmation (API-7a); N counts up to 500 runs. */
+/** Confirm cancellation using the same scope as the server (API-7a). */
 function CancelAll({ profile, workflow }: { profile: string; workflow?: string }) {
   const queryClient = useQueryClient();
   const [confirming, setConfirming] = useState(false);
-  const all = useQuery({
-    queryKey: ["runs", profile, workflow ?? null, "unfinished"],
+  const unfinished = useQuery({
+    queryKey: ["runs", profile, workflow ?? null, "unfinished-count"],
     queryFn: async () =>
-      ok(await api.GET("/api/runs", { params: { query: { profile, limit: 500, workflow } } })),
+      ok(await api.GET("/api/runs/unfinished-count", { params: { query: { profile, workflow } } })),
   });
-  const n = (all.data ?? []).filter((r) => UNFINISHED.has(r.state)).length;
+  const n = unfinished.data ?? 0;
   const cancel = useMutation({
     mutationFn: async () =>
       ok(
@@ -116,7 +114,13 @@ export function RunsPage({ workflow }: { workflow?: string } = {}) {
     <Stack>
       <Group justify="space-between">
         {workflow === undefined ? <Title order={2}>Runs</Title> : <span />}
-        {profile !== null && <CancelAll profile={profile} workflow={workflow} />}
+        {profile !== null && (
+          <CancelAll
+            key={JSON.stringify([profile, workflow])}
+            profile={profile}
+            workflow={workflow}
+          />
+        )}
       </Group>
       {runs.data?.length === 0 && (
         <Text c="dimmed">

@@ -272,7 +272,10 @@ export function AlbumLocation({ album }: { album: string }) {
     queryFn: async () =>
       ok(
         await api.GET("/api/profiles/{profile}/library", {
-          params: { path: { profile: profile ?? "" }, query: { album, scope: "album" } },
+          params: {
+            path: { profile: profile ?? "" },
+            query: { album, scope: "album", include_items: false, include_art_hash: false },
+          },
         }),
       ),
   });

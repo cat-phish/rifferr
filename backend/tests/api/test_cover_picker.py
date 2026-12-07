@@ -5,11 +5,13 @@ images, the profile's provider defaults, and art caching (COVER-PICKER-2, -8, -1
 from __future__ import annotations
 
 import base64
+import io
 from pathlib import Path
 from typing import Any
 
 import pytest
 import respx
+from PIL import Image
 
 from rifferr.appdb import AppChangeSets
 from rifferr.core.covers import ART_FIELD, CoverCandidate, CoverSettings, rank, sha256_hex
@@ -130,6 +132,21 @@ async def test_COVER_PICKER_22_a_held_choice_is_stored_not_set(
     assert sha256_hex(art.content) == held["sha256"]
     assert (await api.client.get("/api/profiles/main/art/" + "0" * 64)).status_code == 404
     assert (await api.client.get("/api/profiles/main/art/nope")).status_code == 400
+
+
+async def test_COVER_PICKER_22_stored_art_thumbnail(api: Api) -> None:
+    original = io.BytesIO()
+    Image.new("RGB", (1000, 800)).save(original, format="JPEG")
+    data = original.getvalue()
+    sha, _ = api.state.covers.store("main").put(data)
+    url = f"/api/profiles/main/art/{sha}"
+    art = await api.client.get(url)
+    assert (art.status_code, art.content) == (200, data)
+    thumb = await api.client.get(url, params={"thumb": True})
+    assert thumb.status_code == 200
+    assert thumb.headers["etag"] != art.headers["etag"]
+    with Image.open(io.BytesIO(thumb.content)) as preview:
+        assert preview.size == (128, 102)
 
 
 async def test_COVER_PICKER_14_album_cover_is_an_undoable_manual_changeset(

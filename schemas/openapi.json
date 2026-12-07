@@ -15591,6 +15591,18 @@
               "title": "Sha256",
               "type": "string"
             }
+          },
+          {
+            "description": "Return a small thumbnail",
+            "in": "query",
+            "name": "thumb",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Return a small thumbnail",
+              "title": "Thumb",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -20802,6 +20814,97 @@
           }
         },
         "summary": "Cancel All",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/runs/unfinished-count": {
+      "get": {
+        "description": "Count the runs that Cancel all would act on (API-7a).",
+        "operationId": "unfinished_count_api_runs_unfinished_count_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "profile",
+            "required": true,
+            "schema": {
+              "title": "Profile",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "workflow",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Workflow"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Unfinished Count Api Runs Unfinished Count Get",
+                  "type": "integer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Unfinished Count",
         "tags": [
           "runs"
         ]

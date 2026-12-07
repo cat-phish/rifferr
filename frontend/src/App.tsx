@@ -104,7 +104,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   useAppEvents();
   const waiting = queue.data?.length ?? 0;
   // Every workflow under Workflows, always listed, with its count (UI-REFRESH-22, -23).
-  const workflows = reviewWorkflows(useWorkflowSteps(profile), queue.data ?? [], true);
+  const workflows = reviewWorkflows(useWorkflowSteps(profile).data ?? [], queue.data ?? [], true);
   const match = /^\/workflows\/([^/]+)/.exec(pathname);
   const open = match?.[1] === undefined ? null : decodeURIComponent(match[1]);
   const openWorkflow = open === OTHER_WORKFLOW ? "" : open;
