@@ -10,6 +10,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+import httpx
 from pydantic import JsonValue, TypeAdapter
 
 from rifferr.ai.base import AIProvider, AITask
@@ -32,9 +33,11 @@ class WorkerAI:
         *,
         providers: Mapping[str, AIProvider] | None = None,
         tasks: Mapping[str, AITask[Any, Any]] | None = None,
+        client: httpx.AsyncClient | None = None,
     ) -> None:
         self.profile = profile
         self.db = db
+        self.client = client  # the worker's pooled client; None opens one per request
         self._providers = providers
         self._tasks = tasks
 
@@ -70,6 +73,7 @@ class WorkerAI:
             settings=self.profile.ai,
             providers=providers,
             cache=AppAICache(self.db),
+            client=self.client,
             secret=ProfileSecrets(self.profile.secrets, SecretResolver()).resolve,
             emit=emit,
         )
