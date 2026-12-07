@@ -9,7 +9,9 @@ worker's ``choice_apply`` job). Options are data: no code runs, so no trust is n
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+import asyncio
+from collections import deque
+from collections.abc import Callable, Coroutine, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal, Self
@@ -561,38 +563,80 @@ class TagsChooseStep:
         track_queries = _track_queries(params.show_tracks, backend)
         asked = applied = skipped = 0
         choices: list[dict[str, Any]] = []
-        for album in ctx.albums():
-            if ctx.cancelled:
-                break
-            try:
-                lane_renames = _pending_rename_specs(ctx.pending_variant_renames(album_id=album.id))
-                extra_known = _extra_known_names(backend, lane_renames)
-                if params.query is not None and not _matches(
-                    backend, params.query, album, extra_known
-                ):
+        # AI suggestions run concurrently (ai.concurrency); reviews still open, and
+        # outcomes are still counted, in album order.
+        gate = asyncio.Semaphore(_ai_concurrency(ctx))
+        queue: deque[tuple[str, asyncio.Task[ChoiceAI] | None, _Finish]] = deque()
+
+        async def gated(ask: Coroutine[Any, Any, ChoiceAI]) -> ChoiceAI:
+            async with gate:
+                return await ask
+
+        async def drain(wait: bool) -> None:
+            nonlocal asked, applied, skipped
+            while queue and not ctx.cancelled:
+                album_id, task, finish = queue[0]
+                if task is not None and not task.done():
+                    if not wait:
+                        return
+                    await asyncio.wait([task])
                     continue
-                outcome = await self._album(
-                    ctx,
-                    params,
-                    rules,
-                    memory,
-                    album,
-                    track_queries,
-                    variants,
-                    lane_renames=lane_renames,
-                    extra_known=extra_known,
-                )
-            except (QueryError, TemplateError) as exc:
-                ctx.fail_target(album.id, str(exc))
-                continue
-            if outcome is None:
-                skipped += 1
-                continue
-            choices.append(outcome)
-            if outcome["decided_by"] == "auto":
-                applied += 1
-            else:
-                asked += 1
+                queue.popleft()
+                try:
+                    outcome = finish(task.result() if task is not None else None)
+                except (QueryError, TemplateError) as exc:
+                    ctx.fail_target(album_id, str(exc))
+                    continue
+                if outcome is None:
+                    skipped += 1
+                    continue
+                choices.append(outcome)
+                if outcome["decided_by"] == "auto":
+                    applied += 1
+                else:
+                    asked += 1
+
+        try:
+            for album in ctx.albums():
+                if ctx.cancelled:
+                    break
+                try:
+                    lane_renames = _pending_rename_specs(
+                        ctx.pending_variant_renames(album_id=album.id)
+                    )
+                    extra_known = _extra_known_names(backend, lane_renames)
+                    if params.query is not None and not _matches(
+                        backend, params.query, album, extra_known
+                    ):
+                        continue
+                    outcome = self._album(
+                        ctx,
+                        params,
+                        rules,
+                        memory,
+                        album,
+                        track_queries,
+                        variants,
+                        lane_renames=lane_renames,
+                        extra_known=extra_known,
+                    )
+                except (QueryError, TemplateError) as exc:
+                    ctx.fail_target(album.id, str(exc))
+                    continue
+                if isinstance(outcome, _Review):
+                    task = asyncio.ensure_future(gated(outcome.ask)) if outcome.ask else None
+                    queue.append((album.id, task, outcome.finish))
+                else:
+                    queue.append((album.id, None, lambda _ai, done=outcome: done))
+                if any(task is not None for _, task, _ in queue):
+                    await asyncio.sleep(0)  # let the suggestions start while later albums run
+                await drain(False)
+            await drain(wait=True)
+        finally:  # cancelled, or a step error: no suggestion is left running
+            tasks = [task for _, task, _ in queue if task is not None]
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
         if asked:
             ctx.log(f"waiting for {asked} choice(s)")
         return StepResult(
@@ -605,7 +649,7 @@ class TagsChooseStep:
             }
         )
 
-    async def _album(
+    def _album(
         self,
         ctx: StepContext,
         params: TagsChooseParams,
@@ -617,7 +661,7 @@ class TagsChooseStep:
         *,
         lane_renames: Sequence[tuple[str, str, str]] = (),
         extra_known: frozenset[str] = frozenset(),
-    ) -> dict[str, Any] | None:
+    ) -> dict[str, Any] | _Review | None:
         backend = ctx.backend
         offers = _Offers()
         suggested: str | None = None
@@ -777,7 +821,7 @@ class TagsChooseStep:
         facts = with_facts(backend, album, " ".join(params.show), extra_known).fields
         shown: dict[str, FieldValue] = {f: facts.get(f) for f in params.show}
         ai_input: ChoiceSuggestInput | None = None
-        ai: ChoiceAI | None = None
+        ask: Coroutine[Any, Any, ChoiceAI] | None = None
         if params.ai is not None and ctx.ai_configured:
             ai_input = _ai_input(params, params.ai, rules, album, album_label, message, shown,
                                  offers.offers)  # fmt: skip
@@ -787,49 +831,65 @@ class TagsChooseStep:
                     update={"remembered": dict(counts), "remembered_by": remember.by}
                 )
             if _auto(ctx, params.ai, ai_input):
-                ai = await _ask(ctx, ai_input, album.id)
-        matched = _matched_tracks(backend, album, track_queries)
-        review_id = ctx.request_choice(
-            ChoiceRequest(
-                album_id=album.id,
-                label=album_label,
-                options=offers.offers,
-                message=message,
-                shown=shown,
-                shown_kinds=dict(backend.field_kinds(list(shown))),
-                suggested=suggested,
-                custom=custom,
-                known_name=params.known_name if known_value is not None else None,
-                known_name_value=known_value,
-                known_name_option=params.known_name_option or "One artist"
-                if known_value is not None
-                else None,
-                known_name_actions=known_actions if known_value is not None else [],
-                learn=learn,
-                on_reject=params.on_reject,
-                ai_input=ai_input,
-                ai=ai,
-                group_by=params.group_by,
-                group_value=_group_value(album.fields.get(params.group_by)),
-                grouped=grouped,
-                album=_text(album.fields.get("album")),
-                year=_year(album.fields.get("year")),
-                artist=_text(album.fields.get("albumartist")) or _text(album.fields.get("artist")),
-                link_list=params.search_links,
-                matched_tracks=matched.tracks,
-                matched_more=matched.more,
-                matched_all=matched.all,
-                matched_facts=matched.facts,
-                remember=remember,
-                group_default=params.group_default,
-                variant_field=params.options_from_variants,
-                variant_value=variant_value,
-                variant_carry_files=variants.carry if variants is not None else [],
+                ask = _ask(ctx, ai_input, album.id)
+
+        def finish(ai: ChoiceAI | None) -> dict[str, Any]:
+            matched = _matched_tracks(backend, album, track_queries)
+            review_id = ctx.request_choice(
+                ChoiceRequest(
+                    album_id=album.id,
+                    label=album_label,
+                    options=offers.offers,
+                    message=message,
+                    shown=shown,
+                    shown_kinds=dict(backend.field_kinds(list(shown))),
+                    suggested=suggested,
+                    custom=custom,
+                    known_name=params.known_name if known_value is not None else None,
+                    known_name_value=known_value,
+                    known_name_option=params.known_name_option or "One artist"
+                    if known_value is not None
+                    else None,
+                    known_name_actions=known_actions if known_value is not None else [],
+                    learn=learn,
+                    on_reject=params.on_reject,
+                    ai_input=ai_input,
+                    ai=ai,
+                    group_by=params.group_by,
+                    group_value=_group_value(album.fields.get(params.group_by)),
+                    grouped=grouped,
+                    album=_text(album.fields.get("album")),
+                    year=_year(album.fields.get("year")),
+                    artist=_text(album.fields.get("albumartist"))
+                    or _text(album.fields.get("artist")),
+                    link_list=params.search_links,
+                    matched_tracks=matched.tracks,
+                    matched_more=matched.more,
+                    matched_all=matched.all,
+                    matched_facts=matched.facts,
+                    remember=remember,
+                    group_default=params.group_default,
+                    variant_field=params.options_from_variants,
+                    variant_value=variant_value,
+                    variant_carry_files=variants.carry if variants is not None else [],
+                )
             )
-        )
-        if ai is not None:
-            record["ai_suggestions"] = [x.label for x in ai.suggestions]
-        return {**record, "review_id": review_id, "chosen": None, "decided_by": None}
+            if ai is not None:
+                record["ai_suggestions"] = [x.label for x in ai.suggestions]
+            return {**record, "review_id": review_id, "chosen": None, "decided_by": None}
+
+        return _Review(ask, finish)  # opened by the step, in album order
+
+
+_Finish = Callable[[ChoiceAI | None], dict[str, Any] | None]
+
+
+@dataclass(frozen=True)
+class _Review:
+    """An album's review, opened by ``finish`` once its AI suggestion (if any) is back."""
+
+    ask: Coroutine[Any, Any, ChoiceAI] | None
+    finish: _Finish
 
 
 @dataclass(frozen=True)
@@ -1062,6 +1122,11 @@ def _ai_input(
         max_suggestions=ai.max_suggestions,
         allow_new=ai.allow_new,
     )
+
+
+def _ai_concurrency(ctx: StepContext) -> int:
+    """How many AI suggestions run at once: the profile's ``ai.concurrency`` (AI-CORE-19)."""
+    return ctx.profile_settings.ai.concurrency if ctx.profile_settings is not None else 1
 
 
 def _auto(ctx: StepContext, ai: ChoiceAIParams, inp: ChoiceSuggestInput) -> bool:

@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -166,6 +167,39 @@ async def test_AI_SUGGEST_7_always_asks(always: AIHarness) -> None:
     review = await waiting(always, bucket())
     assert review.ai is not None
     assert len(always.fake.requests) == 1
+
+
+async def test_AI_SUGGEST_7_suggestions_overlap_but_reviews_open_in_album_order(
+    always: AIHarness,
+) -> None:
+    always.backend.field_types["subgenres"] = list
+    always.backend.field_types["genres"] = list
+    names = ["Alpha", "Bravo", "Charlie"]
+    for name in names:
+        always.album_with(name, [{"title": "a"}], subgenres=[], genres=[], albumartist="GBH")
+    always.fake.script(*[answer(("Punk", 0.9))] * 3)
+    answer_alpha = asyncio.Event()
+    running = most = 0
+    plain = always.fake.complete
+
+    async def complete(request: Any, *args: Any) -> Any:
+        nonlocal running, most
+        running += 1
+        most = max(most, running)
+        if "Charlie" in request.user:
+            answer_alpha.set()  # Alpha answers last
+        elif "Alpha" in request.user:
+            await answer_alpha.wait()
+        running -= 1
+        return await plain(request, *args)
+
+    always.fake.complete = complete  # type: ignore[method-assign]
+    always.submit(bucket())
+    await always.until(lambda: len(always.reviews.pending(run_id=RUN)) == 3)
+    assert most == 2  # ai.concurrency's default
+    name = {r.album_id: r.album for r in always.reviews.pending(run_id=RUN)}
+    opened = [e for e in always.db.events_since(RUN, 0) if e.type == "choice.requested"]
+    assert [name[str(e.data["album_id"])] for e in opened] == names
 
 
 async def test_AI_SUGGEST_7_step_mode_and_settings_override(overridden: AIHarness) -> None:

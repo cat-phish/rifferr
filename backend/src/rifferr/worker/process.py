@@ -22,8 +22,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, BinaryIO, cast
 
+import httpx
 from pydantic import JsonValue, ValidationError
 
+from rifferr.ai.http import pooled_client
 from rifferr.appdb import (
     HOLDING_CHANGESETS,
     AppChangeSets,
@@ -263,6 +265,14 @@ class Worker:
         self.choices = AppChoiceReviews(db)
         self.moves = AppMoveConflicts(db)
         self.prunes = AppPruneDecisions(db)
+        self._ai_client: httpx.AsyncClient | None = None
+
+    @property
+    def ai_client(self) -> httpx.AsyncClient:
+        """One pooled AI client for the worker's life, opened on first use."""
+        if self._ai_client is None:
+            self._ai_client = pooled_client()
+        return self._ai_client
 
     async def serve(self, commands: Commands) -> None:
         """Run jobs until stopped, the server goes away, or idle too long (WORKER-7)."""
@@ -306,6 +316,9 @@ class Worker:
                 current.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await current
+            if self._ai_client is not None:
+                await self._ai_client.aclose()
+                self._ai_client = None
 
     def _handle(self, command: WorkerCommand | None) -> bool:
         """Apply a command; return True when the worker must stop."""
@@ -462,7 +475,7 @@ class Worker:
             moves=self.moves,
             prunes=self.prunes,
             removals=AppRemovalJournal(self.db, self.profile.name),
-            ai=WorkerAI(settings, self.db),  # C-AI-CORE, F-AI-SUGGEST
+            ai=WorkerAI(settings, self.db, client=self.ai_client),  # C-AI-CORE, F-AI-SUGGEST
             on_files_applied=self._execute_pending_renames,
         )
         try:
@@ -894,7 +907,7 @@ class Worker:
         inp = ai_input(copies, rules, verdict).model_dump(mode="json", by_alias=True)
         emit = self._changeset_emitter(decision.run_id, decision.step_id)
         try:
-            answer = await WorkerAI(settings, self.db).run_task(
+            answer = await WorkerAI(settings, self.db, client=self.ai_client).run_task(
                 EDITION_TASK, inp, provider=None, target=decision.id, emit=emit
             )
             found = [EditionAI.model_validate(a) for a in cast(list[Any], answer.value)]

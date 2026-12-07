@@ -13,6 +13,7 @@ import json
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass
+from http.cookiejar import CookieJar, DefaultCookiePolicy
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -55,6 +56,13 @@ def parse_retry_after(value: str | None, now: float | None = None) -> float | No
     except (TypeError, ValueError):
         return None
     return max(0.0, when.timestamp() - (time.time() if now is None else now))
+
+
+def pooled_client() -> httpx.AsyncClient:
+    """One client shared by many AI calls, so connections and TLS sessions stay open
+    between requests. It stores no cookies: a fresh client per call never carried one
+    from an earlier call, and a shared one must not either (it serves every profile)."""
+    return httpx.AsyncClient(cookies=CookieJar(policy=DefaultCookiePolicy(allowed_domains=[])))
 
 
 class AIHttp:

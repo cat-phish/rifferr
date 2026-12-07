@@ -293,6 +293,8 @@ def create_api(settings: ApiSettings | None = None) -> FastAPI:
             await supervisor.shutdown()
             await notifications.stop()
             await state.covers.close()
+            if state.ai is not None:
+                await state.ai.close()
             if settings.write_token and not settings.no_auth:
                 remove_token_file(settings.port)
             db.close()

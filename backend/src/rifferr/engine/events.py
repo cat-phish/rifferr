@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from datetime import datetime
 from typing import Protocol
 
@@ -90,6 +90,13 @@ class EventSink(Protocol):
 
     def since(self, run_id: str, seq: int) -> Iterable[Event]:
         """Events of ``run_id`` with ``seq`` greater than ``seq``, in order."""
+        ...
+
+
+class BatchEventSink(EventSink, Protocol):
+    def append_many(self, events: Sequence[Event]) -> list[str | None]:
+        """Persist ``events`` together, in order, before returning. One that is out of
+        order is left out and its reason returned in its place; the others are kept."""
         ...
 
 

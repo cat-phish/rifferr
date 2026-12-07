@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+import httpx
+
 from rifferr.ai.testing import FakeAIProvider
 from rifferr.engine.events import profile_stream
 from rifferr.profile_store import config_root, profile_dir
@@ -29,6 +31,22 @@ def configure(api: Api, section: str = AI_SECTION) -> FakeAIProvider:
     service.providers = {"fake": fake}
     service.tasks = {"test.pick": PickTask()}
     return fake
+
+
+async def test_AI_CORE_4_runtimes_share_one_pooled_client_that_keeps_no_cookies(
+    api: Api,
+) -> None:
+    configure(api)
+    service = api.state.ai
+    assert service is not None
+    first, second = service.runtime("main"), service.runtime("main")
+    assert first.client is not None
+    assert first.client is second.client  # connections stay open between AI calls
+    request = httpx.Request("POST", "https://ai.example/v1")
+    first.client.cookies.extract_cookies(
+        httpx.Response(200, headers={"set-cookie": "s=1; Path=/"}, request=request)
+    )
+    assert len(first.client.cookies) == 0  # nothing rides along to the next call
 
 
 async def test_AI_CORE_18_preview_route(api: Api) -> None:

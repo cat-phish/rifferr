@@ -70,6 +70,14 @@ def test_WORKER_4_event_store_enforces_sequence(tmp_path: Path) -> None:
     assert db.last_seq("r") == 1
 
 
+def test_WORKER_4_a_batch_drops_only_its_out_of_order_event(tmp_path: Path) -> None:
+    db = AppDB(tmp_path / "a.db")
+    now = datetime(2026, 11, 11, tzinfo=UTC)
+    events = [Event(seq=n, ts=now, run_id="r", type="run.step.log") for n in (1, 2, 4, 3)]
+    assert db.append_events(events) == [None, None, "run r: expected seq 3, got 4", None]
+    assert [e.seq for e in db.events_since("r", 0)] == [1, 2, 3]
+
+
 def test_CHANGESET_13_only_run_jobs_have_unique_run_ids(tmp_path: Path) -> None:
     import sqlite3
 

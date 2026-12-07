@@ -655,23 +655,40 @@ class AppDB:
     # -- events ----------------------------------------------------------------
 
     def append_event(self, event: Event) -> None:
+        (problem,) = self.append_events([event])
+        if problem is not None:
+            raise ValueError(problem)
+
+    def append_events(self, events: Sequence[Event]) -> list[str | None]:
+        """Append ``events`` in one transaction (one commit for a burst of log lines).
+        Each must be its stream's next seq; one that isn't is left out and the reason
+        returned in its place (``None`` = stored), so the rest are still kept."""
+        problems: list[str | None] = []
+        last: dict[str, int] = {}
         with self._conn:
             self._conn.execute("BEGIN IMMEDIATE")
-            last = self.last_seq(event.run_id)
-            if event.seq != last + 1:
-                raise ValueError(f"run {event.run_id}: expected seq {last + 1}, got {event.seq}")
-            self._conn.execute(
-                "INSERT INTO events (run_id, seq, ts, type, step_id, data)"
-                " VALUES (?, ?, ?, ?, ?, ?)",
-                (
-                    event.run_id,
-                    event.seq,
-                    event.ts.isoformat(),
-                    event.type,
-                    event.step_id,
-                    json.dumps(event.data),
-                ),
-            )
+            for event in events:
+                if event.run_id not in last:
+                    last[event.run_id] = self.last_seq(event.run_id)
+                expected = last[event.run_id] + 1
+                if event.seq != expected:
+                    problems.append(f"run {event.run_id}: expected seq {expected}, got {event.seq}")
+                    continue
+                self._conn.execute(
+                    "INSERT INTO events (run_id, seq, ts, type, step_id, data)"
+                    " VALUES (?, ?, ?, ?, ?, ?)",
+                    (
+                        event.run_id,
+                        event.seq,
+                        event.ts.isoformat(),
+                        event.type,
+                        event.step_id,
+                        json.dumps(event.data),
+                    ),
+                )
+                last[event.run_id] = event.seq
+                problems.append(None)
+        return problems
 
     def append_next(
         self, stream: str, type_: str, data: dict[str, JsonValue], step_id: str | None = None
@@ -2400,6 +2417,9 @@ class SqliteEventSink:
 
     def append(self, event: Event) -> None:
         self.db.append_event(event)
+
+    def append_many(self, events: Sequence[Event]) -> list[str | None]:
+        return self.db.append_events(events)
 
     def since(self, run_id: str, seq: int) -> list[Event]:
         return self.db.events_since(run_id, seq)
