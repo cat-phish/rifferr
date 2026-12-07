@@ -213,6 +213,21 @@ effect when this spec is Approved:
      tag ChangeSet, library folder moves, `preferred` spelling and `carry` memory writes as
      one journaled decision; undoing it reverts all of them as one unit (ARTIST-VARIANTS-12c,
      -12e).
+- LIBRARY-MOVE-20a (author, 2026-12-06): When the album is already in place
+  (planning yields no files and no conflicts) but a lane's pending library rename names this
+  step (ARTIST-VARIANTS-12h), the step MUST NOT drop the rename. It proposes a **rename-only
+  FileChangeSet** instead: no files, no field changes, only the re-planned `variant_renames`:
+  1. the card, the review rules and the replan (LIBRARY-MOVE-19) behave as in LIBRARY-MOVE-20
+     items 1-4, except that the submit button reads `"Rename N library album(s)"` and the
+     album has no file table, because nothing moves;
+  2. accepting it executes the rename exactly as item 5 does, under one journal entry that
+     undo reverts as one unit; the album's own files and tags are not touched;
+  3. if the pending rename plans to nothing (no affected albums, no folder moves, no
+     memories to carry), the step MUST log "already in place" and propose nothing; a waiting
+     rename-only FileChangeSet that replans to nothing stays in review and refuses to
+     accept, saying "nothing left to move or rename";
+  4. `apply: auto` applies it at once, as for a move; a rename problem fails the lane as in
+     item 3.
 
 ## Interfaces
 ```python
@@ -346,6 +361,7 @@ cover goes in an `Art` sub-folder (artifact rules).
 - [x] Per-album destination file tree on `FileChangeSetView` with collapsible levels (LIBRARY-MOVE-16a).
 - [x] Collapsed-by-default combined destination file tree at the top of a `library.move` review stage with depth-cycle button and jump-to-card links (LIBRARY-MOVE-16b).
 - [x] Execute deferred artist-variant library renames at `library.move` with yellow warnings, spelling-change detection + Back button, bulk-move exclusion, and unified undo (LIBRARY-MOVE-20).
+- [x] Rename-only FileChangeSet when the album is already in place but a pending library rename names this step (LIBRARY-MOVE-20a).
 - [x] C-BACKEND amendment: `move` capability; contract tests for `Item.destination()` with path
   formats, `replace:`, the `the` plugin and Rifferr template functions.
 - [x] FakeBackend `move` capability on an in-memory filesystem.

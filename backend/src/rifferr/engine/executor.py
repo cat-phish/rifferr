@@ -1282,7 +1282,7 @@ class Engine:
             raise StepFailure(f"{plan.album.label()} is not one of this step's targets")
         if plan.conflicts:
             raise StepFailure("; ".join(plan.conflicts))
-        if not plan.files:
+        if not plan.files and not (extras and extras.variant_renames):
             raise StepFailure(f"{plan.label}: nothing to move")
         step_type = self.registry.step_type(spec.uses)
         cs = file_changeset(
@@ -1306,11 +1306,10 @@ class Engine:
                 for c in (extras.changes if extras is not None else ())
             ],
             rationale=extras.rationale if extras is not None else None,
+            variant_renames=extras.variant_renames if extras is not None else (),
         )
         if extras is not None and extras.replan is not None:
             cs = cs.model_copy(update={"replan": extras.replan.model_dump(mode="json")})
-        if extras is not None and extras.variant_renames:
-            cs = cs.model_copy(update={"variant_renames": list(extras.variant_renames)})
         try:
             problems = state.backend.check(cs) if cs.targets else []
         except CapabilityError as exc:

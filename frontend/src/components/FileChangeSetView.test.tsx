@@ -473,6 +473,42 @@ test("LIBRARY_MOVE_20 pending library rename shows badge, warning, collapsed mov
   });
 });
 
+test("LIBRARY_MOVE_20a rename-only card has no files, folders or tree; submit reads Rename N", async () => {
+  const cs: S["ChangeSet"] = {
+    ...changeset(),
+    files: [],
+    album: { scope: "album", id: "album:1" },
+    variant_renames: [
+      {
+        review_id: "r1",
+        variant_step_id: "artist-variants",
+        move_step_id: "into-library",
+        field: "albumartist",
+        old: "A & B",
+        new: "A and B",
+        album_ids: ["album:10"],
+        albums: ["A & B - Old"],
+        moves: [],
+        move_problems: [],
+        carry: [],
+        spelling_changed: false,
+        current_value: "A and B",
+      },
+    ],
+  };
+  mockApi({
+    "GET /api/profiles": () => PROFILES,
+    "GET /api/review": () => [queueItem(cs)],
+  });
+  renderApp("/review?profile=main");
+  const card = await screen.findByTestId("file-changeset");
+  expect(within(card).queryByTestId("old-folder")).toBeNull();
+  expect(within(card).queryByTestId("destination-tree")).toBeNull();
+  expect(within(card).getByTestId("move-rename-warning")).toBeInTheDocument();
+  const item = card.closest<HTMLElement>('[data-testid="queue-item"]') as HTMLElement;
+  expect(within(item).getByRole("button", { name: "Rename 1 library album(s)" })).toBeEnabled();
+});
+
 test("LIBRARY_MOVE_20 spelling changed offers Back to variant step; move problems disable accept", async () => {
   const cs: S["ChangeSet"] = {
     ...changeset(),

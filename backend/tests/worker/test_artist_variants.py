@@ -1054,3 +1054,48 @@ async def test_LIBRARY_MOVE_20_unified_undo_at_move_reverts_everything(
         assert NEW not in h2.backend.artist_names().names
         assert h2.backend.variant_memory().preferred == {}
     h2.db.close()
+
+
+async def test_LIBRARY_MOVE_20a_in_place_album_still_queues_the_rename(
+    h: VariantHarness,
+) -> None:
+    h.library_album()
+    before_old = h.album_named("Old")["_path"]
+    h.library_album(NEW, "New", **{RUN_MARKER: RUN})  # already where `into` would put it
+    review = await waiting(h, review_flow())
+    await h.supervisor.decide_choice(review.id, "choose", option=by_kind(review, "rename").key)
+    await h.until(lambda: bool(h.changesets.waiting(run_id=RUN)))
+    (stored,) = h.changesets.waiting(run_id=RUN)
+    assert stored.changeset.files == []
+    assert stored.changeset.targets == []
+    assert len(stored.changeset.variant_renames) == 1
+    assert h.album_named("Old")["albumartist"] == OLD  # nothing runs before accept
+
+    await h.supervisor.decide(stored.changeset.id, accept=True, by="ui")
+    await h.until(lambda: h.state() == "succeeded")
+    assert h.album_named("Old")["albumartist"] == NEW
+    assert h.album_named("Old")["_path"] != before_old  # its folder moved
+    assert len(AppJournal(h.db).for_changeset(stored.changeset.id)) == 1
+
+
+async def test_LIBRARY_MOVE_20a_rename_that_plans_to_nothing_refuses_accept(
+    h: VariantHarness,
+) -> None:
+    h.library_album()
+    h.library_album(NEW, "New", **{RUN_MARKER: RUN})
+    review = await waiting(h, review_flow())
+    await h.supervisor.decide_choice(review.id, "choose", option=by_kind(review, "rename").key)
+    await h.until(lambda: bool(h.changesets.waiting(run_id=RUN)))
+    (stored,) = h.changesets.waiting(run_id=RUN)
+
+    old = next(a for a in h.backend._albums if a.id == album_id(h, "Old"))  # pyright: ignore[reportPrivateUsage]
+    old.fields["albumartist"] = NEW  # renamed by hand while the card waited
+    job_id = await h.supervisor.decide(stored.changeset.id, accept=True, by="ui")
+    await h.until(
+        lambda: (j := h.db.job(job_id)) is not None and j.state in ("succeeded", "failed")
+    )
+    job = h.db.job(job_id)
+    assert job is not None
+    assert job.state == "failed"
+    assert "nothing left to move or rename" in (job.error or "")
+    assert h.changesets.get(stored.changeset.id).state == "proposed"  # type: ignore[union-attr]

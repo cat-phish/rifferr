@@ -1838,7 +1838,7 @@ class Worker:
             return
         cs = None
         error: str | None = None
-        if plan.files:
+        if plan.files or any(r.has_work() for r in planned_renames):
             stamp = settings.stamp
             old = snapshots[0].fields.get(stamp.field) if stamp is not None else None
             cs = file_changeset(
@@ -1851,12 +1851,8 @@ class Worker:
                 step_id=conflict.step_id,
                 source="library.move",
                 now=datetime.now(UTC),
-            ).model_copy(
-                update={
-                    "replan": settings.model_dump(mode="json"),
-                    "variant_renames": planned_renames,
-                }
-            )
+                variant_renames=planned_renames,
+            ).model_copy(update={"replan": settings.model_dump(mode="json")})
             self.changesets.add(cs)
             emit("changeset.proposed", proposed_event(cs))
             log_line(
@@ -2547,8 +2543,6 @@ class Worker:
         plan = plans[0]
         if plan.conflicts:
             return cs, list(plan.conflicts)
-        if not plan.files:
-            return cs, ["its files are already where the move would put them"]
         stamp = settings.stamp
         pending_reviews = self.choices.pending_variant_renames(
             self.profile.name,
@@ -2571,6 +2565,12 @@ class Worker:
                 )
                 if planned is not None:
                     planned_renames.append(planned)
+        if not plan.files and not any(r.has_work() for r in planned_renames):
+            return cs, (
+                ["nothing left to move or rename"]
+                if cs.variant_renames
+                else ["its files are already where the move would put them"]
+            )
         new = file_changeset(
             plan,
             stamp,
@@ -2582,13 +2582,8 @@ class Worker:
             source=cs.source.name,
             now=datetime.now(UTC),
             show=cs.show,
-        ).model_copy(
-            update={
-                "replan": cs.replan,
-                "created_at": cs.created_at,
-                "variant_renames": planned_renames,
-            }
-        )
+            variant_renames=planned_renames,
+        ).model_copy(update={"replan": cs.replan, "created_at": cs.created_at})
         if (
             new.files == cs.files
             and _olds(new) == _olds(cs)

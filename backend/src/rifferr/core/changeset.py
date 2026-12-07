@@ -257,19 +257,26 @@ class ChangeSet(BaseModel):
         default_factory=list[PendingVariantRename],
         description=(
             "With ``files`` from library.move: pending library renames queued by an earlier "
-            "artist-variants step on this lane, executed when accepted (LIBRARY-MOVE-20)"
+            "artist-variants step on this lane, executed when accepted (LIBRARY-MOVE-20). "
+            "Alone, without ``files``: a rename-only ChangeSet for an album already in "
+            "place (LIBRARY-MOVE-20a)"
         ),
     )
 
     @model_validator(mode="after")
     def _not_empty(self) -> Self:
-        if not self.targets and not self.files:
-            raise ValueError("a ChangeSet needs at least one field change or file")
+        if not self.targets and not self.files and not self.variant_renames:
+            raise ValueError("a ChangeSet needs at least one field change, file or library rename")
         return self
 
     def first_target(self) -> TargetRef:
         """A target of this ChangeSet, to find its album by."""
-        return self.targets[0].target if self.targets else self.files[0].target
+        if self.targets:
+            return self.targets[0].target
+        if self.files:
+            return self.files[0].target
+        assert self.album is not None  # a rename-only ChangeSet (LIBRARY-MOVE-20a)
+        return self.album
 
     def field_changes(self) -> list[tuple[TargetRef, FieldChange]]:
         """Every field change in order. Indexes into this list identify a field change

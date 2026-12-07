@@ -513,9 +513,12 @@ export function ReviewPage({
   );
 }
 
-/** A proposed ChangeSet that moves (or copies) an album's files (S-LIBRARY-MOVE). */
+/** A proposed ChangeSet that moves (or copies) an album's files, or only queues a
+ * library rename for an album already in place (S-LIBRARY-MOVE, LIBRARY-MOVE-20a). */
 function isFileMove(item: QueueItem): boolean {
-  return (item.changeset?.files?.length ?? 0) > 0;
+  return (
+    (item.changeset?.files?.length ?? 0) > 0 || (item.changeset?.variant_renames?.length ?? 0) > 0
+  );
 }
 
 /** Every workflow that can wait for review, with its stages and counts (UI-REFRESH-22). */
@@ -1185,7 +1188,7 @@ function QueueItemCard({ item, focus }: { item: QueueItem; focus: string | null 
     </ItemCard>
   ) : item.kind === "changeset" &&
     item.changeset &&
-    (item.changeset.files?.length ?? 0) > 0 &&
+    isFileMove(item) &&
     item.state === "proposed" ? (
     <ItemCard
       key={item.id}

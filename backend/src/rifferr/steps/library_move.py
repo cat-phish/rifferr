@@ -138,9 +138,6 @@ class LibraryMoveStep:
                     ctx.log(f"{plan.label}: conflict: {line}", "error", album)
                 ctx.request_move_conflict(plan, settings)  # LIBRARY-MOVE-5a: lane waits
                 continue
-            if not plan.files:
-                ctx.log(f"{plan.label}: already in place", target=album)
-                continue
             pending_reviews = ctx.pending_variant_renames(album_id=album, move_step_id=ctx.step.id)
             planned_renames = []
             if pending_reviews and (snap := by_id.get(album)) is not None:
@@ -158,11 +155,17 @@ class LibraryMoveStep:
                     )
                     if planned is not None:
                         planned_renames.append(planned)
-            ctx.log(
-                f"{plan.label}: {params.mode} {len(plan.files)} files: "
-                f"{plan.src_dir} -> {plan.dst_dir}",
-                target=album,
-            )
+            if not plan.files and not any(r.has_work() for r in planned_renames):
+                ctx.log(f"{plan.label}: already in place", target=album)
+                continue
+            if plan.files:
+                ctx.log(
+                    f"{plan.label}: {params.mode} {len(plan.files)} files: "
+                    f"{plan.src_dir} -> {plan.dst_dir}",
+                    target=album,
+                )
+            else:  # LIBRARY-MOVE-20a
+                ctx.log(f"{plan.label}: already in place, queued library rename", target=album)
             try:
                 ctx.propose_files(
                     plan,
