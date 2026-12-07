@@ -455,7 +455,7 @@ def library_duplicates(
     assert isinstance(payload, dict)
     raw_by = payload.get("by", "album")
     by: DuplicateScope = (
-        raw_by if raw_by in ("album", "mb_albumid", "item") else "album"  # type: ignore[assignment]
+        raw_by if raw_by in ("album", "mb_albumid", "item", "loose") else "album"  # type: ignore[assignment]
     )
     query = str(payload.get("query") or "")
     raw_limit = payload.get("limit")

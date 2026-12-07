@@ -128,6 +128,9 @@ def _review(state: ServerState, review_id: str) -> CoverReview:
 # -- search (COVERS-SEARCH-19) -----------------------------------------------------------
 
 
+MAX_CONCURRENT_SEARCHES = 16
+
+
 @router.post(
     "/covers/search",
     status_code=202,
@@ -138,6 +141,8 @@ async def start_search(body: CoverSearchBody, state: State) -> CoverSearchStarte
     """Ask the profile's cover providers (or ``providers``) at once; candidates, provider
     states and the ranked result arrive as ``covers.candidate``, ``covers.provider`` and
     ``covers.done`` events on the profile's stream."""
+    if len(state.covers.searches) >= MAX_CONCURRENT_SEARCHES:
+        raise ApiError(429, "too_many_searches", "too many cover searches in progress; try again")
     profile = get_profile(state, body.profile)
     settings = profile.covers
     folder = None

@@ -64,6 +64,10 @@ def load(beetsdir: Path, trusted: ConfigTrusted | None = None, profile: str | No
     if not beetsdir.is_dir():
         raise BeetsConfigError(f"beets directory {beetsdir} does not exist")
     report = inspect_config(beetsdir)
+    if "too many include files" in report.unreadable:
+        raise BeetsConfigError(
+            f"beets config in {beetsdir} has too many include files to inspect safely"
+        )
     if report.needs_trust and not (trusted is not None and trusted(report.sha256)):
         raise BeetsConfigError(refusal(beetsdir, report, profile))
     os.environ["BEETSDIR"] = str(beetsdir)

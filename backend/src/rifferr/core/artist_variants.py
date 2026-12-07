@@ -507,6 +507,11 @@ class PendingVariantRename(BaseModel):
         description="The album's current value for field when planned (shown if spelling_changed)",
     )
 
+    def has_work(self) -> bool:
+        """Whether accepting it changes anything in the library or memory files
+        (LIBRARY-MOVE-20a)."""
+        return bool(self.album_ids or self.moves or self.carry)
+
 
 __all__ = [
     "CREDIT_MBIDS",

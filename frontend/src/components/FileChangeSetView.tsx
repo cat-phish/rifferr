@@ -135,13 +135,14 @@ export function FileChangeSetView({
   const [open, setOpen] = useState(false);
 
   const n = `${String(files.length)} file${files.length === 1 ? "" : "s"}`;
+  const renameOnly = files.length === 0; // album already in place (LIBRARY-MOVE-20a)
 
   // One line per album; the files behind "Show the N files" (UI-REFRESH-21).
   return (
     <Stack gap={6} data-testid="file-changeset">
       <AlbumCheck changeset={changeset} />
       <Group gap="xs" wrap="wrap" data-testid="file-folders">
-        <TokenBadge token="changed">{copy ? "copy" : "move"}</TokenBadge>
+        {!renameOnly && <TokenBadge token="changed">{copy ? "copy" : "move"}</TokenBadge>}
         {hasRenames && (
           <Badge size="xs" color="yellow" variant="light" data-testid="move-rename-badge">
             {totalRenameMoves > 0
@@ -149,27 +150,35 @@ export function FileChangeSetView({
               : "renames library"}
           </Badge>
         )}
-        <Text size="sm" ff="monospace" data-testid="old-folder">
-          <Diff old={from} new={to} side="old" />
-        </Text>
-        <Text size="sm" c="dimmed" aria-label="to">
-          →
-        </Text>
-        <Text size="sm" ff="monospace" data-testid="new-folder">
-          <Diff old={from} new={to} side="new" />
-        </Text>
-        <Button
-          variant="subtle"
-          size="compact-xs"
-          aria-expanded={open}
-          onClick={() => {
-            setOpen((o) => !o);
-          }}
-        >
-          {open ? "Hide the files" : `Show the ${n}`}
-        </Button>
+        {renameOnly ? (
+          <Text size="sm" c="dimmed">
+            Already in place; nothing moves.
+          </Text>
+        ) : (
+          <>
+            <Text size="sm" ff="monospace" data-testid="old-folder">
+              <Diff old={from} new={to} side="old" />
+            </Text>
+            <Text size="sm" c="dimmed" aria-label="to">
+              →
+            </Text>
+            <Text size="sm" ff="monospace" data-testid="new-folder">
+              <Diff old={from} new={to} side="new" />
+            </Text>
+            <Button
+              variant="subtle"
+              size="compact-xs"
+              aria-expanded={open}
+              onClick={() => {
+                setOpen((o) => !o);
+              }}
+            >
+              {open ? "Hide the files" : `Show the ${n}`}
+            </Button>
+          </>
+        )}
       </Group>
-      <DestinationTree entries={[{ itemId: id, files }]} />
+      {!renameOnly && <DestinationTree entries={[{ itemId: id, files }]} />}
       {hasRenames && (
         <Alert color="yellow" p="xs" data-testid="move-rename-warning">
           <Stack gap={6}>
@@ -294,9 +303,11 @@ export function FileChangeSetView({
               : sendBack.isSuccess
                 ? `Sent back to ${sendBack.variables.to}…`
                 : decide.variables === "accept"
-                  ? copy
-                    ? "Copying…"
-                    : "Moving…"
+                  ? renameOnly
+                    ? "Renaming…"
+                    : copy
+                      ? "Copying…"
+                      : "Moving…"
                   : "Rejecting…"}
           </Text>
         </HeaderActions>
@@ -312,11 +323,13 @@ export function FileChangeSetView({
                 decide.mutate("accept");
               }}
             >
-              {hasRenames
-                ? `${copy ? "Copy" : "Move"} album & rename ${String(totalRenameAlbums)} library album(s)`
-                : copy
-                  ? "Copy album"
-                  : "Move album"}
+              {renameOnly
+                ? `Rename ${String(totalRenameAlbums)} library album(s)`
+                : hasRenames
+                  ? `${copy ? "Copy" : "Move"} album & rename ${String(totalRenameAlbums)} library album(s)`
+                  : copy
+                    ? "Copy album"
+                    : "Move album"}
             </Button>
             {back && (
               <Tooltip

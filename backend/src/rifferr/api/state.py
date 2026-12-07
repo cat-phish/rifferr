@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -41,6 +42,8 @@ REVIEW_EVENTS = frozenset(
         "choice.resolved",
         "move.requested",
         "move.resolved",
+        "prune.requested",
+        "prune.resolved",
         "job.finished",
     }
 )
@@ -71,16 +74,20 @@ def on_all_stream(event: Event) -> bool:
     )
 
 
+MAX_SUBSCRIBER_QUEUE = 1000
+
+
 class EventHub:
     """Fans persisted events out to SSE subscribers (API-8, API-9)."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, max_queue: int = MAX_SUBSCRIBER_QUEUE) -> None:
         self._subscribers: dict[asyncio.Queue[Event], str | None] = {}
         self._closed = asyncio.Event()
+        self._max_queue = max_queue
 
     def subscribe(self, run_id: str | None) -> asyncio.Queue[Event]:
         """``run_id=None``: the events of every run that ``on_all_stream`` picks."""
-        queue: asyncio.Queue[Event] = asyncio.Queue()
+        queue: asyncio.Queue[Event] = asyncio.Queue(maxsize=self._max_queue)
         self._subscribers[queue] = run_id
         return queue
 
@@ -116,7 +123,11 @@ class EventHub:
     def publish(self, event: Event) -> None:
         for queue, run_id in list(self._subscribers.items()):
             if run_id == event.run_id or (run_id is None and on_all_stream(event)):
-                queue.put_nowait(event)
+                if queue.full():
+                    with contextlib.suppress(asyncio.QueueEmpty):
+                        queue.get_nowait()  # drop oldest for stalled subscriber
+                with contextlib.suppress(asyncio.QueueFull):
+                    queue.put_nowait(event)
 
 
 @dataclass

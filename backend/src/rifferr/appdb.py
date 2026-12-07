@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import importlib.resources
 import json
+import os
 import re
 import sqlite3
 from collections.abc import Iterable, Sequence
@@ -176,6 +177,10 @@ class AppDB:
     def __init__(self, path: Path) -> None:
         self.path = path
         path.parent.mkdir(parents=True, exist_ok=True)
+        # Create with 0o600 before sqlite3 opens it: no world-readable window.
+        if not path.exists():
+            fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
+            os.close(fd)
         self._conn = sqlite3.connect(
             path, isolation_level=None, timeout=30.0, factory=_LockLoggingConnection
         )
@@ -185,6 +190,10 @@ class AppDB:
         self._conn.execute("PRAGMA busy_timeout=30000")
         migrate(self._conn)
         path.chmod(0o600)
+        for suffix in ("-wal", "-shm"):
+            side = Path(f"{path}{suffix}")
+            if side.exists():
+                side.chmod(0o600)
 
     def close(self) -> None:
         self._conn.close()

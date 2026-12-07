@@ -1322,7 +1322,7 @@
             "type": "array"
           },
           "variant_renames": {
-            "description": "With ``files`` from library.move: pending library renames queued by an earlier artist-variants step on this lane, executed when accepted (LIBRARY-MOVE-20)",
+            "description": "With ``files`` from library.move: pending library renames queued by an earlier artist-variants step on this lane, executed when accepted (LIBRARY-MOVE-20). Alone, without ``files``: a rename-only ChangeSet for an album already in place (LIBRARY-MOVE-20a)",
             "items": {
               "$ref": "#/components/schemas/PendingVariantRename"
             },
@@ -9266,6 +9266,7 @@
                 "minimum": 0.0,
                 "type": "integer"
               },
+              "maxProperties": 100,
               "type": "object"
             },
             "maxProperties": 100000,

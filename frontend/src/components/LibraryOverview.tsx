@@ -58,7 +58,7 @@ export function LibraryOverview({
   const [coverAlbum, setCoverAlbum] = useState<RecentAlbum | null>(null);
 
   const stats = useQuery({
-    queryKey: ["library-stats", profile],
+    queryKey: ["library-stats", profile, 15],
     retry: false,
     queryFn: async ({ signal }) =>
       ok(

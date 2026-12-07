@@ -76,18 +76,24 @@ async def run_process(
         loop = asyncio.get_running_loop()
         deadline = loop.time() + timeout
         stopped: str | None = None
-        while proc.returncode is None:
-            with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(asyncio.shield(proc.wait()), POLL_INTERVAL)
-            if proc.returncode is not None:
-                break
-            if ctx.cancelled:
-                stopped = "cancelled"
-            elif loop.time() >= deadline:
-                stopped = f"timed out after {timeout_text or f'{timeout:g} s'}"
-            if stopped is not None:
-                await _terminate(proc)
-                break
+        wait_task = asyncio.create_task(proc.wait())
+        try:
+            while proc.returncode is None:
+                await asyncio.wait({wait_task}, timeout=POLL_INTERVAL)
+                if proc.returncode is not None:
+                    break
+                if ctx.cancelled:
+                    stopped = "cancelled"
+                elif loop.time() >= deadline:
+                    stopped = f"timed out after {timeout_text or f'{timeout:g} s'}"
+                if stopped is not None:
+                    await _terminate(proc)
+                    break
+        finally:
+            if not wait_task.done():
+                wait_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await wait_task
         await asyncio.wait(io, timeout=READER_GRACE)
         if stopped is not None:
             return stopped

@@ -17,6 +17,7 @@ from typing import Protocol, cast
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from rifferr.backends.base import ChangeSetRejected, LibraryBackend
+from rifferr.core.artist_variants import PendingVariantRename
 from rifferr.core.changeset import (
     ChangeProblem,
     ChangeSet,
@@ -272,7 +273,7 @@ def apply_changeset(
     ``applied``, ``partially_applied`` or ``conflicted``; refused changes
     (``check`` problems) end ``rejected`` without touching the journal.
     """
-    if changeset.files:
+    if changeset.files or changeset.variant_renames:  # LIBRARY-MOVE-20a: rename-only too
         return _apply_files(
             changeset,
             backend=backend,
@@ -733,12 +734,15 @@ def file_changeset(
     show: ShowFields | None = None,
     changes: Sequence[FieldChange] = (),
     rationale: str | None = None,
+    variant_renames: Sequence[PendingVariantRename] = (),
 ) -> ChangeSet:
     """One album's FileChangeSet (S-LIBRARY-MOVE), with the ``stamp`` change set to
     ``now``'s local date (LIBRARY-MOVE-6b). ``old_stamp`` is the field's current value.
     ``changes`` are more field changes to the album, applied after the files
     (COVERS-RESIZE-1)."""
     album_changes = [c for c in changes if c.old != c.new or c.op == "delete"]
+    if not plan.files:  # rename-only (LIBRARY-MOVE-20a): nothing moved, so nothing to stamp
+        stamp = None
     if stamp is not None:
         today = now.astimezone().strftime(stamp.format)
         album_changes.append(FieldChange(field=stamp.field, old=old_stamp, new=today))
@@ -758,4 +762,5 @@ def file_changeset(
         stamp=stamp,
         album=plan.album,
         show=show,
+        variant_renames=list(variant_renames),
     )

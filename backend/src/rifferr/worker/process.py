@@ -1838,7 +1838,7 @@ class Worker:
             return
         cs = None
         error: str | None = None
-        if plan.files:
+        if plan.files or any(r.has_work() for r in planned_renames):
             stamp = settings.stamp
             old = snapshots[0].fields.get(stamp.field) if stamp is not None else None
             cs = file_changeset(
@@ -1851,12 +1851,8 @@ class Worker:
                 step_id=conflict.step_id,
                 source="library.move",
                 now=datetime.now(UTC),
-            ).model_copy(
-                update={
-                    "replan": settings.model_dump(mode="json"),
-                    "variant_renames": planned_renames,
-                }
-            )
+                variant_renames=planned_renames,
+            ).model_copy(update={"replan": settings.model_dump(mode="json")})
             self.changesets.add(cs)
             emit("changeset.proposed", proposed_event(cs))
             log_line(
@@ -2337,6 +2333,9 @@ class Worker:
                 errors.append(f"{name}: album has no folder path")
                 continue
             src = Path(src_str)
+            if src.is_symlink():
+                errors.append(f"{name}: folder {src} is a symbolic link; refusing to copy it")
+                continue
             if not src.is_dir():
                 errors.append(f"{name}: folder {src} does not exist")
                 continue
@@ -2346,7 +2345,14 @@ class Worker:
                 continue
             tmp = target_folder / f".rifferr-promote-{new_ulid()}"
             try:
-                shutil.copytree(src, tmp, symlinks=False)
+
+                def _refuse_symlinks(folder: str, entries: list[str]) -> set[str]:
+                    for entry in entries:
+                        if os.path.islink(os.path.join(folder, entry)):
+                            raise ValueError(f"refusing to copy symbolic link {entry!r}")
+                    return set()
+
+                shutil.copytree(src, tmp, symlinks=True, ignore=_refuse_symlinks)
                 tmp.rename(dst)
             except Exception as exc:
                 shutil.rmtree(tmp, ignore_errors=True)
@@ -2537,8 +2543,6 @@ class Worker:
         plan = plans[0]
         if plan.conflicts:
             return cs, list(plan.conflicts)
-        if not plan.files:
-            return cs, ["its files are already where the move would put them"]
         stamp = settings.stamp
         pending_reviews = self.choices.pending_variant_renames(
             self.profile.name,
@@ -2561,6 +2565,12 @@ class Worker:
                 )
                 if planned is not None:
                     planned_renames.append(planned)
+        if not plan.files and not any(r.has_work() for r in planned_renames):
+            return cs, (
+                ["nothing left to move or rename"]
+                if cs.variant_renames
+                else ["its files are already where the move would put them"]
+            )
         new = file_changeset(
             plan,
             stamp,
@@ -2572,13 +2582,8 @@ class Worker:
             source=cs.source.name,
             now=datetime.now(UTC),
             show=cs.show,
-        ).model_copy(
-            update={
-                "replan": cs.replan,
-                "created_at": cs.created_at,
-                "variant_renames": planned_renames,
-            }
-        )
+            variant_renames=planned_renames,
+        ).model_copy(update={"replan": cs.replan, "created_at": cs.created_at})
         if (
             new.files == cs.files
             and _olds(new) == _olds(cs)

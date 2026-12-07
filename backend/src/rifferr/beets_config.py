@@ -17,8 +17,8 @@ from typing import Any
 
 from ruamel.yaml import YAML, YAMLError
 
-CODE_PLUGINS = frozenset({"inline", "hook"})
-"""Plugins that run user-written code or commands."""
+CODE_PLUGINS = frozenset({"inline", "hook", "convert", "badfiles"})
+"""Plugins that run user-written code or shell commands."""
 
 _MAX_INCLUDES = 20
 _HASH_PREFIX = b"rifferr beets-config v1\0"  # keeps this hash apart from workflow hashes
@@ -38,8 +38,7 @@ class ConfigReport:
 
     @property
     def needs_trust(self) -> bool:
-        """Code keys found. A file that can't be read or parsed can't load in beets either,
-        so beets reports that itself."""
+        """Code keys found, or uninspected includes that could hide code."""
         return bool(self.code_keys)
 
 
@@ -53,7 +52,7 @@ def _plugins(value: Any) -> list[str]:
 
 def inspect_config(beetsdir: Path) -> ConfigReport:
     """Read ``config.yaml`` and the ``include:`` files it names (relative to the beets
-    folder, as beets does), never importing or running anything."""
+    folder, expanding ``~`` as beets/confuse does), never importing or running anything."""
     beetsdir = beetsdir.expanduser().resolve()
     digest = hashlib.sha256(_HASH_PREFIX)
     files: list[str] = []
@@ -78,7 +77,10 @@ def inspect_config(beetsdir: Path) -> ConfigReport:
             bad.append(f"{name}: missing")
             continue
         except OSError as exc:
-            bad.append(f"{name}: {exc.strerror}")
+            msg = f"{name}: {exc.strerror}"
+            bad.append(msg)
+            if path != beetsdir / "config.yaml":
+                keys.append(f"unreadable include ({msg})")
             continue
         digest.update(name.encode() + b"\0" + data + b"\0")
         files.append(name)
@@ -95,14 +97,28 @@ def inspect_config(beetsdir: Path) -> ConfigReport:
         used = sorted(CODE_PLUGINS.intersection(_plugins(doc.get("plugins"))))
         if used:
             keys.append(f"{name}: plugins: {', '.join(used)}")
+        rg = doc.get("replaygain")
+        if isinstance(rg, dict) and rg.get("command"):
+            keys.append(f"{name}: replaygain.command: {rg['command']}")
+        conv = doc.get("convert")
+        if isinstance(conv, dict) and (conv.get("command") or conv.get("formats")):
+            keys.append(f"{name}: convert command/formats")
+        bf = doc.get("badfiles")
+        if isinstance(bf, dict) and bf.get("commands"):
+            keys.append(f"{name}: badfiles.commands")
         section = doc.get("rifferr")
         named = section.get("album_facts") if isinstance(section, dict) else None
         if isinstance(named, dict):
             facts += [str(n) for n in named if str(n) not in facts]
         for inc in _plugins(doc.get("include")):
-            queue.append((beetsdir / inc).resolve())
+            inc_path = Path(inc).expanduser()
+            resolved = (
+                inc_path.resolve() if inc_path.is_absolute() else (beetsdir / inc_path).resolve()
+            )
+            queue.append(resolved)
     if queue:
         bad.append("too many include files")
+        keys.append(f"too many include files (more than {_MAX_INCLUDES})")
     return ConfigReport(digest.hexdigest(), files, keys, bad, plugins, facts)
 
 

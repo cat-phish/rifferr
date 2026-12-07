@@ -194,6 +194,7 @@ class NotificationService:
                 "cover",
                 "move",
                 "choice",
+                "prune",
             ) or not isinstance(ref, str):
                 continue
             old = held.items.get(ref)

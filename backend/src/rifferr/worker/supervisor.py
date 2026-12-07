@@ -101,6 +101,7 @@ class _Handle:
     start_error: str | None = None
     tasks: list[asyncio.Task[None]] = field(default_factory=list[asyncio.Task[None]])
     exited: asyncio.Event = field(default_factory=asyncio.Event)
+    send_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
 class WorkerSupervisor:
@@ -1331,9 +1332,12 @@ class WorkerSupervisor:
         stdin = handle.proc.stdin
         if stdin is None or handle.exited.is_set():
             return
-        with contextlib.suppress(BrokenPipeError, ConnectionResetError):
-            stdin.write(encode(command))
-            await stdin.drain()
+        async with handle.send_lock:
+            if handle.exited.is_set():
+                return
+            with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+                stdin.write(encode(command))
+                await stdin.drain()
 
     async def _read(self, handle: _Handle) -> None:
         assert handle.proc.stdout is not None

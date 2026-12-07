@@ -109,9 +109,14 @@ async def get_script(profile: str, name: str, state: State) -> ScriptDetail:
     return _detail(name, found.path, found.text, found.sha256, name in _enabled(state, profile))
 
 
+MAX_SCRIPT_BYTES = 1_048_576  # 1 MiB
+
+
 @router.put("/scripts/{name}", response_model=ScriptDetail, responses=ERROR_RESPONSES)
 async def put_script(profile: str, name: str, body: ScriptSave, state: State) -> ScriptDetail:
     """Save the text as typed; with ``sha256``, only if the file is unchanged (API-18)."""
+    if len(body.text.encode("utf-8", errors="replace")) > MAX_SCRIPT_BYTES:
+        raise ApiError(413, "too_large", "a script file may be at most 1 MiB")
     folder = _folder(state, profile)
     try:
         saved = save_script(folder, name, body.text, body.sha256)

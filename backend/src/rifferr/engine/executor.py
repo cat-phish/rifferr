@@ -1282,7 +1282,7 @@ class Engine:
             raise StepFailure(f"{plan.album.label()} is not one of this step's targets")
         if plan.conflicts:
             raise StepFailure("; ".join(plan.conflicts))
-        if not plan.files:
+        if not plan.files and not (extras and extras.variant_renames):
             raise StepFailure(f"{plan.label}: nothing to move")
         step_type = self.registry.step_type(spec.uses)
         cs = file_changeset(
@@ -1306,11 +1306,10 @@ class Engine:
                 for c in (extras.changes if extras is not None else ())
             ],
             rationale=extras.rationale if extras is not None else None,
+            variant_renames=extras.variant_renames if extras is not None else (),
         )
         if extras is not None and extras.replan is not None:
             cs = cs.model_copy(update={"replan": extras.replan.model_dump(mode="json")})
-        if extras is not None and extras.variant_renames:
-            cs = cs.model_copy(update={"variant_renames": list(extras.variant_renames)})
         try:
             problems = state.backend.check(cs) if cs.targets else []
         except CapabilityError as exc:
@@ -1521,19 +1520,87 @@ class Engine:
         self._emit(run, "run.finished", None, data)
 
 
+_SHELL_INTERPRETERS = frozenset({"sh", "bash", "zsh", "dash", "ash", "ksh", "fish"})
+_CODE_INTERPRETERS = _SHELL_INTERPRETERS | frozenset(
+    {"python", "python3", "perl", "ruby", "node", "php", "awk", "gawk", "mawk", "sed"}
+)
+
+
+def _inline_code_args(words: list[str]) -> list[str]:
+    """Arguments of an argv list that an interpreter executes as code (e.g. ``sh -c ...``,
+    ``bash -ec ...``, ``env python3 -u -c ...``)."""
+    i = 0
+    while i < len(words):
+        base = PurePath(words[i]).name
+        if base == "env":
+            i += 1
+            while i < len(words) and (words[i].startswith("-") or "=" in words[i]):
+                i += 1
+            continue
+        break
+    if i >= len(words):
+        return []
+    prog = PurePath(words[i]).name
+    if prog not in _CODE_INTERPRETERS:
+        return []
+    code_flags = {"-c"} if prog in _SHELL_INTERPRETERS else {"-c", "-e", "-E", "-r"}
+    out: list[str] = []
+    j = i + 1
+    while j < len(words):
+        tok = words[j]
+        if tok == "--":
+            break
+        if tok in code_flags:
+            if j + 1 < len(words):
+                out.append(words[j + 1])
+            j += 2
+            continue
+        if (
+            prog in _SHELL_INTERPRETERS
+            and tok.startswith("-")
+            and not tok.startswith("--")
+            and len(tok) > 2
+            and "c" in tok[1:]
+        ):
+            if j + 1 < len(words):
+                out.append(words[j + 1])
+            j += 2
+            continue
+        if (
+            prog in ("python", "python3", "perl", "ruby", "node", "php")
+            and tok.startswith("-")
+            and not tok.startswith("--")
+            and len(tok) > 2
+            and tok[:2] in code_flags
+        ):
+            out.append(tok[2:])
+            j += 1
+            continue
+        if tok.startswith("-"):
+            j += 1
+            continue
+        break
+    return out
+
+
 def _refuse_run_data_in_code(
     model: type[BaseModel], with_: Mapping[str, Any], run_supplied: frozenset[str]
 ) -> None:
-    """SEC-21: a string in a field marked ``code_text`` (a shell command) is code, so it
-    may not contain data that comes from outside the workflow: the run input, variables
-    the run's caller set, or step outputs. Those reach the process through its
-    environment (``RIFFERR_RUN_INPUT``, ``RIFFERR_VAR_<NAME>``)."""
+    """SEC-21: a string in a field marked ``code_text`` (a shell command), or inline code
+    passed to an interpreter in list form (``["sh", "-c", "..."]``), is code, so it may
+    not contain data that comes from outside the workflow: the run input, variables the
+    run's caller set, or step outputs. Those reach the process through its environment
+    (``RIFFERR_RUN_INPUT``, ``RIFFERR_VAR_<NAME>``)."""
     for name, field in model.model_fields.items():
         extra = cast(Any, field.json_schema_extra)
         value: Any = with_.get(name)
         if not isinstance(extra, dict) or not extra.get("code_text"):  # type: ignore[reportUnknownMemberType]
             continue
-        if not isinstance(value, str):
+        if isinstance(value, str):
+            code_strings = [value]
+        elif isinstance(value, list):
+            code_strings = _inline_code_args([str(w) for w in cast(list[Any], value)])
+        else:
             continue
 
         def check(expr: Expression, field_name: str = name) -> str:
@@ -1556,7 +1623,8 @@ def _refuse_run_data_in_code(
                 )
             return expr.text
 
-        rewrite(value, check)
+        for code_str in code_strings:
+            rewrite(code_str, check)
 
 
 def _redact(value: Any, redactor: Redactor) -> Any:

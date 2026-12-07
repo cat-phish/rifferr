@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from rifferr.backends.base import BackendCapabilities
 from rifferr.core.duration import Duration, parse_duration
 from rifferr.engine import StepContext, StepFailure, StepResult
+from rifferr.steps.beets_import import _escaping_links  # pyright: ignore[reportPrivateUsage]
 from rifferr.steps.process import run_process
 from rifferr.steps.shell import inherited_env
 
@@ -48,6 +49,9 @@ class BeetsAdoptStep:
         params = ctx.params
         assert isinstance(params, BeetsAdoptParams)
         path = _folder(ctx, params.path)
+        escaping = await asyncio.to_thread(_escaping_links, path)
+        if escaping:
+            raise StepFailure(f"folder {path} holds a symbolic link that leaves it: {escaping}")
         environ = os.environ if self._environ is None else self._environ
         env = {
             **inherited_env(ctx, environ),

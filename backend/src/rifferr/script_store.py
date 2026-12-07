@@ -66,8 +66,19 @@ class ScriptFile:
     sha256: str
 
 
+_MAX_NAME_LEN = 128
+
+
 def _check_name(name: str) -> None:
-    if not name or "/" in name or "\\" in name or ".." in name or name.startswith("."):
+    if (
+        not name
+        or len(name) > _MAX_NAME_LEN
+        or "/" in name
+        or "\\" in name
+        or ".." in name
+        or name.startswith(".")
+        or any(ord(c) < 32 or ord(c) == 127 for c in name)
+    ):
         raise ScriptPathError(f"invalid script name {name!r}")
 
 

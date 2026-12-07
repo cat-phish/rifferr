@@ -2810,7 +2810,7 @@ export interface components {
             targets: components["schemas"]["TargetChange"][];
             /**
              * Variant Renames
-             * @description With ``files`` from library.move: pending library renames queued by an earlier artist-variants step on this lane, executed when accepted (LIBRARY-MOVE-20)
+             * @description With ``files`` from library.move: pending library renames queued by an earlier artist-variants step on this lane, executed when accepted (LIBRARY-MOVE-20). Alone, without ``files``: a rename-only ChangeSet for an album already in place (LIBRARY-MOVE-20a)
              */
             variant_renames?: components["schemas"]["PendingVariantRename"][];
             /**
