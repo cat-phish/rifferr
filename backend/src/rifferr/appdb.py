@@ -11,7 +11,7 @@ import json
 import os
 import re
 import sqlite3
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -539,27 +539,25 @@ class AppDB:
         """Ids of waiting items a decision job holds right now (REVIEW-QUEUE-19): decision
         rows claimed by any job but a lookup, and ChangeSets with a queued or running
         decision job. A lookup leaves the item waiting, since nobody decided it yet."""
-        busy: set[str] = set()
-        for table in (
-            "import_decisions",
-            "cleanup_decisions",
-            "prune_decisions",
-            "cover_reviews",
-            "choice_reviews",
-            "move_conflicts",
-        ):
-            rows = self._conn.execute(
-                f"SELECT d.id FROM {table} d LEFT JOIN jobs j ON j.id = d.claim"
-                " WHERE d.state = 'pending' AND d.claim IS NOT NULL"
-                " AND (j.kind IS NULL OR j.kind != 'import_lookup')"
-            ).fetchall()
-            busy.update(r[0] for r in rows)
-        rows = self._conn.execute(
-            "SELECT json_extract(payload, '$.changeset_id') FROM jobs"
+        parts = [
+            f"SELECT d.id AS id FROM {table} d LEFT JOIN jobs j ON j.id = d.claim"
+            " WHERE d.state = 'pending' AND d.claim IS NOT NULL"
+            " AND (j.kind IS NULL OR j.kind != 'import_lookup')"
+            for table in (
+                "import_decisions",
+                "cleanup_decisions",
+                "prune_decisions",
+                "cover_reviews",
+                "choice_reviews",
+                "move_conflicts",
+            )
+        ]
+        parts.append(
+            "SELECT json_extract(payload, '$.changeset_id') AS id FROM jobs"
             " WHERE kind = 'review_decision' AND state IN ('queued', 'running')"
-        ).fetchall()
-        busy.update(r[0] for r in rows if r[0] is not None)
-        return busy
+        )
+        rows = self._conn.execute(" UNION ALL ".join(parts)).fetchall()
+        return {str(r[0]) for r in rows if r[0] is not None}
 
     def jobs(self, profile: str | None = None, state: JobState | None = None) -> list[Job]:
         sql, args = "SELECT * FROM jobs WHERE 1=1", list[Any]()
@@ -718,10 +716,25 @@ class AppDB:
         ).fetchone()
         return int(row[0])
 
-    def events_since(self, run_id: str, seq: int) -> list[Event]:
-        rows = self._conn.execute(
-            "SELECT * FROM events WHERE run_id = ? AND seq > ? ORDER BY seq", (run_id, seq)
-        ).fetchall()
+    def events_since(
+        self, run_id: str, seq: int, types: Collection[str] | None = None
+    ) -> list[Event]:
+        if types is not None:
+            wanted = list(types)
+            if not wanted:
+                return []
+            marks = ",".join("?" for _ in wanted)
+            # Omit ORDER BY seq in SQL so SQLite always uses events_run_type_seq instead
+            # of scanning the full (run_id, seq) primary key to avoid a tiny sort.
+            rows = self._conn.execute(
+                f"SELECT * FROM events WHERE run_id = ? AND type IN ({marks}) AND seq > ?",
+                (run_id, *wanted, seq),
+            ).fetchall()
+            rows.sort(key=lambda r: int(r["seq"]))
+        else:
+            rows = self._conn.execute(
+                "SELECT * FROM events WHERE run_id = ? AND seq > ? ORDER BY seq", (run_id, seq)
+            ).fetchall()
         return [
             Event(
                 seq=r["seq"],
@@ -773,7 +786,7 @@ class AppChangeSets:
             " AND json_extract(body, '$.replan') IS NOT NULL ORDER BY created_at",
             (profile,),
         ).fetchall()
-        return [self._stored(r) for r in rows]
+        return self._stored_many(rows)
 
     def update_proposed(self, changeset: ChangeSet) -> bool:
         """Replace the body of a ChangeSet that is still ``proposed`` (LIBRARY-MOVE-19).
@@ -908,7 +921,7 @@ class AppChangeSets:
         if run_id is not None:
             sql, args = sql + " AND run_id = ?", [*args, run_id]
         rows = self._conn.execute(sql + " ORDER BY created_at, id", args).fetchall()
-        return [self._stored(r) for r in rows]
+        return self._stored_many(rows)
 
     def manual(self, profile: str, source_name: str, limit: int) -> list[StoredChangeSet]:
         """The profile's ChangeSets without a run from source ``manual`` / ``source_name``,
@@ -920,29 +933,69 @@ class AppChangeSets:
             " ORDER BY created_at DESC, id DESC LIMIT ?",
             (profile, source_name, limit),
         ).fetchall()
-        return [self._stored(r) for r in rows]
+        return self._stored_many(rows)
 
     def for_run(self, run_id: str, state: ChangeSetState | None = None) -> list[StoredChangeSet]:
         sql, args = "SELECT * FROM changesets WHERE run_id = ?", [run_id]
         if state is not None:
             sql, args = sql + " AND state = ?", [*args, state]
         rows = self._conn.execute(sql + " ORDER BY created_at, id", args).fetchall()
-        return [self._stored(r) for r in rows]
+        return self._stored_many(rows)
+
+    def for_run_page(
+        self,
+        run_id: str,
+        *,
+        state: ChangeSetState | None = None,
+        step_id: str | None = None,
+        offset: int = 0,
+        limit: int = 50,
+    ) -> tuple[int, list[StoredChangeSet]]:
+        """Total count and one page of a run's ChangeSets, oldest first (LIBRARY-HUB-16)."""
+        where, args = "WHERE run_id = ?", list[Any]([run_id])
+        if state is not None:
+            where, args = where + " AND state = ?", [*args, state]
+        if step_id is not None:
+            where, args = where + " AND step_id = ?", [*args, step_id]
+        total_row = self._conn.execute(
+            f"SELECT COUNT(*) FROM changesets {where}", args
+        ).fetchone()
+        total = int(total_row[0])
+        if total == 0 or offset >= total:
+            return total, []
+        rows = self._conn.execute(
+            f"SELECT * FROM changesets {where} ORDER BY created_at, id LIMIT ? OFFSET ?",
+            [*args, limit, offset],
+        ).fetchall()
+        return total, self._stored_many(rows)
+
+    def _stored_many(self, rows: list[sqlite3.Row]) -> list[StoredChangeSet]:
+        if not rows:
+            return []
+        ids = [str(r["id"]) for r in rows]
+        by_id: dict[str, dict[int, bool]] = {}
+        chunk = 500
+        for start in range(0, len(ids), chunk):
+            part = ids[start : start + chunk]
+            marks = ",".join("?" for _ in part)
+            for d in self._conn.execute(
+                "SELECT changeset_id, idx, accepted FROM changeset_decisions"
+                f" WHERE changeset_id IN ({marks})",
+                part,
+            ):
+                by_id.setdefault(str(d["changeset_id"]), {})[int(d["idx"])] = bool(d["accepted"])
+        return [
+            StoredChangeSet(
+                ChangeSet.model_validate_json(row["body"]),
+                row["state"],
+                row["resolved_by"],
+                by_id.get(str(row["id"]), {}),
+            )
+            for row in rows
+        ]
 
     def _stored(self, row: sqlite3.Row) -> StoredChangeSet:
-        decisions = {
-            int(r["idx"]): bool(r["accepted"])
-            for r in self._conn.execute(
-                "SELECT idx, accepted FROM changeset_decisions WHERE changeset_id = ?",
-                (row["id"],),
-            )
-        }
-        return StoredChangeSet(
-            ChangeSet.model_validate_json(row["body"]),
-            row["state"],
-            row["resolved_by"],
-            decisions,
-        )
+        return self._stored_many([row])[0]
 
 
 class GateResolvedError(ValueError):

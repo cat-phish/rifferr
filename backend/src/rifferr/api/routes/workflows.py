@@ -158,6 +158,7 @@ def check(
     run_vars: dict[str, str],
     *,
     for_start: bool = False,
+    hidden: set[str] | None = None,
 ) -> Checked:
     """Load and validate without backend capabilities: the server never loads beets.
 
@@ -169,7 +170,9 @@ def check(
     except WorkflowFileError as exc:
         err = [ValidationError(str(path), "", str(exc))]
         return Checked(name, path, "", "", None, err, profile=profile.name)
-    return check_text(state, profile, name, path, text, sha, run_vars, for_start=for_start)
+    return check_text(
+        state, profile, name, path, text, sha, run_vars, for_start=for_start, hidden=hidden
+    )
 
 
 def check_text(
@@ -182,6 +185,7 @@ def check_text(
     run_vars: dict[str, str],
     *,
     for_start: bool = False,
+    hidden: set[str] | None = None,
 ) -> Checked:
     """``check`` on text that may not be on disk yet (WORKFLOW-EDIT-8). ``path`` is where
     the file is or would be, for messages and for resolving called workflows."""
@@ -191,7 +195,8 @@ def check_text(
     except WorkflowLoadError as exc:
         return Checked(name, path, text, sha, None, list(exc.errors), profile=pn)
     known = {**profile.vars, **run_vars}
-    hidden = _env_backed(state, profile)
+    if hidden is None:
+        hidden = _env_backed(state, profile)
     infos = [
         VarInfo(
             name=n,
@@ -220,10 +225,11 @@ def error_out(errors: list[ValidationError]) -> list[WorkflowError]:
 @router.get("", response_model=list[WorkflowSummary], responses=ERROR_RESPONSES)
 async def list_workflows(profile: Annotated[str, Query()], state: State) -> list[WorkflowSummary]:
     p = get_profile(state, profile)
+    hidden = _env_backed(state, p)
     out: list[WorkflowSummary] = []
     for name, paths in workflow_files(state, profile).items():
         for path in paths:
-            c = check(state, p, name, path, {})
+            c = check(state, p, name, path, {}, hidden=hidden)
             out.append(
                 WorkflowSummary(
                     name=name,
@@ -233,6 +239,7 @@ async def list_workflows(profile: Annotated[str, Query()], state: State) -> list
                     trusted=c.trusted(state),
                     vars=c.vars,
                     missing_vars=c.missing_vars,
+                    steps=steps_info(state, c),
                 )
             )
     return out
@@ -268,15 +275,21 @@ def steps_info(state: ServerState, c: Checked) -> list[WorkflowStepInfo]:
     if c.workflow is None:
         return []
     wf = expand(c.workflow, c.calls) if c.calls is not None else c.workflow
-    return [
-        WorkflowStepInfo(
-            id=step.id,
-            uses=step.uses,
-            may_wait=may_wait(step, state.registry.step_type(step.uses)),
-            select_query=_select_query(step, state.registry.step_type(step.uses)),
+    out: list[WorkflowStepInfo] = []
+    for step in wf.steps:
+        try:
+            step_type = state.registry.step_type(step.uses)
+        except KeyError:
+            step_type = None
+        out.append(
+            WorkflowStepInfo(
+                id=step.id,
+                uses=step.uses,
+                may_wait=may_wait(step, step_type) if step_type is not None else False,
+                select_query=_select_query(step, step_type) if step_type is not None else None,
+            )
         )
-        for step in wf.steps
-    ]
+    return out
 
 
 @router.post("/{name}/validate", response_model=ValidateResult, responses=ERROR_RESPONSES)

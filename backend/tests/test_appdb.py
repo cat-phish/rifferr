@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from rifferr.appdb import AppDB
+from rifferr.appdb import AppChangeSets, AppDB
+from rifferr.core.changeset import ChangeSet, ChangeSource, FieldChange, TargetChange, TargetRef
 from rifferr.engine import Event
 from rifferr.profile_store import app_db_path, data_root
 
@@ -152,3 +153,72 @@ def test_WORKER_16_decisions_drain_before_a_resumed_run(tmp_path: Path) -> None:
     undo = db.submit_job("main", "undo", {}, run.run_id)
     order = [j.id for j in (db.claim_next("main") for _ in range(12)) if j]
     assert order == [undo.id, *(d.id for d in decisions), run.id]
+
+
+def test_events_since_filters_by_types_and_uses_index(tmp_path: Path) -> None:
+    db = AppDB(tmp_path / "a.db")
+    now = datetime(2026, 11, 11, tzinfo=UTC)
+    db.append_events(
+        [
+            Event(seq=1, ts=now, run_id="r", type="run.started"),
+            Event(seq=2, ts=now, run_id="r", type="run.step.started", step_id="s1"),
+            Event(seq=3, ts=now, run_id="r", type="run.step.log", step_id="s1"),
+            Event(seq=4, ts=now, run_id="r", type="run.step.log", step_id="s1"),
+            Event(seq=5, ts=now, run_id="r", type="run.step.finished", step_id="s1"),
+        ]
+    )
+    assert db.events_since("r", 0, types=()) == []
+    filtered = db.events_since("r", 0, types=("run.step.started", "run.step.finished"))
+    assert [(e.seq, e.type) for e in filtered] == [
+        (2, "run.step.started"),
+        (5, "run.step.finished"),
+    ]
+    after = db.events_since("r", 2, types=("run.step.started", "run.step.finished"))
+    assert [(e.seq, e.type) for e in after] == [(5, "run.step.finished")]
+    plan = " ".join(
+        str(r[3])
+        for r in db._conn.execute(  # pyright: ignore[reportPrivateUsage]
+            "EXPLAIN QUERY PLAN SELECT * FROM events"
+            " WHERE run_id = ? AND type IN (?, ?) AND seq > ?",
+            ("r", "run.step.started", "run.step.finished", 0),
+        ).fetchall()
+    )
+    assert "events_run_type_seq" in plan
+
+
+def test_changesets_for_run_page_and_batch_decisions(tmp_path: Path) -> None:
+    db = AppDB(tmp_path / "a.db")
+    store = AppChangeSets(db)
+    now = datetime(2026, 11, 11, tzinfo=UTC)
+    for i in range(5):
+        cs = ChangeSet(
+            id=f"cs-{i}",
+            profile="main",
+            run_id="r1",
+            step_id="s1" if i < 4 else "s2",
+            source=ChangeSource(kind="step", name="tags.script"),
+            targets=[
+                TargetChange(
+                    target=TargetRef(scope="album", id=str(i)),
+                    changes=[FieldChange(field="genre", op="set", old="Pop", new="Rock")],
+                )
+            ],
+            created_at=now,
+        )
+        store.add(cs)
+        if i % 2 == 0:
+            store.set_state(cs.id, "applied", resolved_by="ui", decisions={0: True, 1: False})
+
+    total, page = store.for_run_page("r1", step_id="s1", offset=1, limit=2)
+    assert total == 4
+    assert [s.changeset.id for s in page] == ["cs-1", "cs-2"]
+    assert page[0].decisions == {}
+    assert page[1].decisions == {0: True, 1: False}
+
+    total_applied, applied = store.for_run_page("r1", state="applied", offset=0, limit=10)
+    assert total_applied == 3
+    assert [s.changeset.id for s in applied] == ["cs-0", "cs-2", "cs-4"]
+
+    total_oob, empty = store.for_run_page("r1", offset=99, limit=10)
+    assert total_oob == 5
+    assert empty == []

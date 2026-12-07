@@ -118,10 +118,15 @@ async def test_API_3_list_and_detail_by_file_stem(api: Api) -> None:
     assert by_name["echo"]["sha256"] == workflow_hash(ECHO)
     assert by_name["echo"]["trusted"] is False
     assert by_name["bad"]["valid"] is False
+    assert by_name["bad"]["steps"] == [
+        {"id": "a", "uses": "nope", "may_wait": False, "select_query": None}
+    ]
     d = await api.client.get("/api/workflows/echo", params={"profile": "main"})
     assert d.status_code == 200
     assert d.json()["yaml"] == ECHO
     assert d.json()["errors"] == []
+    assert by_name["echo"]["steps"] == d.json()["steps"]
+    assert by_name["echo"]["steps"]
     bad = (await api.client.get("/api/workflows/bad", params={"profile": "main"})).json()
     assert bad["valid"] is False
     assert bad["errors"]

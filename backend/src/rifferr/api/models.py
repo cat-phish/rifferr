@@ -114,27 +114,6 @@ class VarInfo(_Model):
     profile_value: str | None = Field(default=None, description="Set by the profile's vars")
 
 
-class WorkflowSummary(_Model):
-    name: str
-    path: str
-    sha256: str
-    valid: bool
-    trusted: bool
-    vars: list[VarInfo] = Field(default_factory=list[VarInfo])
-    missing_vars: list[str] = Field(
-        default_factory=list[str], description="Vars to supply at start (API-16)"
-    )
-
-
-class CalledWorkflow(_Model):
-    """A workflow file a workflow calls (S-SUBWORKFLOW), trusted on its own (SUBWORKFLOW-13)."""
-
-    path: str = Field(description="Relative to the profile's workflows/ folder")
-    sha256: str
-    trusted: bool
-    yaml: str
-
-
 class WorkflowStepInfo(_Model):
     id: str = Field(description="Step id; a called workflow's steps as <call id>/<step id>")
     uses: str
@@ -148,13 +127,34 @@ class WorkflowStepInfo(_Model):
     )
 
 
-class WorkflowDetail(WorkflowSummary):
-    yaml: str
-    errors: list[WorkflowError]
+class WorkflowSummary(_Model):
+    name: str
+    path: str
+    sha256: str
+    valid: bool
+    trusted: bool
+    vars: list[VarInfo] = Field(default_factory=list[VarInfo])
+    missing_vars: list[str] = Field(
+        default_factory=list[str], description="Vars to supply at start (API-16)"
+    )
     steps: list[WorkflowStepInfo] = Field(
         default_factory=list[WorkflowStepInfo],
         description="Steps in run order, calls expanded; empty when the file doesn't load",
     )
+
+
+class CalledWorkflow(_Model):
+    """A workflow file a workflow calls (S-SUBWORKFLOW), trusted on its own (SUBWORKFLOW-13)."""
+
+    path: str = Field(description="Relative to the profile's workflows/ folder")
+    sha256: str
+    trusted: bool
+    yaml: str
+
+
+class WorkflowDetail(WorkflowSummary):
+    yaml: str
+    errors: list[WorkflowError]
     called: list[CalledWorkflow] = Field(
         default_factory=list[CalledWorkflow],
         description="Files it calls; 'trusted' is true only when they all are (SUBWORKFLOW-13)",

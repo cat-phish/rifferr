@@ -69,6 +69,7 @@ from rifferr.appdb import (
     GateResolvedError,
     ImportBusyError,
     ImportResolvedError,
+    Job,
     MoveBusyError,
     MoveResolvedError,
     PruneBusyError,
@@ -113,20 +114,23 @@ async def review_queue(
     (IMPORT-UI-7), pending cleanup decisions (FILES-CLEANUP-14), cover reviews
     (COVERS-SEARCH-14), choice reviews (TAGS-CHOOSE-3) and move conflicts
     (LIBRARY-MOVE-5a). ``busy`` marks those a decision job holds (REVIEW-QUEUE-19)."""
-    workflows: dict[str, str | None] = {}
+    jobs: dict[str, Job | None] = {}
+
+    def job_of(run_id: str) -> Job | None:
+        if run_id not in jobs:
+            jobs[run_id] = state.db.job_for_run(run_id)
+        return jobs[run_id]
 
     def workflow(run_id: str) -> str | None:
-        if run_id not in workflows:
-            job = state.db.job_for_run(run_id)
-            workflows[run_id] = job.workflow if job is not None else None
-        return workflows[run_id]
+        job = job_of(run_id)
+        return job.workflow if job is not None else None
 
     backs: dict[str, dict[str, tuple[str, str]]] = {}
 
     def back(run_id: str, cs_id: str) -> tuple[str, str] | None:
         """(gate step, album) a ChangeSet's album can be sent back to (REVIEW-QUEUE-22)."""
         if run_id not in backs:
-            job = state.db.job_for_run(run_id)
+            job = job_of(run_id)
             found: dict[str, tuple[str, str]] = {}
             if job is not None and job.state == "waiting_review":
                 order = step_order(job)
@@ -284,10 +288,11 @@ async def review_queue(
                 move_conflict=move,
             )
         )
-    busy = state.db.busy_ids()
-    for item in items:
-        item.busy = item.id in busy
-    items.sort(key=lambda i: (i.created_at, i.id))
+    if items:
+        busy = state.db.busy_ids()
+        for item in items:
+            item.busy = item.id in busy
+        items.sort(key=lambda i: (i.created_at, i.id))
     return items
 
 
@@ -943,17 +948,15 @@ async def run_changes(
     (LIBRARY-HUB-16)."""
     if state.db.job_for_run(run_id) is None:
         raise not_found(f"run {run_id}")
-    found = [
-        s
-        for s in AppChangeSets(state.db).for_run(run_id, change_state)
-        if step is None or s.changeset.step_id == step
-    ]
-    busy = state.db.busy_ids()
+    total, page = AppChangeSets(state.db).for_run_page(
+        run_id, state=change_state, step_id=step, offset=offset, limit=limit
+    )
+    busy = state.db.busy_ids() if page else set[str]()
     return RunChangesPage(
-        total=len(found),
+        total=total,
         offset=offset,
         items=[
             RunChange(changeset=s.changeset, state=s.state, busy=s.changeset.id in busy)
-            for s in found[offset : offset + limit]
+            for s in page
         ],
     )

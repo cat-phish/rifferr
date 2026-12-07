@@ -602,7 +602,9 @@ def steps(state: ServerState, job: Job) -> list[StepState]:
         )
         for s in run_steps
     }
-    for event in state.db.events_since(job.run, 0):
+    for event in state.db.events_since(
+        job.run, 0, types=("run.step.started", "review.resolved", "run.step.finished")
+    ):
         step = out.get(event.step_id or "")
         if step is None:
             continue

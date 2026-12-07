@@ -333,8 +333,8 @@ def last_error(db: AppDB, run_id: str, step: str, album: str | None = None) -> s
     """The error of the step's last finished pass in the run that has one (UI-REFRESH-27):
     the album's own target failure when there is one, else the step's error."""
     error: str | None = None
-    for event in db.events_since(run_id, 0):
-        if event.type != "run.step.finished" or event.step_id != step:
+    for event in db.events_since(run_id, 0, types=("run.step.finished",)):
+        if event.step_id != step:
             continue
         found = _target_message(event.data.get("failed_targets"), album)
         value = found or event.data.get("error")

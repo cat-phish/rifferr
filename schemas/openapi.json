@@ -12442,6 +12442,14 @@
             "title": "Sha256",
             "type": "string"
           },
+          "steps": {
+            "description": "Steps in run order, calls expanded; empty when the file doesn't load",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowStepInfo"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
           "trusted": {
             "title": "Trusted",
             "type": "boolean"

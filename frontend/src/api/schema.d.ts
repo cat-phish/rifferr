@@ -7419,6 +7419,11 @@ export interface components {
             path: string;
             /** Sha256 */
             sha256: string;
+            /**
+             * Steps
+             * @description Steps in run order, calls expanded; empty when the file doesn't load
+             */
+            steps?: components["schemas"]["WorkflowStepInfo"][];
             /** Trusted */
             trusted: boolean;
             /** Valid */

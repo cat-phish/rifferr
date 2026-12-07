@@ -284,8 +284,8 @@ class NotificationService:
 
     def _failure(self, run_id: str) -> tuple[str | None, str | None]:
         """The last failed step of a run and its first error, from the run's events."""
-        for event in reversed(self.db.events_since(run_id, 0)):
-            if event.type != "run.step.finished" or event.data.get("status") != "failed":
+        for event in reversed(self.db.events_since(run_id, 0, types=("run.step.finished",))):
+            if event.data.get("status") != "failed":
                 continue
             error = event.data.get("error")
             targets = event.data.get("failed_targets")

@@ -108,7 +108,7 @@ async def recent_imports(
 ) -> list[RecentImport]:
     """The latest runs whose imported albums are still in the library (DASHBOARD-6)."""
     get_profile(state, profile)
-    runs = [j for j in reversed(state.db.jobs(profile)) if j.kind == "run"][: limit * SCAN_FACTOR]
+    runs = state.db.list_runs(profile, limit * SCAN_FACTOR)
     if not runs:
         return []
     answer = await ask(
