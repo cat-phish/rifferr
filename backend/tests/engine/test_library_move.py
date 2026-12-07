@@ -310,6 +310,67 @@ def test_LIBRARY_MOVE_10_failure_on_the_first_file_changes_nothing(lib: Lib) -> 
     assert "denied" in (stored.resolved_by or "")
 
 
+@pytest.mark.parametrize("same_fs", [False, True])
+def test_LIBRARY_MOVE_9_library_paths_change_once_per_album(lib: Lib, same_fs: bool) -> None:
+    lib.backend.same_filesystem = same_fs
+    outcome = lib.move()
+    assert outcome.state == "applied"
+    [batch] = lib.backend.set_paths_calls  # one transaction, not one per file
+    assert len(batch) == 4
+    assert {f.state for f in batch} == {"done" if same_fs else "copied"}
+    assert lib.paths() == [f"{DEST}/{n} T{n}.flac" for n in (1, 2, 3)]
+
+
+def test_LIBRARY_MOVE_10_set_paths_failure_keeps_the_files_before_it(
+    lib: Lib, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = lib.backend.set_paths
+
+    def fail_on_t2(effects: list[FileEffect]) -> None:
+        if any(e.src.endswith("02 T2.flac") for e in effects):
+            raise KeyError("i2 is no longer in the library")
+        real(effects)
+
+    monkeypatch.setattr(lib.backend, "set_paths", fail_on_t2)
+    outcome = lib.move()
+    assert outcome.entry is not None
+    assert outcome.entry.state == "partial"
+    assert outcome.error is not None
+    assert "no longer in the library" in outcome.error
+    # T1's path changed, so its source went; T2 on stays copied, its source kept.
+    assert [f.state for f in outcome.entry.files] == ["done", "copied", "copied", "copied"]
+    assert lib.paths()[0].startswith(DEST)
+    assert lib.paths()[1].startswith(SRC)
+    assert f"{SRC}/02 T2.flac" in lib.backend.fs
+
+
+@pytest.mark.parametrize(("checked", "calls"), [(False, 2), (True, 1)])
+def test_CHANGESET_2_auto_apply_just_checked_is_checked_once_more_only(
+    lib: Lib, monkeypatch: pytest.MonkeyPatch, checked: bool, calls: int
+) -> None:
+    real = lib.backend.check
+    seen: list[ChangeSet] = []
+
+    def spy(changes: ChangeSet) -> Any:
+        seen.append(changes)
+        return real(changes)
+
+    monkeypatch.setattr(lib.backend, "check", spy)
+    [plan] = lib.plans()
+    outcome = apply_changeset(
+        lib.changeset(plan, _stamp(lib)),
+        backend=lib.backend,
+        journal=lib.journal,
+        store=lib.store,
+        new_id=lib.new_id,
+        now=lib.now,
+        emit=lib.emitter_for(RUN, "into-library"),
+        checked=checked,
+    )
+    assert outcome.state == "applied"
+    assert len(seen) == calls  # the backend's own check in apply() always runs
+
+
 def test_LIBRARY_MOVE_11_finished_move_removes_emptied_folders_up_to_the_roots(
     lib: Lib,
 ) -> None:

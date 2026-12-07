@@ -893,18 +893,18 @@ class BeetsBackend:
         overrides: Mapping[str, FieldValue] | None = None,
     ) -> list[MovePlan]:
         self._writable("move files")
-        with self.session():
-            albums = self.query(selection.model_copy(update={"scope": "album"}))
-            with self.library() as lib:
-                return library_moves.plan(
-                    lib,
-                    albums,
-                    mode=mode,
-                    formats=formats,
-                    directory=directory,
-                    artifacts=artifacts,
-                    overrides=overrides,
-                )
+        albums = selection.model_copy(update={"scope": "album"})
+        with self.library() as lib:
+            found = islice(self._matches(lib, albums), selection.limit)
+            return library_moves.plan(
+                lib,
+                [album for album, _ in found],  # beets objects: no snapshots to build
+                mode=mode,
+                formats=formats,
+                directory=directory,
+                artifacts=artifacts,
+                overrides=overrides,
+            )
 
     def copy_file(self, effect: FileEffect) -> FileEffect:
         self._writable("move files")

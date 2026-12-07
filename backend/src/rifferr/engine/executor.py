@@ -1263,6 +1263,7 @@ class Engine:
                     new_id=new_ulid,
                     now=self.clock.now,
                     emit=emit,
+                    checked=True,  # just above
                 )
                 self._log_outcome(state, spec.id, outcome.entry)
             else:
@@ -1341,6 +1342,7 @@ class Engine:
                 new_id=new_ulid,
                 now=self.clock.now,
                 emit=emit,
+                checked=True,  # just above
             )
             self._log_outcome(state, spec.id, outcome.entry)
             if outcome.error is not None:

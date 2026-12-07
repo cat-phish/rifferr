@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from rifferr.backends import localfs
 from rifferr.backends.beets import artist_variants as variant_config
 from rifferr.core.selection import Selection
 from tests.backends.beets.conftest import BeetsEnv, seed
@@ -100,6 +101,26 @@ def test_ARTIST_VARIANTS_12b_move_preview_uses_the_new_spelling(beets_env: Beets
     assert plan.dst_dir != before.dst_dir
     (stored,) = backend.query(Selection(ids=(album.id,), scope="album"))
     assert stored.fields["albumartist"] == "Merle Haggard & The Strangers"  # nothing stored
+
+
+def test_ARTIST_VARIANTS_12b_move_preview_reads_no_file(
+    beets_env: BeetsEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    backend, albums = setup(beets_env, "Merle Haggard & The Strangers")
+    audio = beets_env.inbox / "0.flac"
+    audio.write_bytes(b"audio")
+    with backend.library() as lib:
+        [item] = lib.items()
+        item.path = bytes(audio)
+        item.store()
+    monkeypatch.setattr(localfs, "_read_hash", lambda p: pytest.fail(f"hashed {p}"))
+    (plan,) = backend.plan_moves(
+        Selection(ids=(albums["X0"].id,), scope="album"),
+        mode="move", formats=None, directory=None, artifacts=[],
+        overrides={"albumartist": "Merle Haggard and The Strangers"},
+    )  # fmt: skip
+    assert plan.files  # sizes and paths only: a preview is never applied
+    assert not plan.conflicts
 
 
 def test_ARTIST_VARIANTS_16_rebuild_is_logged(
