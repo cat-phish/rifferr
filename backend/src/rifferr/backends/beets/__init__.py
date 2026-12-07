@@ -21,6 +21,7 @@ from typing import Any, cast
 
 from beets import config as beets_config
 from beets import dbcore, metadata_plugins
+from beets.dbcore.query import AndQuery, InQuery, NotQuery, ParsingError, Query
 from beets.dbcore.queryparse import parse_query_part
 from beets.dbcore.types import DurationType
 from beets.library import Album, Item, Library
@@ -398,8 +399,7 @@ class BeetsBackend:
         parts = _split(selection.query)
         allowed: set[int] | None = None
         if selection.run_id is not None:
-            marker = _run_term(selection.run_id)
-            allowed = {a.id for a in _fetch(lambda: lib.albums([marker])) if a.id is not None}
+            allowed = _run_albums(lib, selection.run_id)
         if selection.album_ids is not None:
             wanted = _album_numbers(selection.album_ids)
             allowed = wanted if allowed is None else allowed & wanted
@@ -423,21 +423,24 @@ class BeetsBackend:
         allowed: set[int] | None,
         excluded: set[int],
     ) -> Iterator[tuple[Album, list[Item] | None]]:
+        if allowed is not None and not allowed:
+            return
         if selection.scope == "album":
             if selection.ids is not None:
                 albums: Iterable[Album] = _by_ids(lib, Album, selection.ids, parts)
             else:
-                albums = _fetch(lambda: lib.albums(parts))
+                query, sort = _narrowed(lib, Album, parts, "id", allowed, excluded)
+                albums = _fetch(lambda: lib.albums(query, sort))
             for album in albums:
                 if (allowed is None or album.id in allowed) and album.id not in excluded:
                     yield album, None
             return
         by_album: dict[int, list[Item]] = {}
-        items = (
-            _by_ids(lib, Item, selection.ids, parts)
-            if selection.ids is not None
-            else _fetch(lambda: lib.items(parts))
-        )
+        if selection.ids is not None:
+            items: Iterable[Item] = _by_ids(lib, Item, selection.ids, parts)
+        else:
+            query, sort = _narrowed(lib, Item, parts, "album_id", allowed, excluded)
+            items = _fetch(lambda: lib.items(query, sort))
         for item in items:
             if (
                 item.album_id is not None
@@ -1106,16 +1109,54 @@ def _run_term(run_id: str) -> str:
     return f"{RUN_MARKER}::^{re.escape(run_id)}$"
 
 
+def _run_albums(lib: Library, run_id: str) -> set[int]:
+    """Ids of the albums carrying this run's marker, read in SQL: beets matches a query on a
+    flexible attribute in Python, loading every album. Same albums as ``_run_term``."""
+    table = Album._flex_table  # pyright: ignore[reportPrivateUsage]
+    with lib.transaction() as tx:
+        rows = tx.query(
+            f"SELECT entity_id FROM {table} WHERE key = ? AND value = ?", (RUN_MARKER, run_id)
+        )
+    return {int(row[0]) for row in rows}
+
+
 def _parse(parts: list[str], model: type[Item] | type[Album]) -> tuple[Any, Any]:
     try:
         return parse_query_parts(parts, model)
-    except dbcore.InvalidQueryError as exc:
+    except ParsingError as exc:  # also a bad value, e.g. ``year:abc``
         raise QueryError(str(exc)) from exc
 
 
 def _ids_term(field: str, numbers: list[int]) -> str:
     """One regexp query term matching exactly these ids (beets compares the text)."""
     return f"{field}::^({'|'.join(str(n) for n in numbers)})$"
+
+
+# SQLite binds at most 32766 values per statement; larger id sets are filtered in Python.
+_MAX_SQL_IDS = 10_000
+
+
+def _narrowed(
+    lib: Library,
+    model: type[Item] | type[Album],
+    parts: list[str],
+    field: str,
+    allowed: set[int] | None,
+    excluded: set[int],
+) -> tuple[Any, Any]:
+    """``parts`` with the album id limits added as SQL ``IN`` terms on ``field``, and the
+    query's own sort (``None``: beets' default). The caller still filters by the limits,
+    so an id set too large for one statement is only left out of the SQL."""
+    limits: list[Query] = []
+    if allowed is not None and len(allowed) <= _MAX_SQL_IDS:
+        limits.append(InQuery(field, sorted(allowed)))
+    if excluded and len(excluded) <= _MAX_SQL_IDS:
+        limits.append(NotQuery(InQuery(field, sorted(excluded))))
+    if not limits:
+        return parts, None  # beets parses the words itself, as before
+    with lib.music_dir_context():
+        query, sort = _parse(parts, model)
+    return AndQuery([query, *limits]), sort or None
 
 
 def _album_numbers(ids: tuple[str, ...]) -> set[int]:

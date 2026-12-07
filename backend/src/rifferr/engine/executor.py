@@ -586,15 +586,21 @@ class Engine:
         """LANES-1 new lanes for run albums without one; LANES-12 lanes whose album is gone.
         An in-place run's albums are its lanes: it gets no lanes beyond the selected ones."""
         run = state.run
+        if state.in_place:
+            keys = tuple(k for k, lane in state.lanes.items() if not lane.pending)
+            selection = Selection(album_ids=keys) if keys else None
+        else:
+            selection = Selection.for_run(run.id)
         try:
-            if state.in_place:
-                keys = tuple(k for k, lane in state.lanes.items() if not lane.pending)
-                found = state.backend.query(Selection(album_ids=keys)) if keys else []
-                present = {a.id: a for a in found}
-            else:
-                present = {a.id: a for a in state.backend.query(Selection.for_run(run.id))}
+            # Album fields are enough for a label: no tracks, no cover art hashing.
+            found = (
+                state.backend.browse(selection, include_items=False, include_art_hash=False)[0]
+                if selection is not None
+                else []
+            )
         except CapabilityError:
             return
+        present = {a.id: a for a in found}
         for album_id, album in present.items():
             if album_id not in state.lanes and not state.in_place:
                 lane = Lane(album_id, label(album), "active", step_id)
