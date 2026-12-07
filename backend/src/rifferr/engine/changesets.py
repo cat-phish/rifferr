@@ -266,12 +266,15 @@ def apply_changeset(
     accepted: list[int] | None = None,
     resolved_by: str | None = None,
     undo_of: str | None = None,
+    checked: bool = False,
 ) -> ApplyOutcome:
     """Apply ``changeset`` (or the ``accepted`` field changes of it) through the journal.
 
     The journal entry is committed before ``backend.apply`` runs. Ends in
     ``applied``, ``partially_applied`` or ``conflicted``; refused changes
     (``check`` problems) end ``rejected`` without touching the journal.
+    ``checked``: the caller ran ``backend.check`` on it just now, so it isn't run again
+    here (``backend.apply`` still checks; a refusal there also ends ``rejected``).
     """
     if changeset.files or changeset.variant_renames:  # LIBRARY-MOVE-20a: rename-only too
         return _apply_files(
@@ -284,12 +287,13 @@ def apply_changeset(
             emit=emit,
             resolved_by=resolved_by,
             undo_of=undo_of,
+            checked=checked,
         )
     total = len(changeset.field_changes())
     partial = accepted is not None and sorted(set(accepted)) != list(range(total))
     target = changeset.subset(accepted) if accepted is not None else changeset
     decisions = {i: i in set(accepted) for i in range(total)} if accepted is not None else None
-    problems = backend.check(target)
+    problems = [] if checked else backend.check(target)
     if problems:
         store.set_state(changeset.id, "rejected", resolved_by=resolved_by, decisions=decisions)
         emit(
@@ -373,6 +377,7 @@ def _apply_files(
     emit: EmitChange,
     resolved_by: str | None,
     undo_of: str | None,
+    checked: bool,
 ) -> ApplyOutcome:
     """A FileChangeSet, file by file through the journal (LIBRARY-MOVE-7..10, -6b).
 
@@ -380,7 +385,7 @@ def _apply_files(
     ``planned`` before the first one is touched, and records each file's state after it.
     Tag changes (``stamp``) are applied only once every file is ``done``.
     """
-    problems = backend.check(changeset) if changeset.targets else []
+    problems = backend.check(changeset) if changeset.targets and not checked else []
     if problems:
         store.set_state(changeset.id, "rejected", resolved_by=resolved_by)
         emit(
@@ -403,17 +408,7 @@ def _apply_files(
     )
     journal.begin(entry)  # every file planned, durable before any is touched (LIBRARY-MOVE-7)
     files = list(entry.files)
-    error: str | None = None
-    for i, effect in enumerate(files):
-        if effect.state in ("done", "skipped"):
-            continue
-        try:
-            files[i] = _apply_file(
-                effect, backend, lambda f, i=i: _record(journal, entry, files, i, f)
-            )
-        except Exception as exc:
-            error = f"{effect.src}: {exc}"
-            break
+    error = _move_files(files, backend, lambda i, f: _record(journal, entry, files, i, f))
     file_failed = error is not None
     result = None
     if error is None and changeset.targets:
@@ -522,22 +517,54 @@ def _record(
     journal.progress(entry.model_copy(update={"files": list(files)}))
 
 
-def _apply_file(
-    effect: FileEffect, backend: LibraryBackend, record: Callable[[FileEffect], None]
-) -> FileEffect:
-    """planned -> copied -> done for one file (LIBRARY-MOVE-8, -9). The library path changes
-    only once the destination is verified; a source is removed only after that."""
-    if effect.state == "planned":
-        effect = backend.copy_file(effect)  # verified destination, or an atomic rename
-        record(effect)
-    elif backend.file_sha256(effect.dst) != effect.sha256:  # undo of a copy: the other copy
-        raise ValueError(f"{effect.dst} is missing or changed; {effect.src} is kept")
-    if effect.tracked:
-        backend.set_paths([effect])
-    if effect.state == "copied":
-        effect = backend.remove_source(effect) if effect.mode == "move" else _done(effect)
-        record(effect)
-    return effect
+def _move_files(
+    files: list[FileEffect], backend: LibraryBackend, record: Callable[[int, FileEffect], None]
+) -> str | None:
+    """planned -> copied -> done for an album's files (LIBRARY-MOVE-8, -9), in three passes
+    so the library paths change in one transaction: copy and verify each file, point the
+    library at the verified copies, then remove the sources. A failure stops at that file
+    (-10); the files before it still finish. Returns the error."""
+    error: str | None = None
+    touched: list[int] = []
+    for i, effect in enumerate(files):
+        if effect.state in ("done", "skipped"):
+            continue
+        try:
+            if effect.state == "planned":
+                files[i] = backend.copy_file(effect)  # verified destination, or an atomic rename
+                record(i, files[i])
+            elif backend.file_sha256(effect.dst) != effect.sha256:  # undo of a copy
+                raise ValueError(f"{effect.dst} is missing or changed; {effect.src} is kept")
+        except Exception as exc:
+            error = f"{effect.src}: {exc}"
+            break
+        touched.append(i)
+    tracked = [files[i] for i in touched if files[i].tracked]
+    pathed = touched
+    try:
+        if tracked:
+            backend.set_paths(tracked)
+    except Exception:  # find the file it failed on: the ones before it keep their new paths
+        pathed: list[int] = []
+        for i in touched:
+            try:
+                if files[i].tracked:
+                    backend.set_paths([files[i]])
+            except Exception as exc:
+                error = error or f"{files[i].src}: {exc}"
+                break
+            pathed.append(i)
+    for i in pathed:
+        effect = files[i]
+        if effect.state != "copied":
+            continue
+        try:
+            files[i] = backend.remove_source(effect) if effect.mode == "move" else _done(effect)
+        except Exception as exc:
+            error = error or f"{effect.src}: {exc}"
+            break
+        record(i, files[i])
+    return error
 
 
 def _done(effect: FileEffect) -> FileEffect:

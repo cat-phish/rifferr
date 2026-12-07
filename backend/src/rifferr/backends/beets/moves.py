@@ -9,7 +9,7 @@ Destinations come from beets itself: ``Item.destination()`` with the profile's `
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 
 from beets.library import Album, Item, Library
@@ -17,7 +17,7 @@ from beets.library import Album, Item, Library
 from rifferr.backends import localfs
 from rifferr.backends.base import TemplateError
 from rifferr.backends.beets import templates
-from rifferr.backends.beets.snapshots import item_id, parse_id
+from rifferr.backends.beets.snapshots import album_id, item_id, parse_id
 from rifferr.core.changeset import FileEffect, FileMode, TargetRef
 from rifferr.core.moves import (
     ArtifactRule,
@@ -49,7 +49,7 @@ def _destination(item: Item, basedir: bytes, formats: list[tuple[str, str]] | No
 
 def plan(
     lib: Library,
-    albums: Sequence[AlbumSnapshot],
+    albums: Iterable[Album],
     *,
     mode: FileMode,
     formats: Sequence[PathFormat] | None,
@@ -60,12 +60,13 @@ def plan(
     basedir = os.fsencode(str(directory)) if directory is not None else lib.directory
     root = _real(basedir)
     pairs = [(f.query, f.format) for f in formats] if formats else None
+    # A preview (overrides) is never journaled or applied: sizes only, no file is read.
+    stat = localfs.stat_hash if overrides is None else localfs.stat_size
     plans: list[MovePlan] = []
-    for snap in albums:
-        album = lib.get_album(parse_id(snap.id)[1])
-        if album is None:
-            continue
-        ref = TargetRef(scope="album", id=snap.id)
+    for album in albums:
+        ref = TargetRef(scope="album", id=album_id(album))
+        fields = {k: album.get(k) for k in ("albumartist", "album")}
+        album_label = label(AlbumSnapshot(id=ref.id, path=None, fields=fields))
         tracked: list[Tracked] = []
         problems: list[str] = []
         for item in album.items():
@@ -92,7 +93,7 @@ def plan(
             plans.append(
                 MovePlan(
                     album=ref,
-                    label=label(snap),
+                    label=album_label,
                     src_dir="",
                     dst_dir="",
                     conflicts=problems or ["the album has no items"],
@@ -106,12 +107,12 @@ def plan(
         plans.append(
             build_plan(
                 ref,
-                label(snap),
+                album_label,
                 tracked,
                 mode=mode,
                 artifacts=artifacts,
                 list_files=localfs.list_files,
-                stat=localfs.stat_hash,
+                stat=stat,
             )
         )
     plans = shared_folders(plans)

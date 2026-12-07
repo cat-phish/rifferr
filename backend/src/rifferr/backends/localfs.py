@@ -25,10 +25,36 @@ CHUNK = 1 << 20
 TMP_SUFFIX = ".rifferr-part"
 
 
+_hash_cache: dict[tuple[str, int, int, int, int, int], str] = {}
+_HASH_CACHE_MAX = 4096
+
+
 def stat_hash(path: str) -> tuple[int, str] | None:
-    """(size, sha256) of a regular file, or None."""
-    if not os.path.isfile(path):
+    """(size, sha256) of a regular file, or None.
+
+    The digest is remembered for the file's inode as ``stat`` shows it, so a move's
+    verify right after planning doesn't read the file a second time (LIBRARY-MOVE-8).
+    The key includes ``st_ctime_ns``: the kernel sets it on every write and programs
+    can't set it back (unlike the mtime, which some taggers restore), so a file that
+    changed in any way is read and hashed again."""
+    try:
+        st = os.stat(path)
+    except OSError:
         return None
+    if not stat.S_ISREG(st.st_mode):
+        return None
+    key = (path, st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+    cached = _hash_cache.get(key)
+    if cached is not None:
+        return st.st_size, cached
+    size, digest = _read_hash(path)
+    if len(_hash_cache) >= _HASH_CACHE_MAX:
+        _hash_cache.clear()
+    _hash_cache[key] = digest  # a write during the read moves the ctime: never a hit
+    return size, digest
+
+
+def _read_hash(path: str) -> tuple[int, str]:
     digest = hashlib.sha256()
     size = 0
     with open(path, "rb") as f:
@@ -36,6 +62,16 @@ def stat_hash(path: str) -> tuple[int, str] | None:
             digest.update(chunk)
             size += len(chunk)
     return size, digest.hexdigest()
+
+
+def stat_size(path: str) -> tuple[int, str] | None:
+    """(size, all-zero digest) of a regular file, or None, reading no file: for move
+    previews, whose plans are never journaled or applied (ARTIST-VARIANTS-12b)."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return (st.st_size, "0" * 64) if stat.S_ISREG(st.st_mode) else None
 
 
 def sha256(path: str) -> str | None:
