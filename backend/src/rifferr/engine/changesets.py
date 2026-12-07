@@ -619,7 +619,8 @@ def shown_values(
     """The album's current values of ``changeset.show.album``, facts included; a field
     the album lacks is None (REVIEW-CONTEXT-6)."""
     names = changeset.show.album if changeset.show is not None else []
-    facts = backend.album_facts(album) if any(n.startswith(FACT_PREFIX) for n in names) else {}
+    asked = [n for n in names if n.startswith(FACT_PREFIX)]
+    facts = backend.album_facts(album, only=asked) if asked else {}
     fields = {**album.fields, **facts}
     return {n: fields.get(n) for n in names}
 

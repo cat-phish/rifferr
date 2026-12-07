@@ -9,7 +9,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from rifferr.backends.fake import DEFAULT_FIELD_TYPES, FakeBackend
-from rifferr.core.facts import ArtistNames, album_facts, multi_artist
+from rifferr.core.facts import ArtistNames, album_facts, multi_artist, referenced
 from rifferr.core.selection import Selection
 from rifferr.tagscript.evaluator import run_script
 from rifferr.tagscript.loader import parse_script
@@ -189,3 +189,45 @@ def test_FOLDER_FACTS_4_fake_counts_a_fixtures_files() -> None:
     fb.folder_facts = {"vinyl_txt": FolderFact(glob="*.txt", contains="(?i)turntable")}
     script = 'actions:\n  - when: "rf_vinyl_txt:1.."\n    set: { comments: vinyl? }\n'
     assert run(fb, script) == {"comments": "vinyl?"}
+
+
+def test_ALBUM_FACTS_3_facts_reused_until_a_working_value_changes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Facts are asked of the backend once per working state, and only the names used."""
+    fb = backend({"album": "A"}, [{"title": "t", "track": 1}] * 3)
+    asked: list[frozenset[str] | None] = []
+    real = fb.album_facts
+
+    def counting(album: Any, only: Any = None) -> Any:
+        asked.append(None if only is None else frozenset(only))
+        return real(album, only)
+
+    monkeypatch.setattr(fb, "album_facts", counting)
+    script = """
+actions:
+  - when: "rf_items:3"
+    set: { comments: three }
+  - when: "rf_items:3"
+    set: { comments: three }
+  - when: "rf_items:3"
+    set: { comments: three }
+  - when: "rf_items:3 rf_length:0"
+    set: { genre: short }
+"""
+    assert run(fb, script) == {"comments": "three", "genre": "short"}
+    # Asked again only after the 1st action changed a value; the 3rd action reuses the
+    # 2nd's facts, and the 4th asks only for the name not yet computed.
+    assert asked == [frozenset({"rf_items"}), frozenset({"rf_items"}), frozenset({"rf_length"})]
+
+
+def test_ALBUM_FACTS_2_referenced_names() -> None:
+    assert referenced("rf_items:..6 ^rf_share_live_tracks:50..") == {
+        "rf_items",
+        "rf_share_live_tracks",
+    }
+    assert referenced("%if{$rf_count_albumartists,x} ${rf_length}") == {
+        "rf_count_albumartists",
+        "rf_length",
+    }
+    assert referenced("title:rf") == frozenset()

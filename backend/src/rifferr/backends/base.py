@@ -7,7 +7,8 @@ under the ``rifferr.backends`` entry-point group.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final, Literal, Protocol, runtime_checkable
@@ -199,6 +200,12 @@ class LibraryBackend(Protocol):
 
     capabilities: BackendCapabilities
 
+    def session(self) -> AbstractContextManager[None]:
+        """Calls inside share one open library handle, for one step run, preview or move
+        plan (S-BEETS-IMPORT BEETS-IMPORT-14b). Re-entrant; a no-op where nothing is
+        opened per call."""
+        ...
+
     def query(self, selection: Selection) -> list[AlbumSnapshot]: ...
 
     def count(self, selection: Selection) -> int:
@@ -277,9 +284,13 @@ class LibraryBackend(Protocol):
         """Album fields carried to the album's items on store (BACKEND-12)."""
         ...
 
-    def album_facts(self, album: AlbumSnapshot) -> dict[str, FieldValue]:
+    def album_facts(
+        self, album: AlbumSnapshot, only: Collection[str] | None = None
+    ) -> dict[str, FieldValue]:
         """Computed facts of ``album`` from its (working) values (C-ALBUM-FACTS): the
-        built-in ones and the backend's named item counts, all integers."""
+        built-in ones and the backend's named item counts, all integers. With ``only``
+        (fact names, ``core.facts.referenced``) a backend may leave out costly facts not
+        in it."""
         ...
 
     def album_fact_queries(self) -> Mapping[str, str]:

@@ -18,6 +18,7 @@ from ruamel.yaml import YAML, YAMLError
 from ruamel.yaml.comments import CommentedMap
 
 from rifferr.choice_rules import RulesError
+from rifferr.file_cache import FileCache
 from rifferr.profile_store import atomic_write
 
 #: label -> count, in file order (the last one was chosen most recently)
@@ -59,13 +60,24 @@ def _counts(raw: object) -> Counts:
     return out
 
 
-def load_memory(path: Path) -> dict[str, Counts]:
-    """Every remembered value with its counts; a missing file remembers nothing."""
+def _read_memory(path: Path) -> dict[str, Counts]:
     doc = _load_doc(path)
     section = doc.get("remembered")
     if not isinstance(section, dict):
         return {}
     return {str(k): _counts(v) for k, v in section.items()}  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]
+
+
+_memory = FileCache(_read_memory)
+
+
+def load_memory(path: Path) -> dict[str, Counts]:
+    """Every remembered value with its counts; a missing file remembers nothing."""
+    try:
+        memory = _memory.get(path)
+    except OSError:  # missing, as ``_load_doc`` treats a path that is not a file
+        return {}
+    return {value: dict(counts) for value, counts in memory.items()}  # callers may change it
 
 
 def lookup(memory: dict[str, Counts], value: str) -> Counts:
@@ -114,6 +126,7 @@ def record(path: Path, value: str, label: str, delta: int) -> str:
     YAML().dump(doc, out)
     path.parent.mkdir(parents=True, exist_ok=True)
     atomic_write(path, out.getvalue().encode("utf-8"))
+    _memory.forget(path)
     if delta > 0:
         return f"{path.name}: remembered {label!r} for {key!r} ({count})"
     return f"{path.name}: forgot one {label!r} for {key!r} ({max(count, 0)} left)"
@@ -140,3 +153,4 @@ def replace_memory(path: Path, memory: dict[str, Counts]) -> None:
     YAML().dump(doc, out)
     path.parent.mkdir(parents=True, exist_ok=True)
     atomic_write(path, out.getvalue().encode("utf-8"))
+    _memory.forget(path)

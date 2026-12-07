@@ -304,3 +304,24 @@ async def test_CHOICE_MEMORY_5a_live_refresh_pending_remember_cards(h: ChooseHar
     picked = next(o for o in refreshed.options if o.key == refreshed.suggested)
     assert picked.label == "Rock"
     assert picked.remembered == 1
+
+
+def test_CHOICE_MEMORY_4_cached_files_see_every_write(tmp_path: Path) -> None:
+    """Rules and memory files are parsed once per (mtime, size), and each write through
+    Rifferr is seen by the next load even when the file's stamp would not change."""
+    from rifferr.choice_rules import append_rule, load_rules
+
+    memory = tmp_path / "remember.yaml"
+    assert load_memory(memory) == {}
+    record(memory, "Post Malone", "Hip Hop", 1)
+    loaded = load_memory(memory)
+    assert loaded == {"Post Malone": {"Hip Hop": 1}}
+    loaded["Post Malone"]["Hip Hop"] = 99  # a caller's change never reaches the cache
+    record(memory, "Post Malone", "Hip Hop", 1)
+    assert load_memory(memory) == {"Post Malone": {"Hip Hop": 2}}
+
+    rules = tmp_path / "genres.yaml"
+    rules.write_text("target: genre\nrules: []\n")
+    assert load_rules(rules).rules == []
+    append_rule(rules, "Rock", None, "genre", "Rock")
+    assert [r.label for r in load_rules(rules).rules] == ["Rock"]

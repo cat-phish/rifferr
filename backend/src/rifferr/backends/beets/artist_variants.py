@@ -14,6 +14,7 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -127,14 +128,18 @@ def read_rows(lib: Library, rules: VariantRules) -> list[ArtistRow]:
     return rows
 
 
-def index(lib: Library, db: Path, rules: VariantRules) -> ArtistIndex:
-    """The cached index, rebuilt when the database or the rules changed."""
+def index(
+    library: Callable[[], AbstractContextManager[Library]], db: Path, rules: VariantRules
+) -> ArtistIndex:
+    """The cached index, rebuilt when the database or the rules changed. ``library`` is
+    opened only to rebuild (ARTIST-VARIANTS-9: a current index never reads the library)."""
     stamp = (id(rules), _stat(db), _stat(db.with_name(db.name + "-wal")), _changes.get(str(db)))
     cached = _cache.get(str(db))
     if cached is not None and cached.stamp == stamp:
         return cached.index
     start = time.monotonic()
-    built = ArtistIndex(rules, read_rows(lib, rules))
+    with library() as lib:
+        built = ArtistIndex(rules, read_rows(lib, rules))
     seconds = time.monotonic() - start
     _cache[str(db)] = _Cached(stamp, built)
     _log.info("artist index: %d values in %.2fs", len(built), seconds)

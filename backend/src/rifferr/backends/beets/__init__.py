@@ -14,7 +14,8 @@ import re
 import shlex
 import sqlite3
 import sys
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+import threading
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from itertools import islice
 from pathlib import Path
 from typing import Any, cast
@@ -84,6 +85,7 @@ from rifferr.core.changeset import (
 )
 from rifferr.core.editions import EditionFacts, EditionRules, LooseMatch
 from rifferr.core.facts import DURATION_FACTS, ArtistNames, album_facts
+from rifferr.core.facts import PREFIX as FACT_PREFIX
 from rifferr.core.folder_facts import FolderFact
 from rifferr.core.ids import new_ulid
 from rifferr.core.imports import ImportAction, ImportApplyError, ImportQuestion, MatchThresholds
@@ -213,6 +215,8 @@ class BeetsBackend:
         """Where cover images live by sha256 (COVERS-SEARCH-16); ``None``: no art."""
         caps = READ_ONLY_CAPABILITIES if read_only else CAPABILITIES
         self.capabilities = caps if self.art else caps.model_copy(update={"art": False})
+        self._held = threading.local()
+        """``lib`` and parsed ``queries`` of this thread's ``session()``, if any."""
 
     def _empty_readonly(self) -> bool:
         """True when opened read-only and the beets DB file does not exist or has no
@@ -225,8 +229,47 @@ class BeetsBackend:
         return library_ops.is_uninitialized_db(db)
 
     @contextlib.contextmanager
+    def session(self) -> Iterator[None]:
+        """Keep one Library open for every call inside, in this thread (BEETS-IMPORT-14b).
+        Re-entrant. Reads and writes still end their SQLite transaction, so another
+        process can take the write lock at any time."""
+        if getattr(self._held, "lib", None) is not None:
+            yield
+            return
+        with self._open() as lib:
+            self._held.lib = lib
+            self._held.queries = {}
+            try:
+                yield
+            finally:
+                self._held.lib = self._held.queries = None
+
+    @contextlib.contextmanager
     def library(self) -> Iterator[Library]:
-        """Open the library for one call; never held between calls (BEETS-IMPORT-14)."""
+        """The session's Library, or one opened for this call only (BEETS-IMPORT-14)."""
+        held: Library | None = getattr(self._held, "lib", None)
+        with contextlib.nullcontext(held) if held is not None else self._open() as lib:
+            try:
+                yield lib
+            except sqlite3.OperationalError as exc:
+                log_lock(config.library_paths()[0], exc)  # B-079: which process held it
+                raise
+
+    def _query(self, condition: str, model: type[Item] | type[Album]) -> Any:
+        """``condition`` parsed by beets, kept for the session only: beets fixes relative
+        dates (``added:-1w..``) when it parses."""
+        queries: dict[tuple[type, str], Any] | None = getattr(self._held, "queries", None)
+        key = (model, condition)
+        if queries is not None and key in queries:
+            return queries[key]
+        query, _ = _parse(_split(condition), model)
+        if queries is not None:
+            queries[key] = query
+        return query
+
+    @contextlib.contextmanager
+    def _open(self) -> Iterator[Library]:
+        """Open the library and close it on exit."""
         db, directory = config.library_paths()
         if not db.parent.is_dir():
             raise QueryError(f"beets library directory {db.parent} does not exist")
@@ -248,9 +291,6 @@ class BeetsBackend:
             raise QueryError(f"can't open the beets library {db}: {exc}") from exc
         try:
             yield lib
-        except sqlite3.OperationalError as exc:
-            log_lock(db, exc)  # B-079: which process held the library
-            raise
         finally:
             lib._close()  # pyright: ignore[reportPrivateUsage]
 
@@ -460,8 +500,7 @@ class BeetsBackend:
         """On the target's values, over the stored object (BACKEND-10)."""
         with self.library() as lib:
             obj = _overlay(_load(lib, target.id), target)
-            query, _ = _parse(_split(condition), type(obj))
-            return bool(query.match(obj))
+            return bool(self._query(condition, type(obj)).match(obj))
 
     def explain_query(self, query: str, album: AlbumSnapshot) -> list[QueryTerm]:
         """REVIEW-CONTEXT-2: split as beets does (shell words; a word ending in ``,``
@@ -494,6 +533,8 @@ class BeetsBackend:
 
     def evaluate(self, template: str, target: ItemSnapshot | AlbumSnapshot) -> str:
         """On the target's values, over the stored object (BACKEND-10)."""
+        if "$" not in template and "%" not in template:
+            return template  # plain text: beets' template engine returns it unchanged
         with self.library() as lib:
             obj = _overlay(_load(lib, target.id), target)
             try:
@@ -529,23 +570,32 @@ class BeetsBackend:
     def folder_fact_specs(self) -> dict[str, FolderFact]:
         return album_fact_config.folder_facts()
 
-    def album_facts(self, album: AlbumSnapshot) -> dict[str, FieldValue]:
+    def album_facts(
+        self, album: AlbumSnapshot, only: Collection[str] | None = None
+    ) -> dict[str, FieldValue]:
         """C-ALBUM-FACTS: built-in facts over the snapshot's (working) values, and the
-        ``rifferr.album_facts`` counts as beets item queries over each working item."""
+        ``rifferr.album_facts`` counts as beets item queries over each working item. With
+        ``only``, the counts, folder facts and variant lookup it doesn't name are skipped."""
+
+        def asked(*names: str) -> bool:
+            return only is None or any(FACT_PREFIX + n in only for n in names)
+
         counts = {
             name: sum(1 for item in album.items if self.matches(query, item))
             for name, query in album_fact_config.queries().items()
+            if asked(name, f"share_{name}")
         }
         folder = localfs.folder_fact_counts(
-            album_fact_config.folder_facts(),
+            {n: f for n, f in album_fact_config.folder_facts().items() if asked(n)},
             [i.path for i in album.items],
             _log.warning,  # shortcut: worker log, not the run log; pass a run note in later
         )
         facts = album_facts(
             album.fields, [i.fields for i in album.items], self.artist_names(), counts, folder
         )
-        variants = self.album_variants(album)
-        facts["rf_artist_variant"] = int(variants is not None and variants.any)
+        if asked("artist_variant"):
+            variants = self.album_variants(album)
+            facts["rf_artist_variant"] = int(variants is not None and variants.any)
         return facts
 
     def album_fact_queries(self) -> Mapping[str, str]:
@@ -590,8 +640,7 @@ class BeetsBackend:
         if found is None or self._empty_readonly():
             return None
         db, _ = config.library_paths()
-        with self.library() as lib:
-            index = variant_config.index(lib, db, found[1])
+        index = variant_config.index(self.library, db, found[1])
         return album_variants(
             index,
             album.id,
@@ -844,17 +893,18 @@ class BeetsBackend:
         overrides: Mapping[str, FieldValue] | None = None,
     ) -> list[MovePlan]:
         self._writable("move files")
-        albums = self.query(selection.model_copy(update={"scope": "album"}))
-        with self.library() as lib:
-            return library_moves.plan(
-                lib,
-                albums,
-                mode=mode,
-                formats=formats,
-                directory=directory,
-                artifacts=artifacts,
-                overrides=overrides,
-            )
+        with self.session():
+            albums = self.query(selection.model_copy(update={"scope": "album"}))
+            with self.library() as lib:
+                return library_moves.plan(
+                    lib,
+                    albums,
+                    mode=mode,
+                    formats=formats,
+                    directory=directory,
+                    artifacts=artifacts,
+                    overrides=overrides,
+                )
 
     def copy_file(self, effect: FileEffect) -> FileEffect:
         self._writable("move files")
