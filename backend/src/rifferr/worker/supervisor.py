@@ -49,7 +49,7 @@ from rifferr.core.prune import PruneChoice
 from rifferr.core.review import GateDecision
 from rifferr.core.snapshot import FieldValue
 from rifferr.engine.choices import decision_actions
-from rifferr.engine.events import Event, EventSink, profile_stream
+from rifferr.engine.events import PROFILE_STREAM_PREFIX, BatchEventSink, Event, profile_stream
 from rifferr.engine.undo import run_entries, undoable
 from rifferr.trust import workflow_hash
 from rifferr.worker.gates import (
@@ -108,7 +108,7 @@ class WorkerSupervisor:
     def __init__(
         self,
         db: AppDB,
-        sink: EventSink,
+        sink: BatchEventSink,
         *,
         command: Command | None = None,
         hung_after: float = HUNG_AFTER,
@@ -133,6 +133,7 @@ class WorkerSupervisor:
         self._gate_timer: asyncio.Task[None] | None = None
         self._startup: list[asyncio.Task[None]] = []  # WORKER-15 wakes
         self._gates_changed = asyncio.Event()
+        self._pending: list[Event] = []  # worker events waiting for _flush
 
     def default_command(self, profile: str) -> list[str]:
         """The server's own interpreter, so the worker sees the same installed plugins."""
@@ -1225,7 +1226,7 @@ class WorkerSupervisor:
     def _emit_run(
         self, run_id: str, type: str, step_id: str | None, data: dict[str, JsonValue]
     ) -> None:
-        seq = self.db.last_seq(run_id) + 1
+        seq = self._last_seq(run_id) + 1
         self._persist(self._event(run_id, seq, type, data).model_copy(update={"step_id": step_id}))
 
     async def cancel(self, run_id: str) -> None:
@@ -1235,14 +1236,14 @@ class WorkerSupervisor:
         if job is None:
             raise KeyError(run_id)
         if self.db.cancel_queued(run_id):
-            seq = self.db.last_seq(run_id) + 1
+            seq = self._last_seq(run_id) + 1
             self._persist(self._event(run_id, seq, "run.finished", {"status": "cancelled"}))
             return
         if self.db.cancel_waiting(run_id):
             self._reject_holds(run_id, job.payload.get("holds"))
             cancel_lanes(self.db, run_id, lambda t, step, d: self._emit_run(run_id, t, step, d))
             cancel_pending_items(self.db, run_id)
-            seq = self.db.last_seq(run_id) + 1
+            seq = self._last_seq(run_id) + 1
             self._persist(self._event(run_id, seq, "run.finished", {"status": "cancelled"}))
             return
         handle = self._workers.get(job.profile)
@@ -1259,7 +1260,7 @@ class WorkerSupervisor:
             if stored is None or stored.state not in ("proposed", "conflicted"):
                 continue
             store.set_state(stored.changeset.id, "rejected", resolved_by="cancel")
-            seq = self.db.last_seq(run_id) + 1
+            seq = self._last_seq(run_id) + 1
             event = self._event(run_id, seq, "changeset.rejected", {"changeset_id": str(hold)})
             self._persist(event.model_copy(update={"step_id": stored.changeset.step_id}))
 
@@ -1297,6 +1298,7 @@ class WorkerSupervisor:
                 handle.kill_reason = "server_shutdown"
                 _kill_group(handle.proc.pid)
                 await handle.exited.wait()
+        self._flush()
 
     # -- workers -------------------------------------------------------------
 
@@ -1353,7 +1355,7 @@ class WorkerSupervisor:
                 if message.kind == "ready":
                     handle.ready = True
                 elif message.kind == "event" and message.event is not None:
-                    self._persist(message.event)
+                    self._queue(message.event)
                 elif message.kind == "error":
                     log.warning("worker %s: %s", handle.profile, printable(message.message))
                     if not handle.ready:
@@ -1394,7 +1396,7 @@ class WorkerSupervisor:
                 self._job_failed(job, reason)
                 continue
             cancel_pending_items(self.db, job.run)
-            seq = self.db.last_seq(job.run) + 1
+            seq = self._last_seq(job.run) + 1
             data: dict[str, JsonValue] = {"status": "failed", "reason": reason, "error": error}
             self._persist(self._event(job.run, seq, "run.finished", data))
 
@@ -1415,7 +1417,7 @@ class WorkerSupervisor:
                     self._job_failed(job, error)
                     continue
                 data: dict[str, JsonValue] = {"status": "failed", "reason": reason, "error": error}
-                seq = self.db.last_seq(job.run) + 1
+                seq = self._last_seq(job.run) + 1
                 self._persist(self._event(job.run, seq, "run.finished", data))
         handle.exited.set()
         if self._workers.get(handle.profile) is handle:
@@ -1452,14 +1454,46 @@ class WorkerSupervisor:
             "error": error,
             "result": None,
         }
-        self._persist(self._event(stream, self.db.last_seq(stream) + 1, "job.finished", data))
+        self._persist(self._event(stream, self._last_seq(stream) + 1, "job.finished", data))
+
+    def _last_seq(self, stream: str) -> int:
+        self._flush()  # a queued worker event may be the last one
+        return self.db.last_seq(stream)
+
+    def _queue(self, event: Event) -> None:
+        """A worker event from a reader. The events a reader gets before it next waits
+        are stored in one transaction, then published (RUN-7: stored before anyone sees
+        them). Profile streams are stored at once: the server appends to them too."""
+        if event.run_id.startswith(PROFILE_STREAM_PREFIX):
+            self._persist(event)
+            return
+        if not self._pending:
+            asyncio.get_running_loop().call_soon(self._flush)
+        self._pending.append(event)
+
+    def _flush(self) -> None:
+        events, self._pending = self._pending, []
+        if not events:
+            return
+        for event, problem in zip(events, self.sink.append_many(events), strict=True):
+            if problem is not None:
+                log.warning("dropping out-of-order event: %s", problem)
+                continue
+            try:
+                self._published(event)
+            except Exception:  # a listener's bug must not cost the rest of the batch
+                log.exception("event listener failed")
 
     def _persist(self, event: Event) -> None:
+        self._flush()  # keep the order events arrived in
         try:
             self.sink.append(event)  # persisted before anyone sees it
         except ValueError as exc:
             log.warning("dropping out-of-order event: %s", exc)
             return
+        self._published(event)
+
+    def _published(self, event: Event) -> None:
         if event.type == "run.started":
             self.db.mark_started(event.run_id)
         elif event.type in ("review.requested", "import.requested", "cleanup.requested"):

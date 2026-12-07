@@ -7,6 +7,7 @@ import os
 import signal
 import subprocess
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -139,6 +140,37 @@ async def test_WORKER_4_events_are_persisted_before_listeners(sup: Sup) -> None:
         "run.finished",
     ]
     assert seen == [(n, True) for n in range(1, 6)]
+
+
+async def test_WORKER_4_a_burst_of_worker_events_is_stored_in_one_transaction(
+    sup: Sup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    batches: list[int] = []
+    store = sup.db.append_events
+
+    def counted(events: list[Event]) -> list[str | None]:
+        batches.append(len(events))
+        return store(events)
+
+    monkeypatch.setattr(sup.db, "append_events", counted)
+    seen: list[tuple[int, bool]] = []
+
+    def listen(event: Event) -> None:
+        stored = [e.seq for e in sup.db.events_since(event.run_id, 0)]
+        seen.append((event.seq, event.seq in stored))
+
+    sup.supervisor.subscribe(listen)
+    now = datetime.now(UTC)
+    for seq in (1, 2):
+        sup.supervisor._queue(Event(seq=seq, ts=now, run_id="r1", type="run.step.log"))  # pyright: ignore[reportPrivateUsage]
+    assert seen == []  # nothing is published before it is stored
+    await asyncio.sleep(0)  # the reader waits: the burst is flushed
+    assert batches == [2]
+    for seq in (4, 3):
+        sup.supervisor._queue(Event(seq=seq, ts=now, run_id="r1", type="run.step.log"))  # pyright: ignore[reportPrivateUsage]
+    assert sup.supervisor._last_seq("r1") == 3  # pyright: ignore[reportPrivateUsage]
+    assert batches == [2, 2]  # flushed before the server picks its own next seq
+    assert seen == [(1, True), (2, True), (3, True)]  # seq 4 came out of order: dropped
 
 
 # -- WORKER-5: cancellation --------------------------------------------------------
