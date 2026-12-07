@@ -30,6 +30,16 @@ NETWORK_TOOLS: frozenset[str] = frozenset(
         "socat",
         "telnet",
         "ftp",
+        "openssl",
+        "git",
+        "pip",
+        "pip3",
+        "uv",
+        "dig",
+        "nslookup",
+        "aria2c",
+        "http",
+        "xh",
     }
 )
 DESTRUCTIVE_TOOLS: frozenset[str] = frozenset(
@@ -184,11 +194,13 @@ def _field_findings(step_id: str, run: Any, cwd: Any) -> list[Finding]:
     if isinstance(run, list):
         items = [str(w) for w in cast(list[Any], run)]
         for i, item in enumerate(items):
-            leading = i == 1  # the first argument: nothing before it stops it reading as an option
+            if i == 0:
+                continue
+            # First argument or non-$path tag/template argument before "--" may read as an option.
             if (
                 item.startswith(("$", "%"))
                 and not item.startswith("$RIFFERR_")
-                and leading
+                and (i == 1 or item != "$path")
                 and "--" not in items[:i]
             ):
                 out.append(
@@ -315,27 +327,89 @@ def _library_command_findings(step_id: str, params: dict[str, Any]) -> list[Find
     return out
 
 
+_SHELL_NAMES: frozenset[str] = frozenset({"sh", "bash", "zsh", "dash"})
+
+
 def _split(command: str) -> list[str]:
     try:
-        return shlex.split(command, comments=True)
+        lex = shlex.shlex(command, posix=True, punctuation_chars=True)
+        lex.whitespace_split = True
+        lex.commenters = "#"
+        return list(lex)
     except ValueError:
         return command.split()
 
 
+def _interpreter_code(words: list[str], index: int) -> tuple[str, str] | None:
+    """If ``words[index]`` is an interpreter given inline code (``sh -c ...``, ``sh -ec ...``,
+    ``bash -e -c ...``, ``python3 -u -c ...``), return ``(flag, code)``."""
+    base = os.path.basename(words[index])
+    if base not in INTERPRETERS or base == "env":
+        return None
+    code_flags = {"-c"} if base in _SHELL_NAMES else {"-c", "-e", "-E"}
+    j = index + 1
+    while j < len(words) and words[j] not in SEPARATORS:
+        tok = words[j]
+        if tok == "--":
+            return None
+        if tok in code_flags:
+            return (tok, words[j + 1]) if j + 1 < len(words) else None
+        if (
+            base in _SHELL_NAMES
+            and tok.startswith("-")
+            and not tok.startswith("--")
+            and len(tok) > 2
+            and "c" in tok[1:]
+        ):
+            return (tok, words[j + 1]) if j + 1 < len(words) else None
+        if (
+            base not in _SHELL_NAMES
+            and tok.startswith("-")
+            and not tok.startswith("--")
+            and len(tok) > 2
+            and tok[:2] in code_flags
+        ):
+            return (tok[:2], tok[2:])
+        if tok.startswith("-"):
+            j += 1
+            continue
+        return None
+    return None
+
+
 def _program_positions(words: list[str]) -> set[int]:
     """Indexes of words that are programs: the first word, the first after a shell
-    separator, and the script an interpreter runs."""
+    separator, and the script an interpreter runs (skipping interpreter flags)."""
     positions: set[int] = set()
     expect = True
+    interp: str | None = None
     for i, word in enumerate(words):
         if word in SEPARATORS:
             expect = True
+            interp = None
             continue
         if expect:
             positions.add(i)
-            expect = os.path.basename(word) in INTERPRETERS
-            if expect and i + 1 < len(words) and words[i + 1].startswith("-"):
-                expect = False  # e.g. sh -c '...', python -m mod
+            base = os.path.basename(word)
+            interp = base if base in INTERPRETERS else None
+            expect = False
+            continue
+        if interp is not None:
+            if interp == "env" and (word.startswith("-") or "=" in word):
+                continue
+            if word in ("-c", "-m", "-e", "-E") or (
+                interp in _SHELL_NAMES
+                and word.startswith("-")
+                and not word.startswith("--")
+                and "c" in word[1:]
+            ):
+                interp = None
+                continue
+            if word.startswith("-"):
+                continue
+            positions.add(i)
+            base = os.path.basename(word)
+            interp = base if base in INTERPRETERS else None
     return positions
 
 
@@ -356,12 +430,9 @@ def _word_findings(
                     detail=f"{word}: {VARIABLE_PROGRAM_WARNING}",
                 )
             )
-        if (
-            index in programs
-            and os.path.basename(word) in INTERPRETERS
-            and index + 2 < len(words)
-            and words[index + 1] == "-c"
-        ):
+        inline = _interpreter_code(words, index) if index in programs else None
+        if inline is not None:
+            flag, code = inline
             # SEC-65: the code an interpreter gets as a string is scanned too
             if ("shell_string", word) not in seen:
                 seen.add(("shell_string", word))
@@ -369,10 +440,10 @@ def _word_findings(
                     Finding(
                         step_id=step_id,
                         kind="shell_string",
-                        detail=f"runs code given as a string: {os.path.basename(word)} -c",
+                        detail=f"runs code given as a string: {os.path.basename(word)} {flag}",
                     )
                 )
-            out += _word_findings(step_id, _split(words[index + 2]), seen)
+            out += _word_findings(step_id, _split(code), seen)
         name = os.path.basename(word)
         for kind, tools in (("network_tool", NETWORK_TOOLS), ("destructive", DESTRUCTIVE_TOOLS)):
             if name in tools and (kind, name) not in seen:
