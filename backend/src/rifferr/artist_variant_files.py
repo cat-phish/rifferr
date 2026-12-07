@@ -22,6 +22,7 @@ from ruamel.yaml import YAML, YAMLError
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 
 from rifferr.core.artist_variants import VariantMemory, VariantRules
+from rifferr.file_cache import FileCache
 from rifferr.profile_store import atomic_write
 
 
@@ -29,21 +30,12 @@ class VariantFileError(ValueError):
     """A rules or memory file can't be read or written."""
 
 
-_rules: dict[Path, tuple[int, VariantRules]] = {}
-
-
-def load_rules(path: Path) -> VariantRules | None:
-    """The rules in ``path`` (re-read when it changes); None when the file is missing."""
-    try:
-        stamp = path.stat().st_mtime_ns
-    except FileNotFoundError:
-        return None
-    cached = _rules.get(path)
-    if cached is not None and cached[0] == stamp:
-        return cached[1]
+def _read_rules(path: Path) -> VariantRules:
     try:
         data: Any = YAML(typ="safe").load(path.read_text(encoding="utf-8"))
-        rules = VariantRules.model_validate(data or {})
+        return VariantRules.model_validate(data or {})
+    except FileNotFoundError:
+        raise
     except (OSError, YAMLError) as exc:
         raise VariantFileError(f"artist variants file {path}: {exc}") from None
     except ValidationError as exc:
@@ -51,8 +43,17 @@ def load_rules(path: Path) -> VariantRules | None:
             f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors()
         )
         raise VariantFileError(f"artist variants file {path}: {problems}") from None
-    _rules[path] = (stamp, rules)
-    return rules
+
+
+_rules = FileCache(_read_rules)
+
+
+def load_rules(path: Path) -> VariantRules | None:
+    """The rules in ``path`` (re-read when it changes); None when the file is missing."""
+    try:
+        return _rules.get(path)
+    except FileNotFoundError:
+        return None
 
 
 def memory_path(rules_path: Path, rules: VariantRules) -> Path | None:
@@ -79,9 +80,7 @@ def _load_doc(path: Path) -> CommentedMap:
     return doc
 
 
-def load_memory(path: Path | None) -> VariantMemory:
-    if path is None:
-        return VariantMemory()
+def _read_memory(path: Path) -> VariantMemory:
     doc = _load_doc(path)
     try:
         return VariantMemory.model_validate(
@@ -89,6 +88,18 @@ def load_memory(path: Path | None) -> VariantMemory:
         )
     except ValidationError as exc:
         raise VariantFileError(f"artist variants memory {path.name}: {exc}") from None
+
+
+_memory = FileCache(_read_memory)
+
+
+def load_memory(path: Path | None) -> VariantMemory:
+    if path is None:
+        return VariantMemory()
+    try:
+        return _memory.get(path).model_copy(deep=True)  # a copy: callers may change it
+    except FileNotFoundError:
+        return VariantMemory()
 
 
 def edit_memory(
@@ -158,4 +169,5 @@ def edit_memory(
     YAML().dump(doc, out)
     path.parent.mkdir(parents=True, exist_ok=True)
     atomic_write(path, out.getvalue().encode("utf-8"))
+    _memory.forget(path)
     return lines

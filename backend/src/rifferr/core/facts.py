@@ -6,6 +6,7 @@ is derived here, so FakeBackend and BeetsBackend agree (ALBUM-FACTS-6).
 
 from __future__ import annotations
 
+import functools
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -17,8 +18,21 @@ from rifferr.core.snapshot import FieldValue
 PREFIX = "rf_"
 #: Facts in seconds, shown as m:ss (REVIEW-CONTEXT-6, Open question 1).
 DURATION_FACTS = frozenset({f"{PREFIX}length"})
+_REFERENCE = re.compile(rf"{PREFIX}\w+")
 
 Fields = Mapping[str, FieldValue]
+
+
+def referenced(text: str) -> frozenset[str]:
+    """The fact names a query or template may use. A superset (``surf_rock`` names
+    ``rf_rock``) only computes a fact more; every fact used is in it."""
+    return frozenset(_REFERENCE.findall(text))
+
+
+@functools.lru_cache(maxsize=64)
+def _joiner_pattern(joiners: tuple[str, ...]) -> re.Pattern[str]:
+    ordered = sorted(joiners, key=len, reverse=True)
+    return re.compile("|".join(re.escape(j) for j in ordered), re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -70,8 +84,7 @@ class ArtistNames:
         return out
 
     def _joiner_re(self) -> re.Pattern[str]:
-        ordered = sorted(self.joiners, key=len, reverse=True)
-        return re.compile("|".join(re.escape(j) for j in ordered), re.IGNORECASE)
+        return _joiner_pattern(self.joiners)
 
     def has_joiner(self, text: str) -> bool:
         """``text`` contains a joiner outside every known name (ALBUM-FACTS-8)."""

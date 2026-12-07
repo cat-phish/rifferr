@@ -22,6 +22,7 @@ from ruamel.yaml.comments import CommentedMap, CommentedSeq
 
 from rifferr.core.changeset import FieldName
 from rifferr.core.snapshot import FieldValue
+from rifferr.file_cache import FileCache
 from rifferr.profile_store import atomic_write
 from rifferr.tagscript.models import Action, SetAction, script_path_problem
 
@@ -90,7 +91,7 @@ def resolve_rules(profile_dir: Path, path: str, *, must_exist: bool = True) -> P
     return real
 
 
-def load_rules(path: Path) -> RulesFile:
+def _read_rules(path: Path) -> RulesFile:
     try:
         data = YAML(typ="safe").load(path.read_text(encoding="utf-8"))
         return RulesFile.model_validate(data or {})
@@ -101,6 +102,17 @@ def load_rules(path: Path) -> RulesFile:
             f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors()
         )
         raise RulesError(f"rules file {path.name}: {problems}") from None
+
+
+_rules = FileCache(_read_rules)
+
+
+def load_rules(path: Path) -> RulesFile:
+    """The rules in ``path``, parsed again only when the file changes."""
+    try:
+        return _rules.get(path)
+    except OSError as exc:  # missing or unreadable
+        raise RulesError(f"rules file {path.name}: {exc}") from None
 
 
 def substitute(value: Any, name: str, text: str) -> Any:
@@ -169,6 +181,7 @@ def append_rule(path: Path, label: str, when: str | None, target: str, value: Fi
     out = io.StringIO()
     yaml.dump(doc, out)
     atomic_write(path, out.getvalue().encode("utf-8"))
+    _rules.forget(path)
     if when is None:
         return f"{path.name}: added {label!r} to the known values"
     return f"{path.name}: added rule {label!r} for {when!r}"

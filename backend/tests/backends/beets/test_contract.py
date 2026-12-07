@@ -61,6 +61,35 @@ class TestBeetsBackendContract(BackendContract):
         with pytest.raises(QueryError):
             backend.query(Selection(album_ids=(first.id,), query="year:abc"))
 
+    def test_BACKEND_10_literal_template_skips_the_library(
+        self, backend: LibraryBackend, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Text without ``$`` or ``%`` is what beets' template engine returns anyway."""
+        ep = self.by_album(backend, "First EP")
+        texts = ["standard", "a}b,c{d", "Café & Bar", ""]
+        expected = [backend.evaluate("${album}" + t, ep).removeprefix("First EP") for t in texts]
+        monkeypatch.setattr(BeetsBackend, "library", None)  # any library use would fail
+        assert [backend.evaluate(t, ep) for t in texts] == expected
+
+
+def test_COVERS_SEARCH_2_plain_fields_match_the_backend(beets_env: BeetsEnv) -> None:
+    """A ``$field`` cover query term read from the snapshot equals beets' own result."""
+    from rifferr.steps.covers_search import DEFAULT_QUERY, album_query
+
+    backend = beets_env.backend()
+    seed(backend, [{"albumartist": "A & B", "album": "X, Y", "year": 1999, "catalognum": "C-1",
+                    "items": [{"title": "t", "track": 1}]}])  # fmt: skip
+    (album,) = backend.query(Selection())
+    fast = album_query(backend, album)
+    by_backend = {
+        name: backend.evaluate(template + "%if{,}", album)
+        for name, template in DEFAULT_QUERY.items()
+    }
+    assert fast.artist == by_backend["artist"] == "A & B"
+    assert fast.album == by_backend["album"]
+    assert fast.year == 1999
+    assert fast.catalognum == by_backend["catalognum"]
+
 
 def test_BEETS_IMPORT_11_contract_runs_for_declared_capabilities(beets_env: BeetsEnv) -> None:
     """TestBeetsBackendContract above runs the shared suite; pin what it covers."""

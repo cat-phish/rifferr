@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
+
+import pytest
 
 from rifferr.backends.base import RUN_MARKER, ImportOutcome
 from rifferr.backends.beets import BeetsBackend
@@ -128,3 +131,55 @@ def test_BEETS_IMPORT_14_library_is_not_held_between_calls(beets_env: BeetsEnv) 
     conn.execute("BEGIN EXCLUSIVE")
     conn.rollback()
     conn.close()
+
+
+def test_BEETS_IMPORT_14b_session_reuses_one_library(
+    beets_env: BeetsEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sqlite3
+    import threading
+
+    from rifferr.backends import beets as beets_backend
+    from rifferr.core.changeset import FieldChange, TargetRef
+    from tests.backends.beets.test_apply import changeset
+
+    backend = beets_env.backend()
+    run_import(backend, beets_env.inbox_album())
+    parsed: list[str] = []
+    real_parse = beets_backend._parse  # pyright: ignore[reportPrivateUsage]
+
+    def counting_parse(parts: list[str], model: Any) -> Any:
+        parsed.append(" ".join(parts))
+        return real_parse(parts, model)
+
+    monkeypatch.setattr(beets_backend, "_parse", counting_parse)
+    with backend.library() as a, backend.library() as b:
+        assert a is not b  # outside a session: one Library per call (-14)
+    with backend.session():
+        with backend.library() as first:
+            pass
+        with backend.session(), backend.library() as nested:
+            assert nested is first  # re-entrant
+        others: list[object] = []
+
+        def other_thread() -> None:
+            with backend.library() as lib:
+                others.append(lib)
+
+        thread = threading.Thread(target=other_thread)
+        thread.start()
+        thread.join()
+        assert len(others) == 1
+        assert others[0] is not first  # beets connections are per thread
+        (album,) = backend.query(Selection())
+        assert backend.matches("album:nothing", album) is backend.matches("album:nothing", album)
+        assert parsed.count("album:nothing") == 1  # parsed once per session
+        ref = TargetRef(scope="album", id=album.id)
+        backend.apply(changeset(ref, FieldChange(field="comments", new="hi")))
+        # Held but idle: another process still takes the write lock at once (-14).
+        conn = sqlite3.connect(beets_env.beetsdir / "library.db", timeout=0)
+        conn.execute("BEGIN EXCLUSIVE")
+        conn.rollback()
+        conn.close()
+    with backend.library() as after:
+        assert after is not first

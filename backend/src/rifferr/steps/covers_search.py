@@ -9,6 +9,7 @@ undoable like any tag change.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -59,6 +60,7 @@ QueryField = Literal[
     "discogs_albumid",
 ]
 #: Backend templates (beets syntax) that fill each query field by default (COVERS-SEARCH-2).
+_PLAIN_FIELD = re.compile(r"\$(\w+)")
 DEFAULT_QUERY: Final[dict[str, str]] = {
     "artist": "$albumartist",
     "album": "$album",
@@ -137,6 +139,10 @@ class CoversSearchStep:
         return self._providers
 
     async def run(self, ctx: StepContext) -> StepResult:
+        with ctx.backend.session():  # one library for the whole step (BEETS-IMPORT-14b)
+            return await self._execute(ctx)
+
+    async def _execute(self, ctx: StepContext) -> StepResult:
         params = ctx.params
         assert isinstance(params, CoversSearchParams)
         settings = ctx.profile_settings.covers if ctx.profile_settings else CoverSettings()
@@ -166,10 +172,11 @@ class CoversSearchStep:
                     break
                 label = album_label(album)
                 current = album.fields.get(ART_FIELD)
-                if params.only_missing and _has_art(album, current, params, settings):
+                looked = params.only_missing and params.local_counts and not current
+                local = _local(album, settings) if looked else None  # read the folder once
+                if params.only_missing and _has_art(current, local):
                     counts["skipped"] += 1
-                    local = None if current or not params.adopt_local else _local(album, settings)
-                    if local is None:
+                    if local is None or not params.adopt_local:
                         ctx.log(f"{label}: has art, skipped", target=album.id)
                         continue
                     path, (width, height) = local
@@ -285,17 +292,10 @@ def _local(album: AlbumSnapshot, settings: CoverSettings) -> tuple[Path, tuple[i
     return found[0] if found else None
 
 
-def _has_art(
-    album: AlbumSnapshot,
-    current: object,
-    params: CoversSearchParams,
-    settings: CoverSettings,
-) -> bool:
+def _has_art(current: object, local: tuple[Path, tuple[int, int]] | None) -> bool:
     """COVERS-SEARCH-12: art the backend knows, or (``local_counts``) an image in the
-    album folder that the ``local`` provider would offer."""
-    if current:
-        return True
-    return params.local_counts and _local(album, settings) is not None
+    album folder that the ``local`` provider would offer (``local``, looked up once)."""
+    return bool(current) or local is not None
 
 
 def build_query(
@@ -321,8 +321,11 @@ def album_query(
     COVER-PICKER-2). Raises ``QueryTemplateError``."""
     values: dict[str, object] = {"folder": album.path}
     for name, template in {**DEFAULT_QUERY, **(mapping or {})}.items():
+        plain = _PLAIN_FIELD.fullmatch(template)
+        value = album.fields.get(plain[1]) if plain else None
         try:
-            text = backend.evaluate(template, album).strip()
+            # A text field alone is its own value in beets; skip the backend round trip.
+            text = (value if isinstance(value, str) else backend.evaluate(template, album)).strip()
         except TemplateError as exc:
             raise QueryTemplateError(f"query.{name}: {exc}") from None
         if name == "year":

@@ -52,6 +52,7 @@ from rifferr.core.choices import (
     SuggestRule,
     rules_unsure,
 )
+from rifferr.core.facts import referenced
 from rifferr.core.moves import MoveSettings
 from rifferr.core.snapshot import AlbumSnapshot, FieldValue, label
 from rifferr.core.workflow.template_fields import TEMPLATE_EXTRA
@@ -354,7 +355,7 @@ def with_facts(
     """``album`` with its computed facts when ``text`` names one (ALBUM-FACTS-3)."""
     if "rf_" not in text:
         return album
-    facts = backend.album_facts(album)
+    facts = backend.album_facts(album, only=referenced(text))
     if extra_known:
         aa = _text(album.fields.get("albumartist"))
         if aa is not None and aa.strip().casefold() in extra_known:
@@ -520,6 +521,10 @@ class TagsChooseStep:
     requires = BackendCapabilities(query=True, templates=True, apply=True)
 
     async def run(self, ctx: StepContext) -> StepResult:
+        with ctx.backend.session():  # one library for the whole step (BEETS-IMPORT-14b)
+            return await self._execute(ctx)
+
+    async def _execute(self, ctx: StepContext) -> StepResult:
         params = ctx.params
         assert isinstance(params, TagsChooseParams)
         backend = ctx.backend

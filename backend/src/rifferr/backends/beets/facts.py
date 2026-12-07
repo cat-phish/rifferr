@@ -30,6 +30,7 @@ from ruamel.yaml.comments import CommentedMap, CommentedSeq
 
 from rifferr.core.facts import PREFIX, ArtistNames
 from rifferr.core.folder_facts import FolderFact
+from rifferr.file_cache import FileCache
 from rifferr.profile_store import atomic_write
 
 BUILT_IN = (
@@ -105,7 +106,15 @@ def names_path(beetsdir: Path) -> Path | None:
     return path if path.is_absolute() else beetsdir / path
 
 
-_cache: dict[Path, tuple[float, ArtistNames]] = {}
+def _read_names(path: Path) -> ArtistNames:
+    try:
+        data = YAML(typ="safe").load(path.read_text(encoding="utf-8"))
+        return ArtistNames.from_mapping(data)
+    except (YAMLError, ValueError, AttributeError) as exc:
+        raise FactsConfigError(f"artist names file {path}: {exc}") from None
+
+
+_names = FileCache(_read_names)
 
 
 def load_names(path: Path | None) -> ArtistNames:
@@ -113,19 +122,9 @@ def load_names(path: Path | None) -> ArtistNames:
     if path is None:
         return ArtistNames()
     try:
-        mtime = path.stat().st_mtime
+        return _names.get(path)
     except FileNotFoundError:
         return ArtistNames()
-    cached = _cache.get(path)
-    if cached is not None and cached[0] == mtime:
-        return cached[1]
-    try:
-        data = YAML(typ="safe").load(path.read_text(encoding="utf-8"))
-        names = ArtistNames.from_mapping(data)
-    except (YAMLError, ValueError, AttributeError) as exc:
-        raise FactsConfigError(f"artist names file {path}: {exc}") from None
-    _cache[path] = (mtime, names)
-    return names
 
 
 def add_name(path: Path, name: str) -> str:
@@ -154,7 +153,7 @@ def add_name(path: Path, name: str) -> str:
     out = io.StringIO()
     yaml.dump(doc, out)
     atomic_write(path, out.getvalue().encode("utf-8"))
-    _cache.pop(path, None)
+    _names.forget(path)
     return f"{path.name}: added {name!r} to names"
 
 
@@ -182,7 +181,7 @@ def remove_name(path: Path, name: str) -> str:
     out = io.StringIO()
     yaml.dump(doc, out)
     atomic_write(path, out.getvalue().encode("utf-8"))
-    _cache.pop(path, None)
+    _names.forget(path)
     return f"{path.name}: removed {name!r} from names"
 
 

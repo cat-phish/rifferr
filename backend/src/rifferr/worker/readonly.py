@@ -97,14 +97,15 @@ def run_preview(
         script = with_overrides(script, scope=request.scope)
     except ValueError as exc:
         return _invalid(ValidationError(source, "scope", str(exc)))
-    try:
-        # One past the limit, so preview() still knows to report truncated.
-        albums = backend.query(
-            Selection(query=request.query, scope=script.scope, limit=request.limit + 1)
-        )
-    except QueryError as exc:
-        return _invalid(ValidationError("<query>", "query", str(exc)))
-    return preview(script, albums, backend, limit=request.limit, cancelled=cancelled)
+    with backend.session():  # one library for the whole preview (BEETS-IMPORT-14b)
+        try:
+            # One past the limit, so preview() still knows to report truncated.
+            albums = backend.query(
+                Selection(query=request.query, scope=script.scope, limit=request.limit + 1)
+            )
+        except QueryError as exc:
+            return _invalid(ValidationError("<query>", "query", str(exc)))
+        return preview(script, albums, backend, limit=request.limit, cancelled=cancelled)
 
 
 def _parse[M: BaseModel](model: type[M], request: dict[str, JsonValue]) -> M:

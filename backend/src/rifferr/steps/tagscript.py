@@ -22,6 +22,7 @@ from rifferr.core.changeset import (
     TargetRef,
 )
 from rifferr.core.facts import PREFIX as FACT_PREFIX
+from rifferr.core.facts import referenced
 from rifferr.core.snapshot import AlbumSnapshot, FieldValue
 from rifferr.engine import StepContext, StepFailure, StepResult
 from rifferr.script_store import ScriptPathError, resolve_script
@@ -118,7 +119,11 @@ def _why(
         if query is None or (action.scope or script.scope) != "album":
             continue
         try:
-            facts = ctx.backend.album_facts(album) if FACT_PREFIX in query else {}
+            facts = (
+                ctx.backend.album_facts(album, only=referenced(query))
+                if FACT_PREFIX in query
+                else {}
+            )
             seen = album.model_copy(update={"fields": {**album.fields, **facts}})
             terms = ctx.backend.explain_query(query, seen)
         except Exception as exc:  # explaining is a nicety; the proposal stands
@@ -135,6 +140,10 @@ class TagScriptStep:
     requires = BackendCapabilities(query=True, templates=True, apply=True)
 
     async def run(self, ctx: StepContext) -> StepResult:
+        with ctx.backend.session():  # one library for the whole step (BEETS-IMPORT-14b)
+            return await self._execute(ctx)
+
+    async def _execute(self, ctx: StepContext) -> StepResult:
         params = ctx.params
         assert isinstance(params, TagScriptParams)
         loaded = load(ctx, params)

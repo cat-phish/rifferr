@@ -9,8 +9,9 @@ net difference between the snapshot and the working values (TAGSCRIPT-14).
 
 from __future__ import annotations
 
+import functools
 import re
-from collections.abc import Callable, Container
+from collections.abc import Callable, Collection, Container
 from dataclasses import dataclass, field
 from pathlib import PurePath
 from typing import Protocol
@@ -18,7 +19,7 @@ from typing import Protocol
 import regex
 
 from rifferr.core.changeset import TargetRef, same_value
-from rifferr.core.facts import PREFIX, ArtistNames
+from rifferr.core.facts import PREFIX, ArtistNames, referenced
 from rifferr.core.snapshot import AlbumSnapshot, FieldValue, ItemSnapshot
 from rifferr.tagscript.models import (
     PLACEHOLDER,
@@ -56,8 +57,11 @@ class Evaluator(Protocol):
 
     def album_item_fields(self) -> Container[str]: ...
 
-    def album_facts(self, album: AlbumSnapshot) -> dict[str, FieldValue]:
-        """Computed facts of ``album`` (C-ALBUM-FACTS), from its working values."""
+    def album_facts(
+        self, album: AlbumSnapshot, only: Collection[str] | None = None
+    ) -> dict[str, FieldValue]:
+        """Computed facts of ``album`` (C-ALBUM-FACTS), from its working values; at
+        least those in ``only``."""
         ...
 
     def artist_names(self) -> ArtistNames:
@@ -119,15 +123,17 @@ class _Target:
     ref: TargetRef
     snapshot: Snapshot
     fields: Fields
-    facts: Callable[[], Fields] | None = None
-    """The album's computed facts, from current working values (ALBUM-FACTS-3)."""
+    facts: Callable[[frozenset[str]], Fields] | None = None
+    """The album's computed facts named, from current working values (ALBUM-FACTS-3)."""
 
     def view(self, text: str = "") -> Snapshot:
         """The snapshot with working values; fields deleted so far are ``None``
         (absent), so the backend doesn't fall back to stored values (BACKEND-10).
         An album's facts are added when ``text`` (a query or template) names one."""
         gone: Fields = {k: None for k in self.snapshot.fields if k not in self.fields}
-        extra: Fields = self.facts() if self.facts is not None and PREFIX in text else {}
+        extra: Fields = (
+            self.facts(referenced(text)) if self.facts is not None and PREFIX in text else {}
+        )
         return self.snapshot.model_copy(update={"fields": {**gone, **self.fields, **extra}})
 
     def path(self) -> str:
@@ -232,11 +238,23 @@ def run_script(
     album_t = _Target(_ref(album), album, dict(begin[_ref(album)]))
     items = [_Target(_ref(i), i, dict(begin[_ref(i)])) for i in album.items]
 
-    def facts() -> Fields:
-        working_album = album.model_copy(
-            update={"fields": album_t.view().fields, "items": [i.view() for i in items]}
-        )
-        return ev.album_facts(working_album)
+    revision = 0  # bumped by every action that changes a working value
+    nothing: frozenset[str] = frozenset()
+    cached: tuple[int, frozenset[str], Fields] = (-1, nothing, {})
+
+    def facts(names: frozenset[str]) -> Fields:
+        """Facts are reused until a working value changes; only names not yet
+        computed for this working state are asked for."""
+        nonlocal cached
+        at, known, values = cached if cached[0] == revision else (revision, nothing, {})
+        missing = names - known
+        if missing:
+            working_album = album.model_copy(
+                update={"fields": album_t.view().fields, "items": [i.view() for i in items]}
+            )
+            values = {**values, **ev.album_facts(working_album, only=missing)}
+        cached = (at, known | missing, values)
+        return values
 
     album_t.facts = facts
     shared = ev.album_item_fields()
@@ -260,6 +278,8 @@ def run_script(
                     index, action_label(action, index), target.ref, exc.field, str(exc)
                 )
                 return result
+            if changed:
+                revision += 1
             for name in changed:
                 result.hits.setdefault((target.ref, name), []).append(index)
             if target is album_t:
@@ -455,7 +475,7 @@ def _replacer(spec: ReplaceSpec) -> Callable[[str], str]:
         find = spec.find
         return lambda text: text.replace(find, spec.with_)
     source = spec.regex or ""
-    pattern = regex.compile(source, spec.re_flags())
+    pattern = _compiled(source, spec.re_flags())
 
     def swap(text: str) -> str:
         try:
@@ -470,6 +490,12 @@ def _replacer(spec: ReplaceSpec) -> Callable[[str], str]:
 
 REGEX_TIMEOUT = 0.5
 """Seconds one script regex or file-name pattern may spend on one value (SEC-124)."""
+
+
+@functools.lru_cache(maxsize=256)
+def _compiled(source: str, flags: int) -> regex.Pattern[str]:
+    """A script's regex, compiled once per process, not once per value."""
+    return regex.compile(source, flags)
 
 
 def split_values(value: str | list[str], by: str, *, strip: bool) -> list[str]:
@@ -550,8 +576,8 @@ def _source_text(path: str, source: str) -> str:
     return p.name if source == "name" else p.stem
 
 
-def match_filename(pattern: str, text: str) -> dict[str, str] | None:
-    """Placeholder values when ``text`` matches ``pattern`` exactly (TAGSCRIPT-11)."""
+@functools.lru_cache(maxsize=256)
+def _filename_regex(pattern: str) -> regex.Pattern[str]:
     source = ""
     pos = 0
     for m in PLACEHOLDER.finditer(pattern):
@@ -559,8 +585,13 @@ def match_filename(pattern: str, text: str) -> dict[str, str] | None:
         source += f"(?P<{m['braced'] or m['bare']}>.+?)"
         pos = m.end()
     source += re.escape(pattern[pos:])
+    return regex.compile(source, regex.S)
+
+
+def match_filename(pattern: str, text: str) -> dict[str, str] | None:
+    """Placeholder values when ``text`` matches ``pattern`` exactly (TAGSCRIPT-11)."""
     try:
-        found = regex.fullmatch(source, text, regex.S, timeout=REGEX_TIMEOUT)
+        found = _filename_regex(pattern).fullmatch(text, timeout=REGEX_TIMEOUT)
     except TimeoutError:
         raise _ActionError(
             None, f"{pattern!r} took longer than {REGEX_TIMEOUT} s on a name"

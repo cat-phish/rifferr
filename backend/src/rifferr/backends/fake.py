@@ -43,7 +43,8 @@ import posixpath
 import re
 import shlex
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
@@ -403,6 +404,10 @@ class FakeBackend:
 
     # -- protocol ------------------------------------------------------------
 
+    def session(self) -> AbstractContextManager[None]:
+        """Nothing is opened per call (BEETS-IMPORT-14b)."""
+        return nullcontext()
+
     def query(self, selection: Selection) -> list[AlbumSnapshot]:
         self._need("query")
         terms = parse_query(selection.query)
@@ -719,8 +724,11 @@ class FakeBackend:
     def album_item_fields(self) -> SharedFields:
         return SharedFields(include=self.inherited_fields, exclude=frozenset({"id", "path"}))
 
-    def album_facts(self, album: AlbumSnapshot) -> dict[str, FieldValue]:
-        """C-ALBUM-FACTS over the snapshot; ``fact_queries`` are the named counts."""
+    def album_facts(
+        self, album: AlbumSnapshot, only: Collection[str] | None = None
+    ) -> dict[str, FieldValue]:
+        """C-ALBUM-FACTS over the snapshot; ``fact_queries`` are the named counts. All
+        facts are cheap here, so ``only`` is not needed."""
         counts = {
             name: sum(1 for item in album.items if self.matches(query, item))
             for name, query in self.fact_queries.items()

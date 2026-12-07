@@ -80,10 +80,14 @@ class ActionBase(BaseModel, frozen=True):
 
 As implemented (2026-11-23; pure `rifferr.core.facts`, beets config in
 `rifferr.backends.beets.facts`):
-- `LibraryBackend.album_facts(album)` and `artist_names()`; the tag-script `Evaluator` gained
-  `album_facts`. The evaluator adds an album's facts to the album target's working values only
-  when a `when` query or template names `rf_`, and recomputes them each time from the current
-  working values (ALBUM-FACTS-3). Item targets don't see them.
+- `LibraryBackend.album_facts(album, only=None)` and `artist_names()`; the tag-script
+  `Evaluator` gained `album_facts`. The evaluator adds an album's facts to the album target's
+  working values only when a `when` query or template names `rf_`, and computes them from the
+  current working values (ALBUM-FACTS-3). Item targets don't see them.
+- (2026-12-06, PR 1.3) `only` holds the fact names the query or template uses
+  (`core.facts.referenced`). The beets backend then skips the item-count queries, folder facts
+  and artist-variant lookup it doesn't name; the built-in facts are always computed. Within one
+  script run, facts are reused until an action changes a working value.
 - Facts exist only where Rifferr evaluates: tag scripts (and `tags.choose`). They are not
   `album_template_fields`, so `beet` subprocesses and `library.move` path formats don't see
   them (a getter on a stored album couldn't see working values).
