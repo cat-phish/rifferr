@@ -109,13 +109,16 @@ class LibraryEditionsStep:
         selected: dict[str, str] = {}
         if not groups:
             ctx.log("no duplicate groups")
+        # Every group's albums in one backend read, not one per group.
+        candidates = sorted({e.album_id for g in groups for e in g.entries}, key=_id_order)
+        library = {a.id: a for a in ctx.library_albums(candidates)}
         for n, group in enumerate(groups, start=1):
             if ctx.cancelled:
                 ctx.log("cancelled", stream="error")
                 break
             ctx.emit("run.step.progress", done=n - 1, total=len(groups))
             try:
-                await self._group(ctx, params, rules, group, counts, selected)
+                await self._group(ctx, params, rules, group, library, counts, selected)
             except Exception as exc:  # one group's trouble is a warning (LIBRARY-EDITIONS-6)
                 counts["warnings"] += 1
                 ctx.log(f"{group.key}: {type(exc).__name__}: {exc}", stream="error")
@@ -145,11 +148,12 @@ class LibraryEditionsStep:
         params: EditionsParams,
         rules: EditionRules,
         group: DuplicateGroup,
+        library: dict[str, AlbumSnapshot],
         counts: dict[str, int],
         selected: dict[str, str],
     ) -> None:
         ids = sorted({e.album_id for e in group.entries}, key=_id_order)
-        albums = {a.id: a for a in ctx.library_albums(ids)}
+        albums = {i: library[i] for i in ids if i in library}
         copies = [ctx.backend.edition_facts(albums[i], rules) for i in ids if i in albums]
         if len(copies) < 2:
             counts["skipped"] += 1

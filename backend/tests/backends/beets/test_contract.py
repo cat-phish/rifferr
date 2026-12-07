@@ -4,10 +4,12 @@ from typing import Any
 
 import pytest
 
-from rifferr.backends.base import LibraryBackend
+import rifferr.backends.beets as beets_backend
+from rifferr.backends.base import LibraryBackend, QueryError
 from rifferr.backends.beets import BeetsBackend
 from rifferr.core.changeset import FieldChange, TargetRef
 from rifferr.core.covers import ART_FIELD
+from rifferr.core.selection import Selection
 from tests.backends.beets.conftest import BeetsEnv, seed
 from tests.backends.contract import BackendContract, changeset
 
@@ -36,6 +38,28 @@ class TestBeetsBackendContract(BackendContract):
         sha = self.store_image(backend, b"\xff\xd8\xff\xe0 contract image")
         problems = backend.check(changeset((ref, [FieldChange(field=ART_FIELD, new=sha)])))
         assert [p.message for p in problems] == ["the album's folder doesn't exist"]
+
+    @pytest.mark.parametrize("cap", [10_000, 0], ids=["sql", "python"])
+    def test_BACKEND_5_album_id_limits_in_sql_or_python_agree(
+        self, backend: LibraryBackend, monkeypatch: pytest.MonkeyPatch, cap: int
+    ) -> None:
+        """Album id limits go into beets' SQL query; sets over the cap are filtered in Python.
+        Either way the query's own sort word and value errors behave as without limits."""
+        monkeypatch.setattr(beets_backend, "_MAX_SQL_IDS", cap)
+        first, second = self.by_album(backend, "First EP"), self.by_album(backend, "Second (EP)")
+        names = lambda sel: [a.fields["album"] for a in backend.query(sel)]  # noqa: E731
+        assert names(Selection(album_ids=(first.id, second.id), query="year-")) == [
+            "Second (EP)",
+            "First EP",
+        ]
+        assert names(Selection(exclude_album_ids=(first.id,), query="year-")) == [
+            "Long Player",
+            "Second (EP)",
+        ]
+        (album,) = backend.query(Selection(scope="item", query="title:one", album_ids=(first.id,)))
+        assert [i.fields["title"] for i in album.items] == [first.items[0].fields["title"]]
+        with pytest.raises(QueryError):
+            backend.query(Selection(album_ids=(first.id,), query="year:abc"))
 
 
 def test_BEETS_IMPORT_11_contract_runs_for_declared_capabilities(beets_env: BeetsEnv) -> None:

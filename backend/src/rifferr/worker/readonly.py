@@ -98,7 +98,10 @@ def run_preview(
     except ValueError as exc:
         return _invalid(ValidationError(source, "scope", str(exc)))
     try:
-        albums = backend.query(Selection(query=request.query, scope=script.scope))
+        # One past the limit, so preview() still knows to report truncated.
+        albums = backend.query(
+            Selection(query=request.query, scope=script.scope, limit=request.limit + 1)
+        )
     except QueryError as exc:
         return _invalid(ValidationError("<query>", "query", str(exc)))
     return preview(script, albums, backend, limit=request.limit, cancelled=cancelled)
