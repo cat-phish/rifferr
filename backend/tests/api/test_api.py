@@ -362,6 +362,41 @@ async def test_API_8_idle_stream_sends_keepalive_comments(api: Api) -> None:
     assert KEEPALIVE == 15.0
 
 
+async def test_API_8_backfill_streams_in_paginated_chunks(
+    api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sse, "BACKFILL_BATCH", 3)
+    db, hub = api.state.db, api.state.hub
+    for seq in range(1, 8):
+        db.append_event(_event("paged", seq, "run.step.log"))
+    db.append_event(_event("paged", 8, "run.finished"))
+
+    calls: list[tuple[int, int | None]] = []
+    real_events_since = db.events_since
+
+    def tracked(
+        run_id: str, seq: int, types: Any = None, *, limit: int | None = None
+    ) -> list[Event]:
+        calls.append((seq, limit))
+        return real_events_since(run_id, seq, types, limit=limit)
+
+    monkeypatch.setattr(db, "events_since", tracked)
+    messages = [m async for m in sse.run_events(api.state, "paged", 0)]
+    assert [m.split("\n")[0] for m in messages] == [f"id: {i}" for i in range(1, 9)]
+    assert calls == [(0, 3), (3, 3), (6, 3)]
+
+    # Exact multiple of BACKFILL_BATCH transitions cleanly into live events without duplicates.
+    for seq in range(1, 7):
+        db.append_event(_event("exact", seq, "run.step.log"))
+    stream = sse.run_events(api.state, "exact", 0)
+    replayed = [await anext(stream) for _ in range(6)]
+    assert [m.split("\n")[0] for m in replayed] == [f"id: {i}" for i in range(1, 7)]
+    hub.publish(_event("exact", 6, "run.step.log"))  # duplicate of last replayed
+    hub.publish(_event("exact", 7, "run.finished"))
+    rest = [m async for m in stream]
+    assert [m.split("\n")[0] for m in rest] == ["id: 7"]
+
+
 # -- API-9: dashboard SSE --------------------------------------------------------------------------
 
 

@@ -186,6 +186,22 @@ def test_events_since_filters_by_types_and_uses_index(tmp_path: Path) -> None:
     assert "events_run_type_seq" in plan
 
 
+def test_events_since_limit(tmp_path: Path) -> None:
+    db = AppDB(tmp_path / "a.db")
+    now = datetime(2026, 11, 11, tzinfo=UTC)
+    db.append_events(
+        [
+            Event(seq=i, ts=now, run_id="r", type="run.step.log" if i % 2 else "run.step.started")
+            for i in range(1, 9)
+        ]
+    )
+    assert [e.seq for e in db.events_since("r", 0, limit=3)] == [1, 2, 3]
+    assert [e.seq for e in db.events_since("r", 3, limit=3)] == [4, 5, 6]
+    assert [e.seq for e in db.events_since("r", 6, limit=3)] == [7, 8]
+    assert [e.seq for e in db.events_since("r", 8, limit=3)] == []
+    assert [e.seq for e in db.events_since("r", 0, types=("run.step.started",), limit=2)] == [2, 4]
+
+
 def test_changesets_for_run_page_and_batch_decisions(tmp_path: Path) -> None:
     db = AppDB(tmp_path / "a.db")
     store = AppChangeSets(db)

@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncGenerator
 
 from rifferr.api.state import ServerState
 from rifferr.engine import Event
 
 STREAM_HEADERS = {"cache-control": "no-cache", "x-accel-buffering": "no"}
+BACKFILL_BATCH = 500
 
 
 def format_event(event: Event) -> str:
@@ -19,11 +21,18 @@ async def run_events(state: ServerState, run_id: str, after: int) -> AsyncGenera
     queue = state.hub.subscribe(run_id)  # before replay, so nothing slips between the two
     try:
         last = after
-        for event in state.db.events_since(run_id, after):
-            yield format_event(event)
-            last = event.seq
-            if event.type == "run.finished":
-                return
+        while not state.hub.closed:
+            batch = state.db.events_since(run_id, last, limit=BACKFILL_BATCH)
+            if not batch:
+                break
+            for event in batch:
+                yield format_event(event)
+                last = event.seq
+                if event.type == "run.finished":
+                    return
+            if len(batch) < BACKFILL_BATCH:
+                break
+            await asyncio.sleep(0)
         while True:
             try:
                 event = await state.hub.next(queue, state.keepalive)

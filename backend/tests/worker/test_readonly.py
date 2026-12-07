@@ -455,3 +455,96 @@ async def test_WORKER_11_oversized_line_drops_the_worker(
         assert sup.worker_pid("main") is None
     finally:
         await sup.shutdown()
+
+
+async def test_WORKER_11_slow_preview_does_not_block_fast_reads(profile: Profile) -> None:
+    import threading
+
+    entered = threading.Event()
+    release = threading.Event()
+
+    class GatedFake(FakeBackend):
+        def evaluate(self, template: str, target: Any) -> str:
+            entered.set()
+            release.wait(timeout=5.0)
+            return super().evaluate(template, target)
+
+    fb = GatedFake()
+    fb.add_album(
+        {
+            "albumartist": "Band",
+            "album": "Album 0",
+            "albumtype": "ep",
+            "items": [{"title": "a/b", "track": 1}],
+        }
+    )
+    album_id = fb.query(Selection())[0].id
+    sent: list[WorkerMessage] = []
+    worker = ReadOnlyWorker(profile, fb.read_only_view(), sent.append, max_heavy=2, max_fast=4)
+    queue: asyncio.Queue[WorkerCommand | None] = asyncio.Queue()
+    task = asyncio.create_task(worker.serve(queue))
+    try:
+        # Saturate the heavy lane (2 running + 1 queued).
+        for rid in ("slow-1", "slow-2", "slow-3"):
+            queue.put_nowait(
+                WorkerCommand(
+                    kind="request",
+                    profile="main",
+                    request_id=rid,
+                    request={"kind": "tagscript.preview", "payload": {"script_text": EP}},
+                )
+            )
+        await asyncio.to_thread(entered.wait, 5.0)
+        assert entered.is_set()
+
+        # Fast-lane reads answer immediately even while the heavy lane is full.
+        queue.put_nowait(
+            WorkerCommand(
+                kind="request",
+                profile="main",
+                request_id="art-1",
+                request={"kind": "albums.art", "payload": {"album_id": album_id}},
+            )
+        )
+        queue.put_nowait(
+            WorkerCommand(
+                kind="request",
+                profile="main",
+                request_id="lib-1",
+                request={"kind": "library.query", "payload": {}},
+            )
+        )
+        # Cancelling a queued heavy request answers cancelled right away.
+        queue.put_nowait(WorkerCommand(kind="cancel_request", profile="main", request_id="slow-3"))
+        # Cancelling a running heavy request marks it cancelled once released.
+        queue.put_nowait(WorkerCommand(kind="cancel_request", profile="main", request_id="slow-2"))
+
+        async def fast_answered() -> None:
+            while not {"art-1", "lib-1", "slow-3"}.issubset(
+                {m.request_id for m in sent if m.kind == "response"}
+            ):
+                await asyncio.sleep(0.01)
+
+        await asyncio.wait_for(fast_answered(), 2.0)
+        by_id = {m.request_id: m for m in sent if m.kind == "response"}
+        assert "slow-1" not in by_id
+        assert by_id["art-1"].result is not None
+        assert by_id["lib-1"].result is not None
+        assert by_id["slow-3"].error_code == "cancelled"
+
+        release.set()
+
+        async def all_answered() -> None:
+            while not {"slow-1", "slow-2"}.issubset(
+                {m.request_id for m in sent if m.kind == "response"}
+            ):
+                await asyncio.sleep(0.01)
+
+        await asyncio.wait_for(all_answered(), 5.0)
+        by_id = {m.request_id: m for m in sent if m.kind == "response"}
+        assert by_id["slow-1"].result is not None
+        assert by_id["slow-2"].error_code == "cancelled"
+    finally:
+        release.set()
+        queue.put_nowait(None)
+        await asyncio.wait_for(task, 5.0)

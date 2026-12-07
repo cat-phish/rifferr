@@ -717,7 +717,12 @@ class AppDB:
         return int(row[0])
 
     def events_since(
-        self, run_id: str, seq: int, types: Collection[str] | None = None
+        self,
+        run_id: str,
+        seq: int,
+        types: Collection[str] | None = None,
+        *,
+        limit: int | None = None,
     ) -> list[Event]:
         if types is not None:
             wanted = list(types)
@@ -731,6 +736,13 @@ class AppDB:
                 (run_id, *wanted, seq),
             ).fetchall()
             rows.sort(key=lambda r: int(r["seq"]))
+            if limit is not None:
+                rows = rows[:limit]
+        elif limit is not None:
+            rows = self._conn.execute(
+                "SELECT * FROM events WHERE run_id = ? AND seq > ? ORDER BY seq LIMIT ?",
+                (run_id, seq, limit),
+            ).fetchall()
         else:
             rows = self._conn.execute(
                 "SELECT * FROM events WHERE run_id = ? AND seq > ? ORDER BY seq", (run_id, seq)

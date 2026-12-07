@@ -99,6 +99,10 @@ class EventHub:
         would otherwise keep its connection, and with it the shutdown, waiting forever."""
         self._closed.set()
 
+    @property
+    def closed(self) -> bool:
+        return self._closed.is_set()
+
     async def next(self, queue: asyncio.Queue[Event], timeout: float) -> Event | None:
         """The next event on ``queue``, or ``None`` once the hub is closed. Raises
         ``TimeoutError`` if neither happens within ``timeout`` seconds."""

@@ -164,3 +164,35 @@ async def test_READ_ORDER_1_3_preview_superseded_by_seq_not_arrival(
     assert (await newest).status_code == 200
     r = await api.client.post(url, json={"script_text": EP, "seq": -1})
     assert r.status_code == 400
+
+
+async def test_WORKER_11_slow_preview_does_not_block_art_and_library_routes(
+    api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("RIFFERR_TEST_EVAL_DELAY", "0.4")
+    monkeypatch.setenv("RIFFERR_TEST_ALBUMS", "6")
+    preview_task = asyncio.create_task(
+        api.client.post("/api/profiles/main/tagscript/preview", json={"script_text": EP})
+    )
+    while api.state.previews.worker_pid("main") is None:
+        await asyncio.sleep(0.05)
+    await asyncio.sleep(0.3)
+    assert not preview_task.done()
+
+    # While tagscript.preview is still running (~2.4 s), library browse and album art
+    # round-trip through the same read-only worker without waiting for it.
+    lib_resp, art_resp = await asyncio.wait_for(
+        asyncio.gather(
+            api.client.get("/api/profiles/main/library"),
+            api.client.get("/api/albums/album:1/art", params={"profile": "main"}),
+        ),
+        timeout=1.5,
+    )
+    assert lib_resp.status_code == 200
+    assert lib_resp.json()["matched"] == 6
+    assert art_resp.status_code == 404  # fake album has no cover, proving albums.art answered
+    assert not preview_task.done()
+
+    preview_resp = await asyncio.wait_for(preview_task, timeout=10.0)
+    assert preview_resp.status_code == 200
+    assert preview_resp.json()["albums"] == 6

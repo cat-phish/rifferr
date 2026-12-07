@@ -128,7 +128,7 @@ async def create_run(body: RunCreate, state: State) -> RunCreated:
     # the form left it blank) so triggers see the run and never overlap it.
     recorded = body.input or _default_input(c.workflow, profile.vars)
     if state.triggers is not None and recorded:
-        state.triggers.remember_manual(body.profile, body.workflow, recorded, run_id)
+        await state.triggers.remember_manual_async(body.profile, body.workflow, recorded, run_id)
     return RunCreated(id=run_id)
 
 

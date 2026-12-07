@@ -2,8 +2,9 @@
 
 ``python -m rifferr.worker --profile P --read-only``. It opens the backend
 read-only (BACKEND-13), takes no run, apply or undo jobs and never touches the
-job table. Requests arrive as ``request`` commands and are answered, one at a
-time, with ``response`` messages; ``cancel_request`` stops one early.
+job table. Requests arrive as ``request`` commands and are answered with
+``response`` messages across bounded concurrent fast and heavy lanes;
+``cancel_request`` stops one early.
 """
 
 from __future__ import annotations
@@ -115,10 +116,27 @@ def _parse[M: BaseModel](model: type[M], request: dict[str, JsonValue]) -> M:
         raise RequestFailed("bad_request", str(exc)) from None
 
 
+#: Full-library or template-heavy scans run in their own bounded lane so they never
+#: starve fast cover/browse/review lookups.
+HEAVY_KINDS = frozenset(
+    {
+        "tagscript.preview",
+        "library.duplicates",
+        "library.path_drift",
+        "library.prune_scan",
+    }
+)
+#: Rules-file mutations serialize through a lock so concurrent edits cannot race on disk.
+RULES_WRITE_KINDS = frozenset({"names.add", "names.remove", "variants.forget"})
+DEFAULT_MAX_FAST = 4
+DEFAULT_MAX_HEAVY = 2
+
+
 @dataclass
 class _Pending:
     id: str
     request: dict[str, JsonValue]
+    heavy: bool = False
     cancel: threading.Event = field(default_factory=threading.Event)
 
 
@@ -130,6 +148,8 @@ class ReadOnlyWorker:
         send: Send,
         *,
         idle_timeout: float | None = None,
+        max_fast: int = DEFAULT_MAX_FAST,
+        max_heavy: int = DEFAULT_MAX_HEAVY,
     ) -> None:
         if backend.capabilities.apply or backend.capabilities.import_:
             raise ValueError("the read-only worker needs a backend opened read-only")
@@ -137,39 +157,61 @@ class ReadOnlyWorker:
         self.backend = backend
         self.send = send
         self.idle_timeout = idle_timeout
-        self._queue: list[_Pending] = []
-        self._current: _Pending | None = None
+        self.max_fast = max(1, max_fast)
+        self.max_heavy = max(1, max_heavy)
+        self._fast_queue: list[_Pending] = []
+        self._heavy_queue: list[_Pending] = []
+        self._active: dict[asyncio.Task[None], _Pending] = {}
+        self._fast_active = 0
+        self._heavy_active = 0
+        self._rules_lock = threading.Lock()
+
+    def _start_ready(self) -> None:
+        while self._fast_queue and self._fast_active < self.max_fast:
+            pending = self._fast_queue.pop(0)
+            self._fast_active += 1
+            self._active[asyncio.create_task(self._answer(pending))] = pending
+        while self._heavy_queue and self._heavy_active < self.max_heavy:
+            pending = self._heavy_queue.pop(0)
+            self._heavy_active += 1
+            self._active[asyncio.create_task(self._answer(pending))] = pending
 
     async def serve(self, commands: Commands) -> None:
         """Answer requests until stopped, the server goes away, or idle too long."""
         loop = asyncio.get_running_loop()
         self.send(WorkerMessage(kind="ready"))
-        task: asyncio.Task[None] | None = None
         idle_since = loop.time()
         get: asyncio.Future[WorkerCommand | None] = asyncio.ensure_future(commands.get())
         stopping = False
         try:
             while True:
-                if task is None and self._queue and not stopping:
-                    self._current = self._queue.pop(0)
-                    task = asyncio.create_task(self._answer(self._current))
-                if task is None and stopping:
+                if not stopping:
+                    self._start_ready()
+                if not self._active and stopping:
                     return
                 timeout = None
-                if task is None and not self._queue and self.idle_timeout is not None:
+                if (
+                    not self._active
+                    and not self._fast_queue
+                    and not self._heavy_queue
+                    and self.idle_timeout is not None
+                ):
                     timeout = max(0.0, idle_since + self.idle_timeout - loop.time())
-                waiting: set[asyncio.Future[object]] = {get}  # type: ignore[arg-type]
-                if task is not None:
-                    waiting.add(task)  # type: ignore[arg-type]
+                waiting: set[asyncio.Future[object]] = {get, *self._active}  # type: ignore[arg-type]
                 done, _ = await asyncio.wait(
                     waiting, timeout=timeout, return_when=asyncio.FIRST_COMPLETED
                 )
                 if not done:
                     log.info("read-only worker idle for %s s, exiting", self.idle_timeout)
                     return
-                if task is not None and task in done:
-                    task = None
-                    self._current = None
+                finished = [t for t in list(self._active) if t in done]
+                for task in finished:
+                    pending = self._active.pop(task)
+                    if pending.heavy:
+                        self._heavy_active -= 1
+                    else:
+                        self._fast_active -= 1
+                if finished:
                     idle_since = loop.time()
                 if get in done:
                     command = get.result()
@@ -177,29 +219,37 @@ class ReadOnlyWorker:
                     stopping = self._handle(command) or stopping
         finally:
             get.cancel()
-            if self._current is not None:
-                self._current.cancel.set()
-            if task is not None:
+            for pending in self._active.values():
+                pending.cancel.set()
+            for task in list(self._active):
                 with contextlib.suppress(asyncio.CancelledError):
                     await task
+            self._active.clear()
+            self._fast_active = 0
+            self._heavy_active = 0
 
     def _handle(self, command: WorkerCommand | None) -> bool:
         if command is None or command.kind == "stop":
-            for p in [*self._queue, *([self._current] if self._current else [])]:
+            for p in (*self._fast_queue, *self._heavy_queue, *self._active.values()):
                 p.cancel.set()
             return True
         if command.profile != self.profile.name:
             self._error(f"read-only worker for '{self.profile.name}' refused '{command.profile}'")
             return False
         if command.kind == "request" and command.request_id is not None:
-            self._queue.append(_Pending(command.request_id, dict(command.request or {})))
+            req = dict(command.request or {})
+            heavy = req.get("kind") in HEAVY_KINDS
+            pending = _Pending(command.request_id, req, heavy=heavy)
+            (self._heavy_queue if heavy else self._fast_queue).append(pending)
         elif command.kind == "cancel_request":
-            for p in list(self._queue):
+            for queue in (self._fast_queue, self._heavy_queue):
+                for p in list(queue):
+                    if p.id == command.request_id:
+                        queue.remove(p)
+                        self._reply(p.id, error=("cancelled", "cancelled"))
+            for p in self._active.values():
                 if p.id == command.request_id:
-                    self._queue.remove(p)
-                    self._reply(p.id, error=("cancelled", "cancelled"))
-            if self._current is not None and self._current.id == command.request_id:
-                self._current.cancel.set()
+                    p.cancel.set()
         elif command.kind in ("start_run", "cancel_run"):
             self._error("the read-only worker takes no run, apply or undo jobs")
         return False
@@ -275,8 +325,14 @@ class ReadOnlyWorker:
         if kind == "albums.cover_query":  # F-COVER-PICKER COVER-PICKER-2, -14
             return album_cover_query(self.backend, request)
         if kind in ("names.list", "names.add", "names.remove"):  # ALBUM-FACTS-7a
+            if kind in RULES_WRITE_KINDS:
+                with self._rules_lock:
+                    return artist_names(self.backend, kind, request)
             return artist_names(self.backend, kind, request)
         if kind in ("variants.memory", "variants.forget"):  # ARTIST-VARIANTS-15
+            if kind in RULES_WRITE_KINDS:
+                with self._rules_lock:
+                    return variant_memory(self.backend, kind, request)
             return variant_memory(self.backend, kind, request)
         if kind == "library.stats":  # LIBRARY-HUB-4
             return library_stats(self.backend, request)

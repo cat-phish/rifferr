@@ -180,6 +180,30 @@ def _list_inputs(root: Path, limit: int) -> tuple[list[tuple[str, bool, str | No
     return entries, max(0, len(names) - limit)
 
 
+def _dir_fingerprint(input_path: str) -> str | None:
+    path = Path(input_path)
+    return fs.input_fingerprint(path) if path.is_dir() else None
+
+
+def _watch_entries(root: Path) -> list[str]:
+    return [
+        entry.name
+        for entry in sorted(root.iterdir())
+        if entry.is_dir() and fs.is_inside_entry(root, entry.name)
+    ]
+
+
+@dataclass(frozen=True)
+class _ScannedWorkflow:
+    profile: str
+    name: str
+    path: Path
+    paths: tuple[Path, ...]
+    text: str
+    sha: str
+    calls: Calls | None
+
+
 @dataclass(frozen=True)
 class InboxItem:
     path: str
@@ -240,8 +264,10 @@ class TriggerManager:
         self.armed: dict[tuple[str, str], Armed] = {}
         self._loop_task: asyncio.Task[None] | None = None
         self._fire_lock = asyncio.Lock()
+        self._reconcile_lock = asyncio.Lock()
         self._stopping = False
         self._parsed: dict[tuple[str, str], tuple[str, Workflow | None]] = {}
+        self._file_cache: dict[Path, tuple[tuple[int, int, int, int], str, str]] = {}
 
     # -- lifecycle ---------------------------------------------------------------------
 
@@ -279,35 +305,79 @@ class TriggerManager:
                     files.setdefault(f.stem, []).append(f)
         return files
 
-    async def reconcile(self) -> None:
-        """Re-arm every workflow whose file, trust or retry time changed (TRIGGERS-1)."""
-        if self._stopping:
-            return
-        seen: set[tuple[str, str]] = set()
+    def _read_workflow_cached(self, path: Path) -> tuple[str, str]:
+        """Read and hash ``path``, reusing the last result while ``(mtime_ns, ctime_ns,
+        size, ino)`` is unchanged."""
+        try:
+            st = path.stat()
+        except OSError:
+            self._file_cache.pop(path, None)
+            raise
+        stamp = (st.st_mtime_ns, st.st_ctime_ns, st.st_size, st.st_ino)
+        cached = self._file_cache.get(path)
+        if cached is not None and cached[0] == stamp:
+            return cached[1], cached[2]
+        try:
+            text, sha = read_workflow_file(path)
+        except (OSError, WorkflowFileError):
+            self._file_cache.pop(path, None)
+            raise
+        self._file_cache[path] = (stamp, text, sha)
+        return text, sha
+
+    def _scan_workflows(self) -> list[_ScannedWorkflow]:
+        """Filesystem pass for :meth:`reconcile` (run off the event loop)."""
+        out: list[_ScannedWorkflow] = []
+        seen_keys: set[tuple[str, str]] = set()
+        seen_paths: set[Path] = set()
         for profile_name in list_profiles(self.config_root):
             for name, paths in self._workflow_files(profile_name).items():
                 key = (profile_name, name)
-                seen.add(key)
+                seen_keys.add(key)
                 path = paths[0]
+                seen_paths.add(path)
                 try:
-                    text, sha = read_workflow_file(path)
+                    text, sha = self._read_workflow_cached(path)
                 except (OSError, WorkflowFileError) as exc:
                     text, sha = "", f"error:{exc}"
                 ambiguous = len(paths) > 1
                 if ambiguous:
                     sha = "ambiguous:" + ",".join(p.name for p in paths)
                 calls = None if ambiguous or not text else self._read_calls(key, path, sha, text)
+                out.append(
+                    _ScannedWorkflow(profile_name, name, path, tuple(paths), text, sha, calls)
+                )
+        for key in [k for k in self._parsed if k not in seen_keys]:
+            del self._parsed[key]
+        for cached_path in [p for p in self._file_cache if p not in seen_paths]:
+            del self._file_cache[cached_path]
+        return out
+
+    async def reconcile(self) -> None:
+        """Re-arm every workflow whose file, trust or retry time changed (TRIGGERS-1)."""
+        async with self._reconcile_lock:
+            if self._stopping:
+                return
+            scanned = await asyncio.to_thread(self._scan_workflows)
+            if self._stopping:
+                return
+            seen: set[tuple[str, str]] = set()
+            for item in scanned:
+                key = (item.profile, item.name)
+                seen.add(key)
+                ambiguous = len(item.paths) > 1
+                sha = item.sha
                 trusted = (  # SEC-61, SUBWORKFLOW-13: the file and every file it calls
                     not ambiguous
-                    and self.db.is_trusted(sha, profile_name)
-                    and all(c.trusted for c in called_trust(self.db, calls, profile_name))
+                    and self.db.is_trusted(sha, item.profile)
+                    and all(c.trusted for c in called_trust(self.db, item.calls, item.profile))
                 )
-                if calls is not None:
-                    sha = _calls_digest(sha, calls)
+                if item.calls is not None:
+                    sha = _calls_digest(sha, item.calls)
                 old = self.armed.get(key)
                 retry_at = old.retry_at if old is not None else None
                 due = retry_at is not None and self.monotonic() >= retry_at
-                paused = self.store.is_paused(profile_name, name)
+                paused = self.store.is_paused(item.profile, item.name)
                 if (
                     old
                     and old.sha256 == sha
@@ -319,16 +389,21 @@ class TriggerManager:
                 if old is not None:
                     await self._disarm(old)
                 armed = Armed(
-                    profile_name, name, path, sha, text, calls, trusted=trusted, paused=paused
+                    item.profile,
+                    item.name,
+                    item.path,
+                    sha,
+                    item.text,
+                    item.calls,
+                    trusted=trusted,
+                    paused=paused,
                 )
                 if ambiguous:
-                    armed.error = f"'{name}' matches {', '.join(p.name for p in paths)}"
+                    armed.error = f"'{item.name}' matches {', '.join(p.name for p in item.paths)}"
                 self.armed[key] = armed
                 await self._arm(armed)
-        for key in [k for k in self.armed if k not in seen]:
-            await self._disarm(self.armed.pop(key))
-        for key in [k for k in self._parsed if k not in seen]:
-            del self._parsed[key]
+            for key in [k for k in self.armed if k not in seen]:
+                await self._disarm(self.armed.pop(key))
 
     def _read_calls(self, key: tuple[str, str], path: Path, sha: str, text: str) -> Calls | None:
         """The files the workflow calls, read now (SEC-61); ``None`` when it calls none.
@@ -455,10 +530,9 @@ class TriggerManager:
         armed.tracker = tracker
         now = self.monotonic()
         armed.scanned = set()
-        for entry in sorted(path.iterdir()):  # TRIGGERS-11: start-up scan
-            if entry.is_dir() and fs.is_inside_entry(path, entry.name):
-                tracker.touch(entry.name, now)
-                armed.scanned.add(entry.name)
+        for name in await asyncio.to_thread(_watch_entries, path):  # TRIGGERS-11: start-up scan
+            tracker.touch(name, now)
+            armed.scanned.add(name)
         ready = asyncio.Event()
         armed.tasks.append(
             asyncio.create_task(
@@ -717,7 +791,17 @@ class TriggerManager:
         """TRIGGERS-21: a manual run records its input's fingerprint."""
         if not input_path:
             return
-        fp = fs.input_fingerprint(Path(input_path)) if Path(input_path).is_dir() else None
+        fp = _dir_fingerprint(input_path)
+        if fp is not None:
+            self.store.remember(profile, workflow, input_path, fp, run_id)
+
+    async def remember_manual_async(
+        self, profile: str, workflow: str, input_path: str, run_id: str
+    ) -> None:
+        """TRIGGERS-21: ``remember_manual`` with the folder walk off the event loop."""
+        if not input_path:
+            return
+        fp = await asyncio.to_thread(_dir_fingerprint, input_path)
         if fp is not None:
             self.store.remember(profile, workflow, input_path, fp, run_id)
 

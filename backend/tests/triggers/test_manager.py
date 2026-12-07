@@ -546,3 +546,63 @@ def test_TRIGGERS_21_a_blank_manual_input_resolves_to_the_workflows_input() -> N
     assert _default_input(wf, {"inbox": "/music/in"}) == "/music/in/x"
     bare, _ = load_workflow("name: w\nsteps: [{id: a, uses: shell}]\n", "wf.yaml")
     assert _default_input(bare, {}) is None
+
+
+async def test_TRIGGERS_1_reconcile_caches_unchanged_workflows_and_offloads_scan(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import threading
+
+    import rifferr.triggers.manager as mgr
+
+    path = env.write("w", watch_wf())
+    main_tid = threading.get_ident()
+    reads: list[int] = []
+    real_read = mgr.read_workflow_file
+
+    def tracked_read(p: Path) -> tuple[str, str]:
+        reads.append(threading.get_ident())
+        return real_read(p)
+
+    monkeypatch.setattr(mgr, "read_workflow_file", tracked_read)
+    await env.manager.reconcile()
+    assert len(reads) == 1
+    assert reads[0] != main_tid  # filesystem scan runs off the event loop
+
+    # Second reconcile with unchanged file reuses cached (text, sha) without re-reading.
+    await env.manager.reconcile()
+    assert len(reads) == 1
+
+    # Editing the file invalidates the cache and re-reads/re-arms it.
+    path.write_text(watch_wf(settle="15s"), encoding="utf-8")
+    await env.manager.reconcile()
+    assert len(reads) == 2
+    assert reads[1] != main_tid
+    assert env.manager.list("main")[0].state == "disabled"  # untrusted after edit
+
+
+async def test_TRIGGERS_21_remember_manual_async_offloads_fingerprint(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import threading
+
+    import rifferr.triggers.manager as mgr
+
+    env.write("w", watch_wf(settle="30s"))
+    await env.manager.start()
+    folder = env.album("A")
+    job = env.db.submit("main", {}, workflow="w", trigger="manual", input=str(folder))
+    main_tid = threading.get_ident()
+    tids: list[int] = []
+    real_fp = mgr.fs.input_fingerprint
+
+    def tracked_fp(p: Path) -> str | None:
+        tids.append(threading.get_ident())
+        return real_fp(p)
+
+    monkeypatch.setattr(mgr.fs, "input_fingerprint", tracked_fp)
+    await env.manager.remember_manual_async("main", "w", str(folder), job.run)
+    assert len(tids) == 1
+    assert tids[0] != main_tid
+    result = await env.manager.fire(env.manager.armed[("main", "w")], "watch", str(folder))
+    assert result.skipped == "in_progress"
