@@ -49,10 +49,16 @@ async def test_IN_PLACE_8_reviewed_changes_and_gates_apply_in_place(h: Harness) 
     for stored in proposed:
         await h.until(lambda: h.state() == "waiting_review")
         await h.supervisor.decide(stored.changeset.id, accept=True, by="ui")
-    await h.until(lambda: len(h.gates.for_run(RUN)) == 2 and h.state() == "waiting_review")
-    for gate in h.gates.for_run(RUN):
-        await h.until(lambda: h.state() == "waiting_review")
-        await h.supervisor.decide_gate(gate.id, "continue", by="ui")
+    # WORKER-16: the run may resume once for both albums (one gate) or once per album.
+    while h.state() != "succeeded":
+        await h.until(
+            lambda: (
+                h.state() == "succeeded"
+                or (h.state() == "waiting_review" and bool(h.gates.pending(run_id=RUN)))
+            )
+        )
+        for gate in h.gates.pending(run_id=RUN):
+            await h.supervisor.decide_gate(gate.id, "continue", by="ui")
     await h.until(lambda: h.state() == "succeeded")
     after = fields(h)
     assert after["A"]["label"] == "L"

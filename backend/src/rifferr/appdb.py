@@ -251,13 +251,15 @@ class AppDB:
         return _job(row) if row else None
 
     def claim_next(self, profile: str) -> Job | None:
-        """Atomically move the oldest queued job of ``profile`` to ``running``; undo and
-        reopen jobs first (F-UNDO-STEP UNDO-STEP-10)."""
+        """Atomically move the oldest queued job of ``profile`` to ``running``: undo and
+        reopen jobs first (UNDO-STEP-10), then other non-run jobs, then runs (WORKER-16)."""
         row = self._conn.execute(
             "UPDATE jobs SET state = 'running', claimed_at = ? WHERE id = ("
             "  SELECT id FROM jobs WHERE profile = ? AND state = 'queued'"
             # UNDO-STEP-10: undo and reopen jobs go before everything else queued.
-            "  ORDER BY kind IN ('undo', 'reopen') DESC, created_at, id LIMIT 1"
+            # WORKER-16: runs last, so one resume follows all queued decisions.
+            "  ORDER BY kind IN ('undo', 'reopen') DESC, kind != 'run' DESC, created_at, id"
+            "  LIMIT 1"
             ") AND state = 'queued' RETURNING *",
             (_now(), profile),
         ).fetchone()
