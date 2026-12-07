@@ -20,6 +20,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { ApiError, RequestOrder, api, ok } from "../api/client";
+import type { components } from "../api/schema";
 import type { ProfileSummary } from "../api/types";
 import { BeetsTerm } from "./BeetsTerm";
 import { CoverPicker } from "./CoverPicker";
@@ -34,8 +35,8 @@ import {
 } from "../letterBar";
 import { RecentEdits, type UndoResult } from "./RecentEdits";
 import { type CellConflict, TagGrid } from "./TagGrid";
-import { useEventStream } from "../hooks/useEventStream";
 import { withProfile } from "../hooks/useProfile";
+import { useProfileEventListener } from "../lib/profileEvents";
 import {
   type AlbumSnapshot,
   type ColumnPrefs,
@@ -58,6 +59,7 @@ import {
   listFields,
   loadPrefs,
   problemsByCell,
+  rowKey,
   savePrefs,
   setEdit,
   show,
@@ -154,6 +156,7 @@ export function LibraryBrowse({
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [loadedItems, setLoadedItems] = useState<Record<string, ItemSnapshot[]>>({});
   const [loadingItems, setLoadingItems] = useState<Set<string>>(new Set());
+  const itemLoads = useRef(new Map<string, AbortController>());
   const [extraItemFields, setExtraItemFields] = useState<string[]>([]);
   const [artVersion, setArtVersion] = useState(0);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -274,10 +277,14 @@ export function LibraryBrowse({
   );
 
   const loadAlbumItems = async (albumId: string) => {
+    itemLoads.current.get(albumId)?.abort();
+    const request = new AbortController();
+    itemLoads.current.set(albumId, request);
     setLoadingItems((prev) => new Set(prev).add(albumId));
     try {
       const page = ok(
         await api.GET("/api/profiles/{profile}/library", {
+          signal: request.signal,
           params: {
             path: { profile },
             query: {
@@ -289,22 +296,28 @@ export function LibraryBrowse({
           },
         }),
       );
+      if (request.signal.aborted) return;
       const found = page.albums.find((a) => a.id === albumId);
       setLoadedItems((prev) => ({ ...prev, [albumId]: found?.items ?? [] }));
       if (page.item_fields.length > 0) {
         setExtraItemFields((prev) => [...new Set([...prev, ...page.item_fields])]);
       }
     } catch (err) {
-      setNotice({
-        color: "red",
-        text: `Could not load tracks: ${err instanceof Error ? err.message : String(err)}`,
-      });
+      if (!request.signal.aborted) {
+        setNotice({
+          color: "red",
+          text: `Could not load tracks: ${err instanceof Error ? err.message : String(err)}`,
+        });
+      }
     } finally {
-      setLoadingItems((prev) => {
-        const next = new Set(prev);
-        next.delete(albumId);
-        return next;
-      });
+      if (itemLoads.current.get(albumId) === request) {
+        itemLoads.current.delete(albumId);
+        setLoadingItems((prev) => {
+          const next = new Set(prev);
+          next.delete(albumId);
+          return next;
+        });
+      }
     }
   };
 
@@ -606,17 +619,62 @@ export function LibraryBrowse({
   const replayOrphans = () => {
     orphans.current = orphans.current.filter((e) => !handle(e));
   };
-  const onEvent = (_type: string, event: StreamEvent) => {
-    void queryClient.invalidateQueries({ queryKey: ["recent-edits", profile] });
-    if (event.type !== "changeset.proposed" && event.type !== "changeset.rejected") {
-      setLoadedItems({});
-      setArtVersion((v) => v + 1);
+  const onEvent = (type: string, data: StreamEvent) => {
+    const event = data.type === type ? data : { ...data, type };
+    const recentKey = ["recent-edits", profile];
+    const refreshed = queryClient.invalidateQueries({ queryKey: recentKey });
+    const applied = type === "changeset.applied" || type === "changeset.undone";
+    const result = event.data.result as { removed?: unknown } | null | undefined;
+    const removed =
+      type === "job.finished" && Array.isArray(result?.removed)
+        ? result.removed.filter((id): id is string => typeof id === "string")
+        : [];
+    if (applied || removed.length > 0) {
       void queryClient.invalidateQueries({ queryKey: ["library", profile] });
       void queryClient.invalidateQueries({ queryKey: ["library-stats", profile] });
+      const id = event.data.changeset_id;
+      const sent = typeof id === "string" ? sentFor(id) : undefined;
+      void refreshed.then(() => {
+        // Profile events identify the ChangeSet. Recent edits carry its targets and fields.
+        const change = queryClient
+          .getQueryData<components["schemas"]["ManualEdit"][]>(recentKey)
+          ?.find((edit) => edit.changeset.id === id)?.changeset;
+        const affected = new Set([...removed, ...(sent ?? []).map((target) => target.album)]);
+        if (typeof event.data.album_id === "string") affected.add(event.data.album_id);
+        for (const { target } of change?.targets ?? []) {
+          const album =
+            target.scope === "album"
+              ? target.id
+              : (rows.get(rowKey(target))?.album ??
+                Object.entries(loadedItems).find(([, items]) =>
+                  items.some((item) => item.id === target.id),
+                )?.[0]);
+          if (album !== undefined) affected.add(album);
+        }
+        if (
+          sent?.some((target) => "art_sha256" in target.changes) ||
+          change?.targets.some((target) =>
+            target.changes.some((field) => field.field === "art_sha256"),
+          )
+        ) {
+          setArtVersion((version) => version + 1);
+        }
+        if (affected.size === 0) return;
+        setLoadedItems((previous) => {
+          if (![...affected].some((album) => album in previous)) return previous;
+          return Object.fromEntries(
+            Object.entries(previous).filter(([album]) => !affected.has(album)),
+          );
+        });
+        for (const album of affected) {
+          if (removed.includes(album)) itemLoads.current.get(album)?.abort();
+          else if (scope === "album" && expanded.has(album)) void loadAlbumItems(album);
+        }
+      });
     }
     if (!handle(event)) orphans.current = [...orphans.current, event].slice(-200);
   };
-  useEventStream<StreamEvent>(`/api/profiles/${encodeURIComponent(profile)}/events`, {
+  useProfileEventListener<StreamEvent>(profile, {
     types: STREAM_EVENTS,
     onEvent,
   });

@@ -11,12 +11,13 @@ export function publishAppEvent(event: RunEvent): void {
 }
 
 /** Listen to the app's events while mounted. */
-export function useAppEventListener(fn: Listener): void {
+export function useAppEventListener(fn: Listener, enabled = true): void {
   const ref = useRef(fn);
   useEffect(() => {
     ref.current = fn;
   });
   useEffect(() => {
+    if (!enabled) return;
     const call: Listener = (e) => {
       ref.current(e);
     };
@@ -24,5 +25,5 @@ export function useAppEventListener(fn: Listener): void {
     return () => {
       listeners.delete(call);
     };
-  }, []);
+  }, [enabled]);
 }

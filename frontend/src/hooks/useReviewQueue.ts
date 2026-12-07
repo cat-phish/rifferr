@@ -1,6 +1,7 @@
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryKey, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 import { api, ok } from "../api/client";
-import type { RunEvent } from "../api/types";
+import type { QueueItem, RunDetail, RunEvent } from "../api/types";
 import { publishAppEvent } from "../lib/appEvents";
 import { useEventStream } from "./useEventStream";
 
@@ -19,8 +20,12 @@ export const APP_EVENTS = [
   "import.resolved",
   "cleanup.requested",
   "cleanup.resolved",
+  "cover.requested",
+  "cover.resolved",
   "move.requested",
   "move.resolved",
+  "prune.requested",
+  "prune.resolved",
   "choice.requested",
   "choice.resolved",
   // AI suggestions arrive on choice cards, and bulk progress (F-AI-SUGGEST).
@@ -88,49 +93,142 @@ export function useWorkflowSteps(profile: string | null) {
  * ``/api/events``. Mounted once, by the app shell, so the app holds one connection. */
 export function useAppEvents(onEvent?: (event: RunEvent) => void): void {
   const queryClient = useQueryClient();
+  const batch = useRef({
+    keys: new Map<string, QueryKey>(),
+    timer: undefined as number | undefined,
+  });
+  useEffect(() => {
+    const pending = batch.current;
+    return () => {
+      window.clearTimeout(pending.timer);
+      pending.timer = undefined;
+      pending.keys.clear();
+    };
+  }, [queryClient]);
+  const invalidate = (queryKey: QueryKey) => {
+    const pending = batch.current;
+    pending.keys.set(JSON.stringify(queryKey), queryKey);
+    // Flush a trailing batch even if a run keeps producing events.
+    pending.timer ??= window.setTimeout(() => {
+      pending.timer = undefined;
+      for (const key of pending.keys.values()) {
+        void queryClient.invalidateQueries({ queryKey: key });
+      }
+      pending.keys.clear();
+    }, 250);
+  };
+
   useEventStream<RunEvent>("/api/events", {
     types: APP_EVENTS,
-    onEvent: (_type, event) => {
+    onEvent: (type, data) => {
+      const event = data.type === type ? data : { ...data, type };
       publishAppEvent(event);
       // The review queue's album blocks follow their run's lanes (UI-REFRESH-14).
-      if (event.type.startsWith("lane.") || event.type.startsWith("run.")) {
-        void queryClient.invalidateQueries({ queryKey: ["run", event.run_id] });
+      const jobKind = type === "job.finished" ? event.data.kind : undefined;
+      const undoJob = jobKind === "undo" || jobKind === "reopen" || jobKind === "import_undo";
+      if (type.startsWith("lane.") || type.startsWith("run.") || undoJob) {
+        invalidate(["run", event.run_id]);
         // Albums move between the Pipeline tab's stages (UI-REFRESH-24).
-        void queryClient.invalidateQueries({ queryKey: ["pipeline"] });
+        invalidate(["pipeline"]);
       }
-      if (event.type.startsWith("lane.") || event.type.startsWith("run.step.")) {
+      if (type.startsWith("lane.") || type.startsWith("run.step.")) {
         onEvent?.(event);
         return;
       }
-      if (event.type.startsWith("run.") || event.type === "trigger.fired") {
-        void queryClient.invalidateQueries({ queryKey: ["runs"] });
+      if (type.startsWith("run.") || type === "trigger.fired") {
+        invalidate(["runs"]);
       }
       // The dashboard's inbox and recent imports (F-DASHBOARD DASHBOARD-15).
       if (
-        event.type.startsWith("run.") ||
-        event.type.startsWith("trigger.") ||
-        event.type.startsWith("inbox.") ||
-        event.type === "job.finished" // an import undo marks its input undone
+        type.startsWith("run.") ||
+        type.startsWith("trigger.") ||
+        type.startsWith("inbox.") ||
+        type === "job.finished" // an import undo marks its input undone
       ) {
-        void queryClient.invalidateQueries({ queryKey: ["inbox"] });
+        invalidate(["inbox"]);
       }
-      if (event.type === "run.finished" || event.type === "job.finished") {
-        void queryClient.invalidateQueries({ queryKey: ["imports"] });
+      if (type === "run.finished" || type === "job.finished") {
+        invalidate(["imports"]);
       }
-      if (event.type.startsWith("inbox.") || event.type.startsWith("ai.job.")) return;
-      if (event.type.startsWith("trigger.")) {
-        void queryClient.invalidateQueries({ queryKey: ["triggers"] });
+      if (type.startsWith("inbox.") || type.startsWith("ai.job.")) return;
+      if (type.startsWith("trigger.")) {
+        invalidate(["triggers"]);
         return;
       }
-      void queryClient.invalidateQueries({ queryKey: ["review"] });
-      if (event.type.startsWith("changeset.") || event.type === "job.finished") {
-        void queryClient.invalidateQueries({ queryKey: ["changeset-current"] });
-        // The final review's album check shows the album as it is now (LIBRARY-MOVE-18, -19).
-        void queryClient.invalidateQueries({ queryKey: ["album-check"] });
+      invalidate(["review"]);
+      if (
+        undoJob ||
+        jobKind === "review_decision" ||
+        type.endsWith(".resolved") ||
+        type === "review.decided" ||
+        type === "run.waiting_review" ||
+        type === "run.resumed" ||
+        type === "run.finished"
+      ) {
+        invalidate(["decisions"]);
+      }
+      if (type.startsWith("changeset.") || type === "job.finished") {
+        const result = event.data.result as { changeset_id?: unknown } | null | undefined;
+        const changeset = event.data.changeset_id ?? result?.changeset_id;
+        const album = event.data.album_id;
+        if (typeof changeset === "string") invalidate(["changeset-current", changeset]);
+
+        const run = queryClient.getQueryData<RunDetail>(["run", event.run_id]);
+        const items = queryClient
+          .getQueriesData<QueueItem[]>({ queryKey: ["review"] })
+          .flatMap(([, queue]) => queue?.filter((item) => item.run_id === event.run_id) ?? []);
+        const albums = new Set<string>();
+        if (typeof album === "string") albums.add(album);
+        else if (typeof changeset === "string") {
+          for (const item of items) {
+            if (item.id !== changeset) continue;
+            for (const id of changeAlbums(item)) albums.add(id);
+          }
+        }
+
+        for (const item of items) {
+          const affected = changeAlbums(item);
+          if (
+            item.changeset &&
+            (albums.size ? affected.some((id) => albums.has(id)) : changeset === undefined)
+          ) {
+            invalidate(["changeset-current", item.id]);
+          }
+        }
+        // Older payloads can omit album IDs. Use the affected run's visible albums and lanes.
+        if (albums.size === 0) {
+          for (const item of items) {
+            for (const id of changeAlbums(item)) albums.add(id);
+            for (const a of item.gate?.albums ?? []) albums.add(a.target.id);
+          }
+          for (const lane of run?.lanes ?? []) albums.add(lane.key);
+        }
+        const profile = event.data.profile ?? run?.profile ?? items[0]?.profile;
+        for (const [key] of queryClient.getQueriesData({ queryKey: ["album-check"] })) {
+          const [, keyProfile, keyAlbum] = key;
+          if (
+            typeof keyAlbum === "string" &&
+            albums.has(keyAlbum) &&
+            (profile === undefined || keyProfile === profile)
+          ) {
+            invalidate(key);
+          }
+        }
       }
       onEvent?.(event);
     },
   });
+}
+
+function changeAlbums(item: QueueItem): string[] {
+  const change = item.changeset;
+  return [
+    ...(change?.album ? [change.album.id] : []),
+    ...(item.back_album ? [item.back_album] : []),
+    ...(change?.targets ?? []).flatMap(({ target }) =>
+      target.scope === "album" ? [target.id] : [],
+    ),
+  ];
 }
 
 /** A workflow's live albums by step (UI-REFRESH-24), refreshed by the app's event stream. */

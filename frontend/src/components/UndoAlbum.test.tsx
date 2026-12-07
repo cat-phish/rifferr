@@ -1,12 +1,18 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { RouterProvider, createMemoryRouter } from "react-router";
 import { expect, test } from "vitest";
+import { useAppEvents } from "../hooks/useReviewQueue";
 import { Providers, newQueryClient } from "../providers";
 import { FakeEventSource, mockApi, renderApp } from "../test-utils";
 import { BulkUndoMenu, UndoAlbumMenu } from "./UndoAlbum";
 
 const PROFILES = [{ name: "main", error: null, beets: null }];
 const REOPEN = "/api/runs/r1/lanes/a1/reopen";
+
+function AppEvents() {
+  useAppEvents();
+  return null;
+}
 
 function menu() {
   const router = createMemoryRouter(
@@ -15,6 +21,7 @@ function menu() {
   );
   render(
     <Providers client={newQueryClient()} env="test">
+      <AppEvents />
       <RouterProvider router={router} />
     </Providers>,
   );
@@ -246,6 +253,7 @@ test("UNDO_STEP_3 a send-back stopped by changed files is reported and can go ba
   );
   render(
     <Providers client={newQueryClient()} env="test">
+      <AppEvents />
       <RouterProvider router={router} />
     </Providers>,
   );

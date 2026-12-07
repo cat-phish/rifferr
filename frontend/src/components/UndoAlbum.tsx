@@ -3,8 +3,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, ok } from "../api/client";
 import type { components } from "../api/schema";
-import { useEventStream } from "../hooks/useEventStream";
 import { useProfile } from "../hooks/useProfile";
+import { useAppEventListener } from "../lib/appEvents";
 import { tc } from "../theme";
 
 type Decision = components["schemas"]["DecisionOut"];
@@ -48,21 +48,14 @@ const albumKey = (a: { run_id: string; album_id: string }) => `${a.run_id}:${a.a
 
 type Done = Record<string, JobDone>;
 
-/** Keeps ``job.finished`` events by job id while ``on``; each one refreshes the queue. */
-function useJobsDone(
-  on: boolean,
-  setDone: (update: (d: Done) => Done) => void,
-  refresh: () => void,
-): void {
-  useEventStream<{ data: JobDone }>(on ? "/api/events" : null, {
-    types: ["job.finished"],
-    onEvent: (_type, event) => {
-      const id = event.data.job_id;
-      if (id === undefined) return;
-      setDone((d) => ({ ...d, [id]: event.data }));
-      refresh();
-    },
-  });
+/** Keeps ``job.finished`` events by job id while the dialog is open. */
+function useJobsDone(on: boolean, setDone: (update: (d: Done) => Done) => void): void {
+  useAppEventListener((event) => {
+    if (event.type !== "job.finished") return;
+    const id = event.data.job_id;
+    if (typeof id !== "string") return;
+    setDone((d) => ({ ...d, [id]: event.data }));
+  }, on);
 }
 
 function changedFiles(d: JobDone | undefined): string[] {
@@ -169,7 +162,7 @@ export function UndoAlbumMenu({
   const refresh = useRefresh();
   // Open until every send-back succeeded; heard from before the POST, which a job can beat.
   const modalOpen = step !== null && outcome(sent, done) !== "ok";
-  useJobsDone(modalOpen, setDone, refresh);
+  useJobsDone(modalOpen, setDone);
   const targets = useQuery({
     queryKey: ["reopen-targets", runId, album],
     enabled: opened,
@@ -307,8 +300,10 @@ function says(d: Decision): string {
 export function UndoDecisionButton() {
   const { profile } = useProfile();
   const refresh = useRefresh();
+  const queryClient = useQueryClient();
+  const queryKey = ["decisions", profile];
   const decisions = useQuery({
-    queryKey: ["review", "decisions", profile],
+    queryKey,
     enabled: profile !== null,
     queryFn: async () =>
       ok(await api.GET("/api/decisions", { params: { query: { profile: profile ?? "" } } })),
@@ -316,7 +311,10 @@ export function UndoDecisionButton() {
   const undo = useMutation({
     mutationFn: async (ids: string[]) =>
       ok(await api.POST("/api/decisions/undo", { body: { ids } })),
-    onSuccess: refresh,
+    onSuccess: () => {
+      refresh();
+      void queryClient.invalidateQueries({ queryKey });
+    },
   });
   const list = decisions.data ?? [];
   const latest = list.find((d) => d.undoable);
@@ -403,7 +401,7 @@ export function BulkUndoMenu({
   const [done, setDone] = useState<Done>({});
   const refresh = useRefresh();
   const modalOpen = step !== null && outcome(sent, done) !== "ok";
-  useJobsDone(modalOpen, setDone, refresh);
+  useJobsDone(modalOpen, setDone);
   const refs = albums.map((a) => ({ run_id: a.run_id, album_id: a.album_id }));
   const check = useQuery({
     queryKey: ["reopen-check", refs],

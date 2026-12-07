@@ -572,6 +572,7 @@ test("COVER_PICKER_2 COVER_PICKER_3 COVER_PICKER_14 change cover searches for th
   expect(within(picker).getByLabelText("Album")).toHaveValue("Live");
   expect(within(picker).getByTestId("current-art")).toBeInTheDocument();
   const streams = FakeEventSource.instances.filter((s) => s.url === STREAM);
+  expect(streams).toHaveLength(1);
   act(() => {
     for (const s of streams) s.open();
   });
@@ -791,7 +792,7 @@ test("LIBRARY_HUB_13 letter bar ANDs an artist-initial term with the typed query
   const { calls: all } = setup({
     letterBar: { skip_words: ["Die"] },
     library: (call) => ({
-      ...page(),
+      ...page(call.search.get("query") === "genre:metal" ? 2001 : 2002),
       truncated: true,
       matched: 500,
       offset: Number(call.search.get("offset") ?? 0),
@@ -828,7 +829,7 @@ test("LIBRARY_HUB_13 letter bar ANDs an artist-initial term with the typed query
   });
   fireEvent.click(within(bar).getByRole("button", { name: "Clear" }));
   await waitFor(() => {
-    expect(lastQuery()?.get("query")).toBe("genre:metal");
+    expect(cellOf("album:a1", "year")).toHaveTextContent("2001");
   });
 });
 

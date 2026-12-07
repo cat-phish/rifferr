@@ -24,7 +24,7 @@ import { useEffect, useRef, useState } from "react";
 import { ApiError, api, ok } from "../api/client";
 import type { CoverProvidersView, CoverQuery, CoverReview, RankedCandidate } from "../api/types";
 import { webUrl } from "../lib/webUrl";
-import { useEventStream } from "../hooks/useEventStream";
+import { useProfileEventListener } from "../lib/profileEvents";
 import {
   FILTER_LABEL,
   IMAGE_TYPES,
@@ -279,7 +279,7 @@ function PickerBody({
     }
   };
 
-  useEventStream<CoverEvent>(`/api/profiles/${encodeURIComponent(profile)}/events`, {
+  useProfileEventListener<CoverEvent>(profile, {
     types: STREAM_TYPES,
     onOpen: () => {
       // Album mode searches at once (COVER-PICKER-2), once the stream sees its events.

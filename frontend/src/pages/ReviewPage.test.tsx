@@ -219,20 +219,24 @@ test("REVIEW_QUEUE_19 an item a decision job holds is neither listed nor counted
 
 test("REVIEW_QUEUE_11 the queue updates from /api/events", async () => {
   let queue = [csItem("cs1", NEW_RUN)];
-  setup({ queue: () => queue });
+  const { calls } = setup({ queue: () => queue });
   renderApp("/review?profile=main");
   await screen.findByTestId("queue-item");
   queue = [];
   await act(async () => {
-    FakeEventSource.last("/api/events").emit("changeset.applied", {
-      seq: 5,
-      run_id: NEW_RUN,
-      type: "changeset.applied",
-      data: { changeset_id: "cs1" },
-    });
+    const stream = FakeEventSource.last("/api/events");
+    for (const seq of [5, 6, 7]) {
+      stream.emit("changeset.applied", {
+        seq,
+        run_id: NEW_RUN,
+        type: "changeset.applied",
+        data: { changeset_id: "cs1" },
+      });
+    }
     await Promise.resolve();
   });
   expect(await screen.findByTestId("queue-empty")).toBeInTheDocument();
+  expect(calls.filter((call) => call.path === "/api/review")).toHaveLength(2);
 });
 
 test("UI_REFRESH_13 switching tabs; an emptied tab stays until another is picked", async () => {

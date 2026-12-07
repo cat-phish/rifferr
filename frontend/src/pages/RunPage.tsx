@@ -21,6 +21,7 @@ import { LogView } from "../components/LogView";
 import { StatusBadge } from "../components/StatusBadge";
 import { useEventStream } from "../hooks/useEventStream";
 import { useProfile } from "../hooks/useProfile";
+import { useAppEventListener } from "../lib/appEvents";
 import { stepRows } from "../lib/callGroups";
 import { BulkUndoMenu, UndoAlbumMenu } from "../components/UndoAlbum";
 import { RetryAlbumButton } from "../components/RetryAlbum";
@@ -331,10 +332,7 @@ interface UndoReport {
   skipped_files: string[];
 }
 
-interface JobFinished {
-  type: string;
-  data: { job_id?: string; state?: string; error?: string | null; result?: unknown };
-}
+type JobResult = { state?: string; error?: string | null; result?: unknown };
 
 /** "Undo this run" for a finished run with applied changes (REVIEW-QUEUE-15, JOURNAL-6).
  * The undo job's report arrives as ``job.finished`` on ``/api/events``. */
@@ -342,21 +340,22 @@ function UndoRun({ run }: { run: RunDetail }) {
   const queryClient = useQueryClient();
   const [confirming, setConfirming] = useState(false);
   const [jobId, setJobId] = useState<string | null>(null);
-  const [report, setReport] = useState<JobFinished["data"] | null>(null);
+  const [report, setReport] = useState<JobResult | null>(null);
   // The job can finish before the POST that queued it returns.
-  const finished = useRef<Record<string, JobFinished["data"]>>({});
-  useEventStream<JobFinished>(jobId !== null || confirming ? "/api/events" : null, {
-    types: ["job.finished"],
-    onEvent: (_type, event) => {
+  const finished = useRef<Record<string, JobResult>>({});
+  useAppEventListener(
+    (event) => {
+      if (event.type !== "job.finished" || event.run_id !== run.id) return;
       const id = event.data.job_id;
-      if (id === undefined) return;
+      if (typeof id !== "string") return;
       finished.current[id] = event.data;
       if (id === jobId) {
         setReport(event.data);
         void queryClient.invalidateQueries({ queryKey: ["run", run.id] });
       }
     },
-  });
+    jobId !== null || confirming,
+  );
   const undo = useMutation({
     mutationFn: async (force: string[]) =>
       ok(
@@ -454,7 +453,7 @@ function UndoReportView({
   forcing,
   onForce,
 }: {
-  data: JobFinished["data"];
+  data: JobResult;
   forcing: boolean;
   onForce: (files: string[]) => void;
 }) {

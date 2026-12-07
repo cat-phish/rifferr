@@ -8,6 +8,8 @@ export function newQueryClient(): QueryClient {
   return new QueryClient({
     defaultOptions: {
       queries: {
+        staleTime: 15_000,
+        refetchOnWindowFocus: false,
         // Client errors (404, 401, …) won't fix themselves by retrying.
         retry: (count, err) => !(err instanceof ApiError && err.status < 500) && count < 2,
       },
