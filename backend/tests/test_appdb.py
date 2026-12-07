@@ -133,4 +133,14 @@ def test_UNDO_STEP_10_undo_and_reopen_jobs_are_claimed_first(tmp_path: Path) -> 
     undo = db.submit_job("main", "undo", {}, run.run_id)
     reopen = db.submit_job("main", "reopen", {}, run.run_id)
     order = [db.claim_next("main") for _ in range(4)]
-    assert [j.id for j in order if j] == [undo.id, reopen.id, run.id, decision.id]
+    assert [j.id for j in order if j] == [undo.id, reopen.id, decision.id, run.id]
+
+
+def test_WORKER_16_decisions_drain_before_a_resumed_run(tmp_path: Path) -> None:
+    db = AppDB(tmp_path / "rifferr.db")
+    run = db.submit("main", payload())  # type: ignore[arg-type]
+    # The run is older than every decision, as a run resumed by the first decision is.
+    decisions = [db.submit_job("main", "choice_apply", {}, run.run_id) for _ in range(10)]
+    undo = db.submit_job("main", "undo", {}, run.run_id)
+    order = [j.id for j in (db.claim_next("main") for _ in range(12)) if j]
+    assert order == [undo.id, *(d.id for d in decisions), run.id]
