@@ -16,8 +16,20 @@ def format_event(event: Event) -> str:
     return f"id: {event.seq}\nevent: {event.type}\ndata: {event.model_dump_json()}\n\n"
 
 
+def _superseded(state: ServerState, run_id: str, seq: int) -> bool:
+    """Whether a retry or reopen restarted the run after the ``run.finished`` at ``seq``."""
+    restarted = ("run.lane.retried", "run.resumed", "run.finished")
+    if state.db.events_since(run_id, seq, restarted, limit=1):
+        return True
+    job = state.db.job_for_run(run_id)
+    # A reopen queues the job before any event says so. A finished run is never "queued".
+    return job is not None and job.state == "queued"
+
+
 async def run_events(state: ServerState, run_id: str, after: int) -> AsyncGenerator[str]:
-    """Replay persisted events after ``after``, then live ones; end after run.finished."""
+    """Replay persisted events after ``after``, then live ones; end after run.finished.
+
+    A superseded run.finished is left out: clients close their stream when they get one."""
     queue = state.hub.subscribe(run_id)  # before replay, so nothing slips between the two
     try:
         last = after
@@ -26,8 +38,10 @@ async def run_events(state: ServerState, run_id: str, after: int) -> AsyncGenera
             if not batch:
                 break
             for event in batch:
-                yield format_event(event)
                 last = event.seq
+                if event.type == "run.finished" and _superseded(state, run_id, event.seq):
+                    continue
+                yield format_event(event)
                 if event.type == "run.finished":
                     return
             if len(batch) < BACKFILL_BATCH:

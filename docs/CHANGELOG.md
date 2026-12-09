@@ -4,6 +4,7 @@
 > the author can write the public root `CHANGELOG.md` in their own voice.
 
 ## Unreleased
+- After you retry a failed album, the run page follows the retry and shows its result. Before, it could keep showing the album as `failed`.
 - AI provider addresses that write a cloud metadata IP in another form (`[::ffff:169.254.169.254]`, `2852039166`, `0xa9fea9fe`) are now blocked.
 - Review stages load 15 cards at a time. Cover previews use thumbnails, and opening a profile or workflow starts with fewer requests.
 - The library tag grid and album review reuse a single field editor per grid. The run page updates bursts of log lines together, and the workflow editor loads when opened.

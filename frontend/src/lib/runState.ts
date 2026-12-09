@@ -1,5 +1,22 @@
 import type { LaneHold, LaneOut, RunDetail, RunEvent, StepState } from "../api/types";
 
+/** The SSE event names a run's stream sends that the run page listens for. */
+export const RUN_EVENTS = [
+  "run.started",
+  "run.step.started",
+  "run.step.log",
+  "run.step.finished",
+  "run.waiting_review",
+  "run.resumed",
+  "run.interrupted",
+  "run.settings_changed",
+  "run.finished",
+  "lane.started",
+  "lane.waiting",
+  "lane.resumed",
+  "lane.finished",
+] as const;
+
 export type StepStatus = StepState["status"];
 export type Stream = "stdout" | "stderr" | "info";
 

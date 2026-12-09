@@ -7,6 +7,7 @@ import sqlite3
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -342,6 +343,28 @@ async def test_API_8_live_events_already_replayed_are_dropped(api: Api) -> None:
     assert [m.split("\n")[0] for m in rest] == ["id: 3"]
 
 
+async def test_API_8_stream_goes_past_a_run_finished_that_a_retry_superseded(api: Api) -> None:
+    """B-182, LANE-RETRY-3: a retried run finishes twice; only the last one ends the stream."""
+    types = ["run.started", "run.finished", "run.lane.retried", "run.resumed", "run.finished"]
+    for seq, type_ in enumerate(types, 1):
+        api.state.db.append_event(_event("retried", seq, type_))
+    messages = [m async for m in sse.run_events(api.state, "retried", 0)]
+    assert [m.split("\n")[0] for m in messages] == ["id: 1", "id: 3", "id: 4", "id: 5"]
+
+
+async def test_API_8_stream_stays_open_while_a_reopened_run_is_queued(
+    api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """B-182: a reopen (UNDO-STEP-1) queues the run before any event says it resumed."""
+    api.state.db.append_event(_event("reopened", 1, "run.finished"))
+    api.state.db.append_event(_event("reopened", 2, "run.step.log"))
+    monkeypatch.setattr(api.state.db, "job_for_run", lambda _: SimpleNamespace(state="queued"))
+    stream = sse.run_events(api.state, "reopened", 0)
+    assert (await anext(stream)).startswith("id: 2\n")
+    assert await asyncio.wait_for(anext(stream), 5) == ": keepalive\n\n"
+    await stream.aclose()
+
+
 async def test_CLI_6_closing_the_hub_ends_open_streams(api: Api) -> None:
     """B-068: shutdown ends every event stream, so no connection keeps it waiting."""
     run_stream = sse.run_events(api.state, "idle", 0)
@@ -390,7 +413,8 @@ async def test_API_8_backfill_streams_in_paginated_chunks(
     monkeypatch.setattr(db, "events_since", tracked)
     messages = [m async for m in sse.run_events(api.state, "paged", 0)]
     assert [m.split("\n")[0] for m in messages] == [f"id: {i}" for i in range(1, 9)]
-    assert calls == [(0, 3), (3, 3), (6, 3)]
+    # The last call looks for anything that restarted the run after its run.finished.
+    assert calls == [(0, 3), (3, 3), (6, 3), (8, 1)]
 
     # Exact multiple of BACKFILL_BATCH transitions cleanly into live events without duplicates.
     for seq in range(1, 7):

@@ -411,6 +411,56 @@ test("UI_SHELL_7 run page streams steps and log, dedupes by seq, closes on run.f
   expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
 });
 
+test("LANE_RETRY_6 run page follows the run again after a retry reopens it", async () => {
+  const failed = runDetail({
+    state: "failed",
+    finished_at: "2026-12-09T10:00:00Z",
+    lanes: [
+      {
+        key: "album-1",
+        label: "Artist - A",
+        state: "failed",
+        position: null,
+        holds: [],
+        steps: { import: "failed" },
+      },
+    ],
+  });
+  let current = failed;
+  mockApi({
+    "GET /api/profiles": () => PROFILES,
+    "GET /api/runs/R1": () => current,
+    "GET /api/runs/R1/retry-check": () => ({
+      retryable: true,
+      reason: null,
+      step: "import",
+      error: "boom",
+      current: { changed: false, allowed: false, reason: null },
+    }),
+    "POST /api/runs/R1/lanes/album-1/retry": () => {
+      current = { ...failed, state: "queued", finished_at: null };
+      return { run_id: "R1", steps: ["import"] };
+    },
+  });
+  renderApp("/runs/R1?profile=main");
+  await screen.findByTestId("lanes");
+  const first = FakeEventSource.last("/api/runs/R1/events");
+  act(() => {
+    first.emit("run.finished", ev(1, "run.finished", null, { status: "failed" }), 1);
+  });
+  expect(first.readyState).toBe(2);
+  fireEvent.click(screen.getByTestId("retry-album"));
+  const confirm = await screen.findByTestId("retry-confirm");
+  await waitFor(() => {
+    expect(confirm).toBeEnabled();
+  });
+  fireEvent.click(confirm);
+  await waitFor(() => {
+    expect(FakeEventSource.last("/api/runs/R1/events")).not.toBe(first);
+  });
+  expect(FakeEventSource.last("/api/runs/R1/events").readyState).toBe(1);
+});
+
 test("LANES_15 run page shows a lane table updated live by lane events", async () => {
   const lanes: RunDetail["lanes"] = [
     {

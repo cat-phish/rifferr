@@ -21,29 +21,14 @@ import { LogView } from "../components/LogView";
 import { StatusBadge } from "../components/StatusBadge";
 import { useEventStream } from "../hooks/useEventStream";
 import { useProfile } from "../hooks/useProfile";
+import { useRestarts } from "../hooks/useRestarts";
 import { useAppEventListener } from "../lib/appEvents";
 import { stepRows } from "../lib/callGroups";
 import { BulkUndoMenu, UndoAlbumMenu } from "../components/UndoAlbum";
 import { RetryAlbumButton } from "../components/RetryAlbum";
 import { runDuration } from "../lib/format";
 import { count, formatValue, reviewLink, type Value } from "../lib/review";
-import { applyEvents, initialView, isTerminal, type RunView } from "../lib/runState";
-
-const RUN_EVENTS = [
-  "run.started",
-  "run.step.started",
-  "run.step.log",
-  "run.step.finished",
-  "run.waiting_review",
-  "run.resumed",
-  "run.interrupted",
-  "run.settings_changed",
-  "run.finished",
-  "lane.started",
-  "lane.waiting",
-  "lane.resumed",
-  "lane.finished",
-] as const;
+import { applyEvents, initialView, isTerminal, RUN_EVENTS, type RunView } from "../lib/runState";
 
 export function RunPage() {
   const { id = "" } = useParams();
@@ -53,11 +38,12 @@ export function RunPage() {
     queryFn: async () =>
       ok(await api.GET("/api/runs/{run_id}", { params: { path: { run_id: id } } })),
   });
+  const restarts = useRestarts(run.data && (run.data.finished_at ?? null));
   if (run.error) return <Alert color="red">{run.error.message}</Alert>;
   if (run.data === undefined) return <Text c="dimmed">Loading…</Text>;
   return (
     <LiveRun
-      key={id}
+      key={`${id}:${String(restarts)}`}
       run={run.data}
       onFinished={() => void queryClient.invalidateQueries({ queryKey: ["run", id] })}
     />
