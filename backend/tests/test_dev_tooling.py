@@ -181,6 +181,118 @@ def test_DEV_TOOLING_11_spec_lint_rejects_overview_drift(
     assert error in result.stderr
 
 
+def spec_text(
+    spec_id: str,
+    *,
+    status: str = "Implemented",
+    milestone: str = "M2",
+    behavior: str = "",
+    tasks: str = "- [x] done",
+) -> str:
+    behavior = behavior or f"- {spec_id[2:]}-1: It MUST work."
+    return (
+        f"# {spec_id}: Example\nStatus: {status}\nMilestone: {milestone}\n"
+        f"\n## Context\n\n## Behavior\n{behavior}\n\n## Interfaces\n\n## Examples\n"
+        "\n## Extensibility\n\n## Security & safety\n\n## Non-goals\n\n## Open questions\n"
+        f"\n## Tasks\n{tasks}\n"
+    )
+
+
+def run_spec_py(root: Path, specs: dict[str, str], *args: str) -> subprocess.CompletedProcess[str]:
+    script = root / "scripts" / "spec.py"
+    script.parent.mkdir(exist_ok=True)
+    shutil.copyfile(REPO / "scripts" / "spec.py", script)
+    for rel, text in specs.items():
+        path = root / "docs" / "specs" / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    return subprocess.run(
+        [sys.executable, str(script), *args], capture_output=True, text=True, check=False
+    )
+
+
+@pytest.mark.parametrize(
+    ("specs", "error"),
+    [
+        ({"features/F-A.md": spec_text("F-A", milestone="M9")}, "Milestone 'M9'"),
+        (
+            {
+                "features/F-A.md": spec_text("F-A").replace(
+                    "## Examples\n\n## Extensibility", "## Extensibility\n\n## Examples"
+                )
+            },
+            "sections out of order",
+        ),
+        ({"features/F-A.md": spec_text("F-A") + "\n## Notes\n"}, "unknown sections"),
+        (
+            {"features/F-A.md": spec_text("F-A"), "core/C-A.md": spec_text("C-A")},
+            "behavior prefix A collides",
+        ),
+        (
+            {"features/F-A.md": spec_text("F-A"), "core/C-A.md": spec_text("C-A")},
+            "behavior A-1 also defined in",
+        ),
+        ({"features/F-A.md": spec_text("F-A", tasks="- [ ] todo")}, "1 unticked task"),
+        (
+            {"features/F-A.md": spec_text("F-A", status="Approved", behavior="None yet.")},
+            "requires at least one behavior",
+        ),
+    ],
+)
+def test_DEV_TOOLING_11_spec_lint_rejects_template_drift(
+    tmp_path: Path, specs: dict[str, str], error: str
+) -> None:
+    result = run_spec_py(tmp_path, specs, "lint")
+
+    assert result.returncode == 1
+    assert error in result.stderr
+
+
+def test_DEV_TOOLING_11_spec_py_reads_lettered_and_annotated_behaviors(tmp_path: Path) -> None:
+    specs = {
+        "features/F-A.md": spec_text(
+            "F-A",
+            behavior="- A-1: one\n- A-1a: lettered\n- A-2 (added 2026-01-01): noted\n"
+            "- A-2b (author): both\n- B-1 (amended): changes another spec",
+        ),
+        "features/F-B.md": spec_text("F-B", behavior="- B-1: original"),
+    }
+
+    lint = run_spec_py(tmp_path, specs, "lint")
+    assert lint.returncode == 0, lint.stderr
+    expected = {"A-1a": "lettered", "a_2": "noted", "A-2b": "both", "B-1": "original"}
+    for bid, text in expected.items():
+        assert text in run_spec_py(tmp_path, specs, "behavior", bid).stdout
+
+
+def test_DEV_TOOLING_11_loc_ratchet_passes_with_committed_baseline() -> None:
+    baseline = json.loads((REPO / ".loc-baseline.json").read_text(encoding="utf-8"))
+    assert "frontend/src/api/schema.d.ts" not in baseline  # generated
+
+    result = subprocess.run(
+        [sys.executable, str(REPO / "scripts" / "loc_ratchet.py"), "--root", str(REPO)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stdout
+
+
+def test_DEV_TOOLING_11_loc_ratchet_reads_the_cap_from_workflow_toml(tmp_path: Path) -> None:
+    (tmp_path / ".workflow.toml").write_text("[ratchet]\nmax_lines = 2\n", encoding="utf-8")
+    (tmp_path / "long.py").write_text("a = 1\nb = 2\nc = 3\n", encoding="utf-8")
+
+    result = subprocess.run(
+        [sys.executable, str(REPO / "scripts" / "loc_ratchet.py"), "--root", str(tmp_path)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert "NEW over cap (3 > 2): long.py" in result.stdout
+
+
 def test_DEV_TOOLING_13_committed_schemas_are_current() -> None:
     assert export.stale(REPO / "schemas", export.render()) == []
 

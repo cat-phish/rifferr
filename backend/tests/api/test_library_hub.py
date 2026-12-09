@@ -280,6 +280,8 @@ async def test_LIBRARY_HUB_11_saved_queries_roundtrip_and_custom_command_trust(
 
 
 def test_LIBRARY_HUB_14_select_step_takes_all_or_a_limit() -> None:
+    from ruamel.yaml import YAML
+
     from rifferr.api.models import LibraryActionRunBody, ScriptLibraryRun
     from rifferr.api.routes.library import _select_step  # pyright: ignore[reportPrivateUsage]
     from rifferr.api.routes.scripts import library_run_source
@@ -302,8 +304,13 @@ def test_LIBRARY_HUB_14_select_step_takes_all_or_a_limit() -> None:
         "query": "x",
         "limit": 3,
     }
-    assert "all: true" in library_run_source("ep.yaml", "q", None)
-    assert "limit: 5}" in library_run_source("ep.yaml", "q", 5)
+
+    def selected(limit: int | None) -> object:
+        return YAML(typ="safe").load(library_run_source("ep.yaml", "q", limit))["steps"][0]["with"]
+
+    assert selected(None) == {"query": "q", "all": True}
+    assert selected(5) == {"query": "q", "limit": 5}
+    assert "artist:Björk" in library_run_source("ep.yaml", "artist:Björk", 5)
     with pytest.raises(ValueError, match="either limit or all"):
         ScriptLibraryRun.model_validate({"query": "", "all": True, "limit": 5})
 

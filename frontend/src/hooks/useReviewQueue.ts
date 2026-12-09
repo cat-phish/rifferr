@@ -8,7 +8,7 @@ import { useEventStream } from "./useEventStream";
 /** Events the app follows on ``/api/events``: run-level ones for the runs list
  * (UI-SHELL-9), the ones that change the review queue (REVIEW-QUEUE-10) and the
  * trigger events (F-TRIGGERS TRIGGERS-24). */
-export const APP_EVENTS = [
+const APP_EVENTS = [
   "run.started",
   "run.waiting_review",
   "run.resumed",

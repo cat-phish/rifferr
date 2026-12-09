@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import json
 import re
 from pathlib import Path
 
 from fastapi import APIRouter
+from pydantic import JsonValue
 
 from rifferr.api.errors import ERROR_RESPONSES, ApiError, not_found
 from rifferr.api.models import (
@@ -20,7 +20,7 @@ from rifferr.api.models import (
     ScriptSummary,
 )
 from rifferr.api.readonly import READ_ONLY_RESPONSES, STATUS, ask
-from rifferr.api.routes.workflows import get_profile
+from rifferr.api.routes.workflows import get_profile, workflow_source
 from rifferr.api.state import State
 from rifferr.core.profile import ScriptSettings
 from rifferr.profile_store import ProfileChanged, profile_dir, profile_file_hash
@@ -157,19 +157,15 @@ async def switch_run_on_library(
 
 def library_run_source(script: str, query: str, limit: int | None) -> str:
     """The workflow a "Run on library" run executes: select, then the script, every change
-    to review (IN-PLACE-10). JSON strings are valid YAML, so no value can break out."""
+    to review (IN-PLACE-10)."""
     flow = re.sub(r"[^A-Za-z0-9_-]+", "-", script).strip("-") or "script"
-    take = "all: true" if limit is None else f"limit: {limit}"  # None: every match
-    return (
-        f"name: script-{flow}\n"
-        "steps:\n"
-        "  - id: select\n"
-        "    uses: library.select\n"
-        f"    with: {{query: {json.dumps(query)}, {take}}}\n"
-        "  - id: script\n"
-        "    uses: tags.script\n"
-        "    apply: review\n"
-        f"    with: {{script: {json.dumps(script)}}}\n"
+    take: dict[str, JsonValue] = {"all": True} if limit is None else {"limit": limit}
+    return workflow_source(
+        f"script-{flow}",
+        [
+            {"id": "select", "uses": "library.select", "with": {"query": query, **take}},
+            {"id": "script", "uses": "tags.script", "apply": "review", "with": {"script": script}},
+        ],
     )
 
 

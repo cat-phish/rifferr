@@ -223,13 +223,38 @@ _METADATA_HOSTS = frozenset(
 )
 
 
+_NUMERIC_PART = re.compile(r"0x[0-9a-f]+|0[0-7]*|[1-9][0-9]*")
+
+
+def _numeric_ipv4(name: str) -> ipaddress.IPv4Address:
+    """The ``inet_aton`` forms resolvers accept: "2852039166", "0xa9fea9fe", "169.254.43518"."""
+    parts = name.split(".")
+    if len(parts) <= 4 and all(_NUMERIC_PART.fullmatch(p) for p in parts):
+        *head, last = (int(p, 16 if p[:2] == "0x" else 8 if p[0] == "0" else 10) for p in parts)
+        # Leading parts are one byte each; the last one fills the remaining bytes.
+        if all(v < 256 for v in head) and last < 256 ** (4 - len(head)):
+            return ipaddress.IPv4Address(last + sum(v << (24 - 8 * i) for i, v in enumerate(head)))
+    raise ValueError(f"not an IP address: {name!r}")
+
+
+def _ip(name: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address:
+    """The address ``name`` connects to, or ``ValueError`` if it is a hostname."""
+    try:
+        ip = ipaddress.ip_address(name)
+    except ValueError:
+        return _numeric_ipv4(name)
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+        return ip.ipv4_mapped
+    return ip
+
+
 def is_metadata_host(host: str) -> bool:
     """Cloud instance-metadata addresses/hostnames that AI calls must never reach."""
     name = host.strip("[]").lower().rstrip(".")
     if name in _METADATA_HOSTS:
         return True
     try:
-        ip = ipaddress.ip_address(name)
+        ip = _ip(name)
     except ValueError:
         return False
     return any(ip in net for net in _METADATA_NETS)
@@ -239,7 +264,7 @@ def is_private_host(host: str) -> bool:
     """Loopback, private-network or overlay-network host (AI-CORE-4)."""
     name = host.strip("[]").lower().rstrip(".")
     try:
-        ip = ipaddress.ip_address(name)
+        ip = _ip(name)
     except ValueError:
         return name == "localhost" or "." not in name or name.endswith(_PRIVATE_SUFFIXES)
     if isinstance(ip, ipaddress.IPv4Address) and ip in _CGNAT:

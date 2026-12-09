@@ -4,13 +4,39 @@
 > writes or updates the human-owned root `README.md`.
 
 ## What It Does
-*(Plain summary of core capabilities.)*
+Rifferr is a local web app for building and running music-import workflows, with
+beets as its library backend. A workflow is a YAML file that chains steps: beets
+imports, tag scripts, shell commands, cover-art search, optional AI tagging, and
+human review.
+
+- Runs start by hand or from a trigger (folder watch, schedule, webhook).
+- Tag changes are ChangeSets. Each one is journaled before it is applied, so it
+  can be undone.
+- An album that needs a decision waits in the review queue. Other albums in the
+  same run keep going.
+- AI steps only propose changes. A person approves them.
 
 ## Architecture at a Glance
 See [architecture.md](architecture.md) and [glossary.md](glossary.md).
 
 ## Running Locally
-*(Exact commands, required environment variables, and ports.)*
+Needs Python 3.12 or newer, `uv`, and `pnpm`. See
+[getting-started.md](getting-started.md) for a walkthrough.
+
+```bash
+cd backend && uv sync --extra plugins    # without the extra, beets matching is worse
+cd ../frontend && pnpm install
+cd ../backend && uv run rifferr serve --dev    # backend plus the Vite dev server
+```
+
+The server listens on `127.0.0.1:8765` by default (`--host`, `--port`).
 
 ## Deployment
-*(Container/service steps and required volumes or secrets.)*
+Run the Docker image, starting from `docker/compose.example.yaml`. It needs:
+
+- a `/config` volume (profiles, beets configs, app database) and your music folders;
+- `RIFFERR_ALLOWED_HOSTS`, listing every `host:port` you type in the browser;
+- a password, set once with `docker exec -it rifferr rifferr passwd`.
+
+Secrets such as AI keys go in the environment or Docker secrets. Full details:
+[docker.md](docker.md).

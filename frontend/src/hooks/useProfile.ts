@@ -4,7 +4,7 @@ import { useSearchParams } from "react-router";
 import { api, ok } from "../api/client";
 import type { ProfileSummary } from "../api/types";
 
-export function useProfiles() {
+function useProfiles() {
   return useQuery({
     queryKey: ["profiles"],
     queryFn: async () => ok(await api.GET("/api/profiles")),

@@ -5,6 +5,9 @@ Checks source files against a line-count cap (default: 600 lines). Files listed
 in an optional allowlist (grandfathered debt) are allowed up to their recorded
 line count and fail if they grow further.
 
+The cap comes from `[ratchet].max_lines` in `.workflow.toml` unless
+`--max-lines` is given.
+
 Usage:
     python3 scripts/loc_ratchet.py [--max-lines 600] [--baseline .loc-baseline.json] [--update]
 """
@@ -13,12 +16,13 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
+import tomllib
 from pathlib import Path
 
 SOURCE_EXTS = {".py", ".ts", ".tsx", ".js", ".jsx", ".vue"}
 SKIP_DIRS = {
     ".git",
+    ".claude",  # agent worktrees are copies of the repo
     "node_modules",
     "dist",
     "build",
@@ -31,6 +35,7 @@ SKIP_DIRS = {
     "drizzle",
     "migrations",
 }
+GENERATED = {"frontend/src/api/schema.d.ts"}  # `pnpm gen:api` output
 
 
 def iter_sources(root: Path) -> list[Path]:
@@ -41,6 +46,8 @@ def iter_sources(root: Path) -> list[Path]:
         if any(part in SKIP_DIRS for part in path.relative_to(root).parts):
             continue
         name = path.name.lower()
+        if path.relative_to(root).as_posix() in GENERATED:
+            continue
         if ".test." in name or ".spec." in name or name.startswith("test_"):
             continue
         if "tests" in path.relative_to(root).parts or "e2e" in path.relative_to(root).parts:
@@ -53,10 +60,18 @@ def line_count(path: Path) -> int:
     return len(path.read_text(encoding="utf-8", errors="replace").splitlines())
 
 
+def configured_cap(root: Path) -> int:
+    config = root / ".workflow.toml"
+    if not config.is_file():
+        return 600
+    with config.open("rb") as f:
+        return tomllib.load(f).get("ratchet", {}).get("max_lines", 600)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Enforce a line-count ratchet on source files.")
     parser.add_argument("--root", type=Path, default=Path.cwd())
-    parser.add_argument("--max-lines", type=int, default=600)
+    parser.add_argument("--max-lines", type=int, default=None)
     parser.add_argument("--baseline", type=Path, default=None)
     parser.add_argument(
         "--update", action="store_true", help="Write current over-cap files to baseline."
@@ -65,6 +80,8 @@ def main() -> int:
 
     root = args.root.resolve()
     baseline_path = args.baseline or (root / ".loc-baseline.json")
+    if args.max_lines is None:
+        args.max_lines = configured_cap(root)
 
     over: dict[str, int] = {}
     for p in iter_sources(root):

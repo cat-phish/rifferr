@@ -2,10 +2,13 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
+from io import StringIO
 from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Query
+from pydantic import JsonValue
+from ruamel.yaml import YAML
 
 from rifferr.api.errors import ERROR_RESPONSES, ApiError, not_found
 from rifferr.api.models import (
@@ -79,6 +82,18 @@ class Checked:
         if not self.sha256 or not state.db.is_trusted(self.sha256, self.profile):
             return False
         return all(c.trusted for c in called_trust(state.db, self.calls, self.profile))
+
+
+def workflow_source(
+    name: str, steps: list[JsonValue], *, vars_: dict[str, JsonValue] | None = None
+) -> str:
+    """YAML for a workflow the app builds itself. The dumper quotes, so no value can break out."""
+    doc: dict[str, JsonValue] = {"name": name, "steps": steps}
+    if vars_:
+        doc["vars"] = vars_
+    out = StringIO()
+    YAML().dump(doc, out)
+    return out.getvalue()
 
 
 def get_profile(state: ServerState, name: str) -> Profile:

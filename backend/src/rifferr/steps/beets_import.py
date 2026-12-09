@@ -114,7 +114,7 @@ class BeetsImportStep:
             raise StepFailure(f"import folder {path} does not exist")
         if not path.is_dir():
             raise StepFailure(f"import path {path} is not a folder")
-        escaping = await asyncio.to_thread(_escaping_links, path)
+        escaping = await asyncio.to_thread(escaping_links, path)
         if escaping:
             raise StepFailure(
                 f"import folder {path} holds a symbolic link that leaves it: {escaping}"
@@ -174,7 +174,7 @@ class BeetsImportStep:
         )
 
 
-def _escaping_links(folder: Path) -> str | None:
+def escaping_links(folder: Path) -> str | None:
     """SEC-02: the first symbolic link under ``folder`` (links are not followed while
     looking) whose target is not inside the real folder, or ``None``."""
     real = folder.resolve()

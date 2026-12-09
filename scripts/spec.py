@@ -46,6 +46,7 @@ DEFAULT_TEST_DIRS = (
     "tests",
 )
 DEFAULT_STATUSES = ("Draft", "Approved", "Implemented", "Verified")
+DEFAULT_MILESTONES = tuple(f"M{i}" for i in range(6))
 BACKLOG_TAGS = ("idea", "bug", "debt", "question")
 BACKLOG_SECTIONS = ("Ideas", "Issues", "Tech debt", "Questions", "Done")
 
@@ -56,7 +57,10 @@ BACKLOG_RE = re.compile(
 TITLE_RE = re.compile(r"^# (?P<id>[A-Z0-9][A-Z0-9-]*): (?P<title>.+)$")
 FIELD_RE = re.compile(r"^(?P<key>Status|Milestone): *(?P<value>.*)$")
 SECTION_RE = re.compile(r"^## (?P<name>.+?)\s*$")
-BEHAVIOR_RE = re.compile(r"^\s*(?:[-*]|\d+\.)?\s*\**(?P<id>[A-Z][A-Z0-9-]*-\d+)\**:")
+# "ID-1:", "ID-1a:" and "ID-1 (added ...):"
+BEHAVIOR_RE = re.compile(
+    r"^\s*(?:[-*]|\d+\.)?\s*\**(?P<id>[A-Z][A-Z0-9-]*-\d+[a-z]?)\**(?P<note>\s+\([^)]*\))?\**:"
+)
 OVERVIEW_ROW_RE = re.compile(
     r"^\|\s*(?:\[(?P<lid>[A-Z0-9-]+)\]\((?P<link>[^)]+)\)|(?P<pid>[A-Z][A-Z0-9]*-[A-Z0-9-]+))\s*\|"
     r"\s*(?P<title>[^|]+)\|\s*[^|]*\|\s*(?P<milestone>[^|]*)\|\s*(?P<status>[^|]+)\|"
@@ -71,6 +75,7 @@ class Config:
     categories: dict[str, str]
     sections: tuple[str, ...]
     statuses: tuple[str, ...]
+    milestones: tuple[str, ...]
     overview_file: str = "000-overview.md"
     check_overview: bool = True
 
@@ -88,6 +93,7 @@ def load_config() -> Config:
     categories = spec_cfg.get("categories", DEFAULT_CATEGORIES)
     sections = tuple(spec_cfg.get("sections", DEFAULT_SECTIONS))
     statuses = tuple(spec_cfg.get("statuses", DEFAULT_STATUSES))
+    milestones = tuple(spec_cfg.get("milestones", DEFAULT_MILESTONES))
     check_overview = bool(spec_cfg.get("check_overview", True))
     return Config(
         specs_dir=ROOT / specs_rel,
@@ -96,6 +102,7 @@ def load_config() -> Config:
         categories=dict(categories),
         sections=sections,
         statuses=statuses,
+        milestones=milestones,
         check_overview=check_overview,
     )
 
@@ -111,6 +118,8 @@ class Spec:
     section_order: list[str] = field(default_factory=list)
     behaviors: dict[str, str] = field(default_factory=dict)
     behavior_lines: list[tuple[int, str]] = field(default_factory=list)
+    # Annotated lines about another spec's behavior, e.g. "API-13 (amend): ..."
+    amendments: dict[str, str] = field(default_factory=dict)
 
     @property
     def rel(self) -> str:
@@ -139,8 +148,11 @@ def parse_spec(path: Path) -> Spec:
         if current is not None:
             spec.sections[current].append(line)
             if current == "Behavior" and (m := BEHAVIOR_RE.match(line)):
-                spec.behavior_lines.append((lineno, m["id"]))
-                spec.behaviors.setdefault(m["id"], line.strip())
+                if m["note"] and not m["id"].startswith(spec.behavior_prefix + "-"):
+                    spec.amendments.setdefault(m["id"], line.strip())
+                else:
+                    spec.behavior_lines.append((lineno, m["id"]))
+                    spec.behaviors.setdefault(m["id"], line.strip())
     return spec
 
 
@@ -184,10 +196,13 @@ def cmd_show(cfg: Config, args: argparse.Namespace) -> int:
 
 def cmd_behavior(cfg: Config, args: argparse.Namespace) -> int:
     want = args.id.upper().replace("_", "-")
-    for s in load_all(cfg):
-        if want in s.behaviors:
-            print(f"{s.rel}: {s.behaviors[want]}")
-            return 0
+    specs = load_all(cfg)
+    # The owning spec's definition wins over another spec's amendment of it.
+    for s, lines in [(s, s.behaviors) for s in specs] + [(s, s.amendments) for s in specs]:
+        for bid, text in lines.items():
+            if bid.upper() == want:
+                print(f"{s.rel}: {text}")
+                return 0
     sys.exit(f"behavior not found: {args.id}")
 
 
@@ -208,7 +223,7 @@ def cmd_tests(cfg: Config, args: argparse.Namespace) -> int:
     corpus = test_text(cfg)
     missing = 0
     for s in specs:
-        for bid in s.behaviors:
+        for bid in {**s.amendments, **s.behaviors}:
             token = bid.replace("-", "_")
             ok = re.search(rf"\b\w*{re.escape(token)}(?!\d)", corpus) is not None
             if not ok:
@@ -283,6 +298,8 @@ def lint_spec(cfg: Config, s: Spec, errors: list[str]) -> None:
         return
     if s.status not in cfg.statuses:
         err(f"Status {s.status!r} not in {cfg.statuses}")
+    if s.milestone not in cfg.milestones:
+        err(f"Milestone {s.milestone!r} not in {cfg.milestones}")
     if s.path.name == cfg.overview_file:
         return
 
@@ -299,6 +316,11 @@ def lint_spec(cfg: Config, s: Spec, errors: list[str]) -> None:
     missing = [sec for sec in cfg.sections if sec not in s.sections]
     if missing:
         err(f"missing required sections: {missing}")
+    known = [sec for sec in s.section_order if sec in cfg.sections]
+    if known != [sec for sec in cfg.sections if sec in known]:
+        err(f"sections out of order: {known}")
+    if unknown := [sec for sec in s.section_order if sec not in cfg.sections]:
+        err(f"unknown sections: {unknown} (allowed: {list(cfg.sections)})")
 
     seen_behaviors: set[str] = set()
     prefix = s.behavior_prefix + "-"
@@ -308,6 +330,13 @@ def lint_spec(cfg: Config, s: Spec, errors: list[str]) -> None:
         seen_behaviors.add(bid)
         if not bid.startswith(prefix):
             err(f"line {lineno}: behavior ID {bid} should start with {prefix}")
+
+    if s.status in ("Approved", "Implemented", "Verified") and not s.behavior_lines:
+        err(f"Status {s.status} requires at least one behavior")
+    if s.status in ("Implemented", "Verified"):
+        open_tasks = [ln for ln in s.sections.get("Tasks", []) if ln.lstrip().startswith("- [ ]")]
+        if open_tasks:
+            err(f"Status {s.status} but {len(open_tasks)} unticked task(s)")
 
 
 def lint_overview(cfg: Config, specs: list[Spec], errors: list[str]) -> None:
@@ -369,12 +398,22 @@ def cmd_lint(cfg: Config, _args: argparse.Namespace) -> int:
     errors: list[str] = []
     specs = load_all(cfg)
     seen_ids: dict[str, str] = {}
+    seen_prefixes: dict[str, str] = {}
+    seen_behaviors: dict[str, str] = {}
     for s in specs:
         lint_spec(cfg, s, errors)
         if s.id:
             if s.id in seen_ids:
                 errors.append(f"{s.rel}: duplicate spec ID {s.id} (also in {seen_ids[s.id]})")
             seen_ids[s.id] = s.rel
+        if s.id and s.path.name != cfg.overview_file:
+            other = seen_prefixes.setdefault(s.behavior_prefix, s.rel)
+            if other != s.rel:
+                errors.append(f"{s.rel}: behavior prefix {s.behavior_prefix} collides with {other}")
+        for bid in s.behaviors:
+            other = seen_behaviors.setdefault(bid, s.rel)
+            if other != s.rel:
+                errors.append(f"{s.rel}: behavior {bid} also defined in {other}")
     if cfg.check_overview and specs:
         lint_overview(cfg, specs, errors)
     backlog_count = lint_backlog(cfg, errors)

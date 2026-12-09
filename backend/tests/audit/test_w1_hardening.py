@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import socket
 import stat
 import time
 from collections.abc import MutableMapping
@@ -173,6 +174,11 @@ steps:
         "http://100.100.100.200/latest/meta-data/",
         "http://[fd00:ec2::254]/latest/meta-data/",
         "http://metadata.google.internal/computeMetadata/v1/",
+        "http://[::ffff:169.254.169.254]/v1",
+        "https://[::ffff:100.100.100.200]/v1",
+        "http://2852039166/v1",  # 169.254.169.254 as one number
+        "https://0xa9fea9fe/v1",
+        "http://169.254.43518/v1",
     ],
 )
 def test_W1_SEC_4_metadata_addresses_blocked_in_config_and_http(url: str) -> None:
@@ -184,6 +190,21 @@ def test_W1_SEC_4_metadata_addresses_blocked_in_config_and_http(url: str) -> Non
     http = AIHttp(httpx.AsyncClient(), host, timeout=1.0, max_bytes=1024)
     with pytest.raises(AIError, match="metadata"):
         http.check_url(url)
+
+
+@pytest.mark.parametrize(
+    "host",
+    ["2852039166", "0xa9fea9fe", "0251.0376.0251.0376", "169.16689662", "0xa9.254.0251.254"],
+)
+def test_W1_SEC_4_numeric_hosts_are_read_like_the_resolver_reads_them(host: str) -> None:
+    assert socket.inet_aton(host) == socket.inet_aton("169.254.169.254")
+    assert is_metadata_host(host)
+
+
+@pytest.mark.parametrize("host", ["134744072", "0x08080808"])  # 8.8.8.8
+def test_W1_SEC_4_numeric_public_host_needs_https(host: str) -> None:
+    assert base_url_problem(f"http://{host}/v1") is not None
+    assert base_url_problem(f"https://{host}/v1") is None
 
 
 # -- W1.5 (SEC-5 & SEC-8): symlink escapes ----------------------------------------------

@@ -8,14 +8,12 @@ through the journal (TAG-GRID-8); their events go on the profile stream (TAG-GRI
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from io import StringIO
 from pathlib import Path
 from typing import Annotated, Self, cast
 
 from fastapi import APIRouter, Header, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
-from ruamel.yaml import YAML
 
 from rifferr.api import sse
 from rifferr.api.errors import ERROR_RESPONSES, ApiError, not_found
@@ -39,7 +37,7 @@ from rifferr.api.models import (
 )
 from rifferr.api.readonly import READ_ONLY_RESPONSES, ask
 from rifferr.api.routes.runs import SSE_RESPONSE
-from rifferr.api.routes.workflows import get_profile
+from rifferr.api.routes.workflows import get_profile, workflow_source
 from rifferr.api.state import ServerState, State
 from rifferr.appdb import AppChangeSets, AppJournal
 from rifferr.beets_config import enabled_plugins
@@ -471,17 +469,6 @@ async def library_promote(profile: str, body: LibraryPromoteBody, state: State) 
     return JobQueued(job_id=job_id)
 
 
-def _workflow_source(
-    name: str, steps: list[JsonValue], *, vars_: dict[str, JsonValue] | None = None
-) -> str:
-    doc: dict[str, JsonValue] = {"name": name, "steps": steps}
-    if vars_:
-        doc["vars"] = vars_
-    out = StringIO()
-    YAML().dump(doc, out)
-    return out.getvalue()
-
-
 def _select_step(
     query: str, scope: LibraryActionRunBody, fallback: int = DEFAULT_RUN_LIMIT
 ) -> dict[str, JsonValue]:
@@ -507,9 +494,9 @@ def _action_workflow(
             "uses": "beets.adopt",
             "with": {"path": body.path} if body.path else {},
         }
-        return _workflow_source("library-adopt", [step]), "library:adopt", False
+        return workflow_source("library-adopt", [step]), "library:adopt", False
     if kind == "move":
-        src = _workflow_source(
+        src = workflow_source(
             "library-move",
             [
                 _select_step(body.query, body),
@@ -518,7 +505,7 @@ def _action_workflow(
         )
         return src, "library:move", False
     if kind == "prune":
-        src = _workflow_source(
+        src = workflow_source(
             "library-prune",
             [
                 {
@@ -532,7 +519,7 @@ def _action_workflow(
         return src, "library:prune", False
     if kind == "covers":
         q = body.query if body.query.strip() else "^artpath::."
-        src = _workflow_source(
+        src = workflow_source(
             "library-covers",
             [
                 _select_step(q, body),
@@ -604,7 +591,7 @@ def _action_workflow(
     params: dict[str, JsonValue] = {"command": command}
     if args is not None:
         params["args"] = list(args)
-    src = _workflow_source(
+    src = workflow_source(
         name,
         [
             _select_step(query, body, limit),
@@ -658,7 +645,7 @@ def bulk_edit_source(body: LibraryBulkEditBody) -> tuple[str, dict[str, str]]:
         action["scope"] = "item"
         if body.query.strip():
             action["when"] = body.query
-    source = _workflow_source(
+    source = workflow_source(
         "library-bulk-edit",
         [
             {"id": "select", "uses": "library.select", "with": {"query": body.query, "all": True}},
