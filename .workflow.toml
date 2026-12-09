@@ -10,3 +10,6 @@ check_overview = true
 
 [ratchet]
 max_lines = 600
+
+[release]
+manual_test_target = "testing-branch"
