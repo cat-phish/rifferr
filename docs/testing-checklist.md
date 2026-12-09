@@ -23,4 +23,20 @@ What is on `testing` and still needs trying on the test server before it goes to
   `.2` suffix for a second tag that day) and push the tag. Then delete the items it carried,
   and any empty section. Git history keeps them. Never cherry-pick features out of the middle.
 
+## 2026-12-09 — dev bf8fe95..85f09d5
+
+- [ ] Choice groups: open a group card that has an album with a `group_when` rule. That album should stay out of the group card and show on its own. (bf8fe95, 2026-12-04)
+- [ ] Send back: open a send-back dialog while a job is still running. It should list the stopped jobs and offer "Send back anyway". The label should say changed files may hold outside edits. (b90c41c..6ca821a, 2026-12-05)
+- [ ] Artist variants: open a grouped card with a library rename. It should show a rename warning. Waiting choice cards should update live. (d672a69..154e9cb, 2026-12-05)
+- [ ] Library move, collabs: import an album with a collab artist. Its folder should sit under an `ᐧ`-prefixed folder in the library. (310c950, 2026-12-05)
+- [ ] Library move, destination trees: open an album's destination. It should show a per-album tree and a combined tree. Cycling the level should change the depth. (6f82ce8, 2026-12-05)
+- [ ] Release suffixes: an album with a bracketed or parenthesized Live, EP or Single suffix should tag the same as one without it. (5e75f32, 2026-12-05)
+- [ ] AI suggestions: run a `tags.choose` step on several albums. Up to `ai.concurrency` suggestions should run at once. Reviews should still open in album order. (9664d62, 2026-12-06)
+- [ ] Security: an AI provider address that writes the cloud metadata IP in another form should be rejected. Promote and adopt should refuse symlinks. (5b1577b..9d7cf13, 2026-12-06)
+- [ ] Review queue: review stages show 15 cards at a time. Scrolling loads the next page. (872b1ca, 2026-12-06)
+- [ ] Tag grid: scroll a large library grid. It should stay smooth with no missing cards. (e099092, 2026-12-09)
+- [ ] Paused runs: a run paused under an older version should show in the review queue after upgrading. (c738ca7, 2026-12-09)
+- [ ] Review link: open an old `/review` link. It should land on the queue, not an error. (7c76d18, 2026-12-09)
+- [ ] Retried album: retry a failed album. The run page should follow the retry and show its result. (62424c8, 2026-12-09)
+
 <!-- Sections go below, oldest first. -->

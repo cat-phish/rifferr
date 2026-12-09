@@ -11,3 +11,10 @@
 - Library actions and bulk edits preserve Unicode in beets queries. Cover and cleanup views show file sizes in decimal units, and cleanup notes are under Add note.
 - Runs that were paused for review by a version without per-album lanes show up in the review queue again after upgrading, and resume once everything in them is decided.
 - Links to a review item from a run page or notification open that item's workflow again, even when the item appeared seconds earlier.
+- Albums with a `group_when` rule stay out of group cards and show on their own.
+- Send-back dialogs list stopped jobs and offer "Send back anyway". The label now says changed files may hold outside edits too.
+- Artist variant review warns about library renames on grouped cards, waiting choice cards update live, and the ignore list and "Different artists" pairs work as described in the spec.
+- Library moves file collabs, compilations and splits under `ᐧ`-prefixed folders. Each album has its own destination tree and a combined tree, with level cycling.
+- Live, EP and Single suffixes in brackets or parentheses are normalized the same way as plain suffixes.
+- AI tag suggestions run up to `ai.concurrency` at once. Reviews still open in album order.
+- Symlinks are refused by promote and adopt.
