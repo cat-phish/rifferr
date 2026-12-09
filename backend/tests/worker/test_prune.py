@@ -88,7 +88,7 @@ async def test_LIBRARY_PRUNE_4_accept_drops_with_a_record_then_the_run_goes_on(
     assert await h.job_done(job) == "succeeded"
     await h.until(lambda: h.state() == "succeeded")
     assert h.albums() == {"Here"}
-    (record,) = AppRemovals(h.db).for_run(RUN)
+    (record,) = AppRemovals(h.db, "main").for_run(RUN)
     assert (record.state, record.delete_files, record.label) == ("removed", False, "Gone")
     assert record.snapshot is not None
     assert record.snapshot.id == h.gone

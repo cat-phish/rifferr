@@ -2,7 +2,8 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import type { components } from "../api/schema";
 import { type Call, mockApi, renderApp } from "../test-utils";
-import { commonDir, folders, relative } from "./FileChangeSetView";
+import { commonDir, relative } from "../lib/paths";
+import { folders } from "./FileChangeSetView";
 
 type S = components["schemas"];
 const PROFILES = [{ name: "main", backend: "beets", vars: [], secrets: [], error: null }];

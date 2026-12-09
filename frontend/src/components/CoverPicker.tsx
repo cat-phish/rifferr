@@ -31,7 +31,6 @@ import {
   PASTE_LINK_MESSAGE,
   type ProviderRow,
   albumArt,
-  bytesLabel,
   candidateImage,
   imagesFrom,
   providerRows,
@@ -39,10 +38,11 @@ import {
   sizeLabel,
   storedArt,
   toBase64,
-  searchLinkUrl,
 } from "../lib/covers";
+import { bytesLabel } from "../lib/format";
 import { tc } from "../theme";
 import { jobOf, useMarkDecided } from "./Decided";
+import { SearchLinks } from "./SearchLinks";
 
 /** Where the picker is used: a cover review in the queue, or a library album outside a
  * run (F-COVER-PICKER COVER-PICKER-1, -2). */
@@ -708,20 +708,7 @@ function PickerBody({
         <Text size="xs" c="dimmed">
           or drop an image here, or press Ctrl+V (⌘V)
         </Text>
-        {(view.search_links ?? []).map((link) => (
-          <Button
-            key={link.name}
-            component="a"
-            href={searchLinkUrl(link.url, query)}
-            target="_blank"
-            rel="noopener noreferrer"
-            size="xs"
-            variant="subtle"
-            data-testid="search-link"
-          >
-            Search {link.name}
-          </Button>
-        ))}
+        <SearchLinks links={view.search_links} query={query} />
         {hiddenCount > 0 || showHidden ? (
           <Checkbox
             size="xs"

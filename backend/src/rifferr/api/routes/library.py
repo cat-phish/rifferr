@@ -7,14 +7,15 @@ through the journal (TAG-GRID-8); their events go on the profile stream (TAG-GRI
 
 from __future__ import annotations
 
-import json
 from datetime import UTC, datetime
+from io import StringIO
 from pathlib import Path
 from typing import Annotated, Self, cast
 
 from fastapi import APIRouter, Header, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
+from ruamel.yaml import YAML
 
 from rifferr.api import sse
 from rifferr.api.errors import ERROR_RESPONSES, ApiError, not_found
@@ -470,13 +471,26 @@ async def library_promote(profile: str, body: LibraryPromoteBody, state: State) 
     return JobQueued(job_id=job_id)
 
 
-def _select_step(query: str, scope: LibraryActionRunBody, fallback: int = DEFAULT_RUN_LIMIT) -> str:
-    take = "all: true" if scope.all_ else f"limit: {scope.limit or fallback}"
-    return (
-        "  - id: select\n"
-        "    uses: library.select\n"
-        f"    with: {{query: {json.dumps(query)}, {take}}}\n"
-    )
+def _workflow_source(
+    name: str, steps: list[JsonValue], *, vars_: dict[str, JsonValue] | None = None
+) -> str:
+    doc: dict[str, JsonValue] = {"name": name, "steps": steps}
+    if vars_:
+        doc["vars"] = vars_
+    out = StringIO()
+    YAML().dump(doc, out)
+    return out.getvalue()
+
+
+def _select_step(
+    query: str, scope: LibraryActionRunBody, fallback: int = DEFAULT_RUN_LIMIT
+) -> dict[str, JsonValue]:
+    params: dict[str, JsonValue] = {"query": query}
+    if scope.all_:
+        params["all"] = True
+    else:
+        params["limit"] = scope.limit or fallback
+    return {"id": "select", "uses": "library.select", "with": params}
 
 
 def _action_workflow(
@@ -488,109 +502,79 @@ def _action_workflow(
         raise ApiError(400, "bad_request", "library action parameters cannot contain {{ }}")
     kind = body.kind
     if kind == "adopt":
-        step_with = f"{{path: {json.dumps(body.path)}}}" if body.path else "{}"
-        src = (
-            "name: library-adopt\n"
-            "steps:\n"
-            "  - id: adopt\n"
-            "    uses: beets.adopt\n"
-            f"    with: {step_with}\n"
-        )
-        return src, "library:adopt", False
+        step: dict[str, JsonValue] = {
+            "id": "adopt",
+            "uses": "beets.adopt",
+            "with": {"path": body.path} if body.path else {},
+        }
+        return _workflow_source("library-adopt", [step]), "library:adopt", False
     if kind == "move":
-        src = (
-            "name: library-move\n"
-            "steps:\n" + _select_step(body.query, body) + "  - id: move\n"
-            "    uses: library.move\n"
-            "    apply: review\n"
+        src = _workflow_source(
+            "library-move",
+            [
+                _select_step(body.query, body),
+                {"id": "move", "uses": "library.move", "apply": "review"},
+            ],
         )
         return src, "library:move", False
     if kind == "prune":
-        policy = "auto" if body.apply_auto else "review"
-        src = (
-            "name: library-prune\n"
-            "steps:\n"
-            "  - id: prune\n"
-            "    uses: library.prune\n"
-            f"    apply: {policy}\n"
-            f"    with: {{query: {json.dumps(body.query)}}}\n"
+        src = _workflow_source(
+            "library-prune",
+            [
+                {
+                    "id": "prune",
+                    "uses": "library.prune",
+                    "apply": "auto" if body.apply_auto else "review",
+                    "with": {"query": body.query},
+                }
+            ],
         )
         return src, "library:prune", False
     if kind == "covers":
         q = body.query if body.query.strip() else "^artpath::."
-        src = (
-            "name: library-covers\n"
-            "steps:\n" + _select_step(q, body) + "  - id: covers\n"
-            "    uses: covers.search\n"
-            "    with: {choose: review}\n"
+        src = _workflow_source(
+            "library-covers",
+            [
+                _select_step(q, body),
+                {"id": "covers", "uses": "covers.search", "with": {"choose": "review"}},
+            ],
         )
         return src, "library:covers", False
+
+    query = body.query
+    args: list[str] | None = None
+    limit = DEFAULT_RUN_LIMIT
+    preview = False
     if kind == "replaygain":
         if not body.confirm:
             raise ApiError(400, "confirm_required", "replaygain requires confirm: true")
-        q = body.query if body.query.strip() else "^rg_album_gain::."
-        src = (
-            "name: library-replaygain\n"
-            "steps:\n" + _select_step(q, body) + "  - id: replaygain\n"
-            "    uses: beets.command\n"
-            "    with: {command: replaygain, args: ['-a']}\n"
-        )
-        return src, "library:replaygain", True
-    if kind == "beet_write":
+        query = body.query if body.query.strip() else "^rg_album_gain::."
+        step_id = command = "replaygain"
+        args = ["-a"]
+    elif kind in ("beet_write", "beet_update"):
+        step_id = command = "write" if kind == "beet_write" else "update"
         if not body.dry_run and not body.confirm:
-            raise ApiError(400, "confirm_required", "beet write requires confirm: true")
+            raise ApiError(400, "confirm_required", f"beet {command} requires confirm: true")
         args = ["-p"] if body.dry_run else []
-        src = (
-            "name: library-write\n"
-            "steps:\n" + _select_step(body.query, body) + "  - id: write\n"
-            "    uses: beets.command\n"
-            f"    with: {{command: write, args: {json.dumps(args)}}}\n"
-        )
-        return src, "library:write" + ("-preview" if body.dry_run else ""), True
-    if kind == "beet_update":
-        if not body.dry_run and not body.confirm:
-            raise ApiError(400, "confirm_required", "beet update requires confirm: true")
-        args: list[str] = []
-        if body.dry_run:
-            args.append("-p")
-        if body.no_move:
+        if kind == "beet_update" and body.no_move:
             args.append("-M")
-        src = (
-            "name: library-update\n"
-            "steps:\n" + _select_step(body.query, body) + "  - id: update\n"
-            "    uses: beets.command\n"
-            f"    with: {{command: update, args: {json.dumps(args)}}}\n"
-        )
-        return src, "library:update" + ("-preview" if body.dry_run else ""), True
-    if kind == "beet_mbsync":
+        preview = body.dry_run
+    elif kind == "beet_mbsync":
         if not body.confirm:
             raise ApiError(400, "confirm_required", "beet mbsync requires confirm: true")
-        src = (
-            "name: library-mbsync\n"
-            "steps:\n" + _select_step(body.query, body) + "  - id: mbsync\n"
-            "    uses: beets.command\n"
-            "    with: {command: mbsync}\n"
-        )
-        return src, "library:mbsync", True
-    if kind == "plugin_check":
+        step_id = command = "mbsync"
+    elif kind == "plugin_check":
         if body.plugin is None or body.plugin not in PLUGIN_CHECKS:
             raise ApiError(400, "bad_request", "choose one of: missing, bad, check")
-        plugin_name, subcommand = PLUGIN_CHECKS[body.plugin]
-        configured = enabled_plugins(p.beets.beetsdir)
-        if plugin_name not in configured:
+        plugin_name, command = PLUGIN_CHECKS[body.plugin]
+        if plugin_name not in enabled_plugins(p.beets.beetsdir):
             raise ApiError(
                 409,
                 "plugin_not_enabled",
                 f"beets plugin '{plugin_name}' is not enabled in this profile's beets config",
             )
-        src = (
-            f"name: library-check-{subcommand}\n"
-            "steps:\n" + _select_step(body.query, body) + f"  - id: {subcommand}\n"
-            "    uses: beets.command\n"
-            f"    with: {{command: {json.dumps(subcommand)}}}\n"
-        )
-        return src, f"library:{subcommand}", True
-    if kind == "custom_command":
+        step_id = command
+    elif kind == "custom_command":
         if not body.command_name:
             raise ApiError(400, "bad_request", "command_name is required")
         cfg = _library_config(state, p)
@@ -605,15 +589,29 @@ def _action_workflow(
             )
         if not cmd.read_only and not body.confirm:
             raise ApiError(400, "confirm_required", f"command '{cmd.name}' requires confirm: true")
-        q = body.query if body.query.strip() else cmd.query
-        src = (
-            "name: library-custom-command\n"
-            "steps:\n" + _select_step(q, body, cmd.limit) + "  - id: command\n"
-            "    uses: beets.command\n"
-            f"    with: {{command: {json.dumps(cmd.command)}, args: {json.dumps(cmd.args)}}}\n"
-        )
-        return src, f"library:{cmd.name}", True
-    raise ApiError(400, "bad_request", f"unknown library action {kind!r}")
+        query = body.query if body.query.strip() else cmd.query
+        limit = cmd.limit
+        step_id, command, args = "command", cmd.command, cmd.args
+    else:
+        raise ApiError(400, "bad_request", f"unknown library action {kind!r}")
+
+    name = f"library-{step_id}"
+    label = f"library:{step_id}" + ("-preview" if preview else "")
+    if kind == "plugin_check":
+        name = f"library-check-{step_id}"
+    if kind == "custom_command":
+        name, label = "library-custom-command", f"library:{body.command_name}"
+    params: dict[str, JsonValue] = {"command": command}
+    if args is not None:
+        params["args"] = list(args)
+    src = _workflow_source(
+        name,
+        [
+            _select_step(query, body, limit),
+            {"id": step_id, "uses": "beets.command", "with": params},
+        ],
+    )
+    return src, label, True
 
 
 @router.post(
@@ -640,38 +638,33 @@ async def run_library_action(profile: str, body: LibraryActionRunBody, state: St
 def bulk_edit_source(body: LibraryBulkEditBody) -> tuple[str, dict[str, str]]:
     """The run for a bulk Set/Delete field (LIBRARY-HUB-15): every match, then one inline
     ``tags.script`` action, every change to review. Values travel as run-supplied vars, so
-    the executor escapes them as literal text (SEC-22); everything else is JSON-encoded."""
+    the executor escapes them as literal text (SEC-22)."""
     run_vars: dict[str, str] = {}
-    action: dict[str, object]
+    action: dict[str, JsonValue]
     if body.set is not None:
-        values: dict[str, object] = {}
+        values: dict[str, JsonValue] = {}
         for field, value in body.set.items():
             refs: list[str] = []
             for v in [value] if isinstance(value, str) else value:
                 name = f"v{len(run_vars)}"
                 run_vars[name] = v
                 refs.append(f"{{{{ vars.{name} }}}}")
-            values[field] = refs[0] if isinstance(value, str) else refs
+            values[field] = refs[0] if isinstance(value, str) else list(refs)
         action = {"name": "bulk-set", "set": values}
     else:
-        action = {"name": "bulk-delete", "delete": body.delete}
+        action = {"name": "bulk-delete", "delete": list(body.delete or [])}
     if body.scope == "item":
         # Only the tracks the query matches, not every track of a matching album.
         action["scope"] = "item"
         if body.query.strip():
             action["when"] = body.query
-    decls = ", ".join(f"{n}: {{}}" for n in run_vars)
-    source = (
-        "name: library-bulk-edit\n"
-        + (f"vars: {{{decls}}}\n" if run_vars else "")
-        + "steps:\n"
-        + "  - id: select\n"
-        + "    uses: library.select\n"
-        + f"    with: {{query: {json.dumps(body.query)}, all: true}}\n"
-        + "  - id: edit\n"
-        + "    uses: tags.script\n"
-        + "    apply: review\n"
-        + f"    with: {{actions: [{json.dumps(action)}]}}\n"
+    source = _workflow_source(
+        "library-bulk-edit",
+        [
+            {"id": "select", "uses": "library.select", "with": {"query": body.query, "all": True}},
+            {"id": "edit", "uses": "tags.script", "apply": "review", "with": {"actions": [action]}},
+        ],
+        vars_={name: {} for name in run_vars},
     )
     return source, run_vars
 

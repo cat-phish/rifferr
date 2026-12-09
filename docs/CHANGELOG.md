@@ -7,3 +7,4 @@
 - (2026-12-06) Initial project scaffold.
 - Review stages load 15 cards at a time. Cover previews use thumbnails, and opening a profile or workflow starts with fewer requests.
 - The library tag grid and album review reuse a single field editor per grid. The run page updates bursts of log lines together, and the workflow editor loads when opened.
+- Library actions and bulk edits preserve Unicode in beets queries. Cover and cleanup views show file sizes in decimal units, and cleanup notes are under Add note.

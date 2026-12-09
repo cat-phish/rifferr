@@ -1,4 +1,5 @@
 import type { ChangeSet } from "../api/types";
+import { commonDir, commonPathDir, dirname, relative } from "./paths";
 
 export type FileEffect = NonNullable<ChangeSet["files"]>[number];
 
@@ -42,27 +43,10 @@ export interface CycleStop {
 
 const NATURAL = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
-function dirname(path: string): string {
-  const cut = path.lastIndexOf("/");
-  return cut <= 0 ? "/" : path.slice(0, cut);
-}
-
-function commonPathDir(dirs: readonly string[]): string {
-  if (dirs.length === 0) return "";
-  let parts = (dirs[0] ?? "").split("/");
-  for (const d of dirs.slice(1)) {
-    const other = d.split("/");
-    let n = 0;
-    while (n < parts.length && n < other.length && parts[n] === other[n]) n += 1;
-    parts = parts.slice(0, n);
-  }
-  return parts.join("/") || "/";
-}
-
 function albumDstDir(files: readonly FileEffect[]): string {
   const tracked = files.filter((f) => f.kind !== "artifact");
   const use = tracked.length > 0 ? tracked : files;
-  return commonPathDir(use.map((f) => dirname(f.dst)));
+  return commonDir(use.map((f) => f.dst));
 }
 
 /** Root to display above an album folder so artist and album levels stay visible. */
@@ -74,9 +58,7 @@ function candidateRoot(albumDir: string): string {
 }
 
 function relativeSegments(path: string, root: string): string[] {
-  const prefix = root === "/" ? "/" : `${root}/`;
-  const rel = path.startsWith(prefix) ? path.slice(prefix.length) : path.replace(/^\/+/, "");
-  return rel.split("/").filter(Boolean);
+  return relative(path, root).split("/").filter(Boolean);
 }
 
 interface MutableFolder {

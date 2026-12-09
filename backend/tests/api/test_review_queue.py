@@ -32,6 +32,8 @@ def waiting_run(db: AppDB, holds: list[str] = (), gates: list[str] = ()) -> Job:
     """A run suspended for review, as the worker leaves it (RUN-14)."""
     job = db.submit("main", {"source": ECHO, "vars": {}}, workflow="tagging")
     assert db.claim_next("main") is not None
+    lane_holds = [Hold("changeset", ref) for ref in holds] + [Hold("gate", ref) for ref in gates]
+    AppLanes(db).save(job.run, [Lane("a1", "Band - Live", "waiting", None, lane_holds)])
     assert db.suspend(job.run, "p", list(holds), list(gates))
     return job
 

@@ -125,7 +125,7 @@ def undo_import(
         found = [a for a in found if a.id in wanted]
     source = originals(AppTriggers(db).run_input(run_id))
     dirs = library_dirs(backend)
-    removals = AppRemovals(db)
+    removals = AppRemovals(db, profile)
     removed: list[JsonValue] = []
     report: dict[str, JsonValue] = {"run_id": run_id, "removed": removed, "stopped_at": None}
     for album in found:
@@ -137,15 +137,15 @@ def undo_import(
             report["undo"] = undone.as_json()
             return report, f"undo of {name}'s changes stopped at a conflict"
         delete = deletes_files([i.path for i in album.items], dirs, source)
-        record = removals.begin(profile, run_id, album.id, name, delete)
+        record_id = removals.begin(run_id, album.id, name, delete_files=delete)
         try:
             deleted = backend.remove_album(album.id, delete_files=delete)
         except Exception as exc:
             error = f"{type(exc).__name__}: {exc}"
-            removals.finish(record.id, "failed", error=error)
+            removals.finish(record_id, "failed", error=error)
             report["stopped_at"] = name
             return report, f"could not remove {name}: {error}"
-        removals.finish(record.id, "removed", deleted=deleted)
+        removals.finish(record_id, "removed", deleted=deleted)
         removed.append(
             {
                 "album_id": album.id,
@@ -162,9 +162,9 @@ def undo_import(
 def recover_removals(db: AppDB, backend: LibraryBackend, profile: str) -> list[str]:
     """Settle removals a previous worker left pending: removed if the album is gone,
     failed otherwise. Never removes anything itself."""
-    removals = AppRemovals(db)
+    removals = AppRemovals(db, profile)
     settled: list[str] = []
-    for record in removals.pending(profile):
+    for record in removals.pending():
         still = backend.query(Selection(ids=(record.album_id,)))
         if still:
             removals.finish(record.id, "failed", error="interrupted before the removal")

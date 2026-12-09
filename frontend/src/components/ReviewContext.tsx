@@ -3,7 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, ok } from "../api/client";
 import type { components } from "../api/schema";
-import { display, duration, type FieldKinds, type FieldValue } from "../lib/grid";
+import { trackDuration } from "../lib/format";
+import { display, type FieldKinds, type FieldValue } from "../lib/grid";
 
 type ActionWhy = components["schemas"]["ActionWhy"];
 type Kinds = FieldKinds | null | undefined;
@@ -87,7 +88,7 @@ export function TracksSection({ changesetId, kinds }: { changesetId: string; kin
   const multiDisc = new Set(items.map((t) => t.disc ?? 1)).size > 1;
   const extra = [...new Set(items.flatMap((t) => Object.keys(t.fields ?? {})))];
   const summary =
-    data && !data.missing ? ` (${String(items.length)}, ${duration(data.total_length)})` : "";
+    data && !data.missing ? ` (${String(items.length)}, ${trackDuration(data.total_length)})` : "";
   return (
     <Stack gap={4} data-testid="review-tracks">
       <Group gap="xs">
@@ -133,7 +134,7 @@ export function TracksSection({ changesetId, kinds }: { changesetId: string; kin
                 </Table.Td>
                 <Table.Td>
                   <Text size="sm" c="dimmed">
-                    {t.length === null || t.length === undefined ? "" : duration(t.length)}
+                    {t.length === null || t.length === undefined ? "" : trackDuration(t.length)}
                   </Text>
                 </Table.Td>
                 {extra.map((f) => (

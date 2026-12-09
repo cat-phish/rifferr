@@ -25,7 +25,7 @@ import { useAppEventListener } from "../lib/appEvents";
 import { stepRows } from "../lib/callGroups";
 import { BulkUndoMenu, UndoAlbumMenu } from "../components/UndoAlbum";
 import { RetryAlbumButton } from "../components/RetryAlbum";
-import { duration } from "../lib/format";
+import { runDuration } from "../lib/format";
 import { count, formatValue, reviewLink, type Value } from "../lib/review";
 import { applyEvents, initialView, isTerminal, type RunView } from "../lib/runState";
 
@@ -116,7 +116,7 @@ function LiveRun({ run, onFinished }: { run: RunDetail; onFinished: () => void }
           </Text>
           {isTerminal(view.status) && (
             <Text c="dimmed" size="sm">
-              {duration(run.started_at, run.finished_at)}
+              {runDuration(run.started_at, run.finished_at)}
             </Text>
           )}
         </Group>

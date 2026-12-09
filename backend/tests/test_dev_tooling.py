@@ -33,7 +33,6 @@ LAYOUT = [
     "ai",
     "backends",
     "backends/beets",
-    "backends/files",
     "worker",
     "api",
 ]

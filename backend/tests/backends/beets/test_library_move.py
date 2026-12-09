@@ -51,7 +51,7 @@ class Env:
         self.backend: BeetsBackend = beets_env.backend(CONFIG)
         self.folder = beets_env.inbox_album()
         self.backend.import_folder(
-            self.folder, "quiet", None, run_id=RUN, options={"copy": False, "move": False}
+            self.folder, "quiet", run_id=RUN, options={"copy": False, "move": False}
         )
         self.library = beets_env.root / "library2"
         self.set(

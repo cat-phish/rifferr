@@ -163,7 +163,7 @@ def test_FILE_TAGS_5_import_reads_mapped_tags(beets_env: BeetsEnv) -> None:
         item = Item.from_path(path)
         item["subgenres"] = ["Shoegaze", "Dream Pop"]
         item.write()
-    backend.import_folder(folder, "quiet", None, run_id="01RUN")
+    backend.import_folder(folder, "quiet", run_id="01RUN")
     from rifferr.core.selection import Selection
 
     (album,) = backend.query(Selection())

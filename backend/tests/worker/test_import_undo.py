@@ -85,7 +85,7 @@ async def test_DASHBOARD_7_refused_while_the_run_is_queued(h: Harness) -> None:
 async def test_DASHBOARD_8_each_removal_is_journaled(h: Harness, tmp_path: Path) -> None:
     add(h, "A", tmp_path / "library" / "A")
     await run_and_undo(h)
-    (record,) = AppRemovals(h.db).for_run(RUN)
+    (record,) = AppRemovals(h.db, "main").for_run(RUN)
     assert (record.label, record.state, record.delete_files) == ("A", "removed", False)
 
 
@@ -156,10 +156,10 @@ def test_DASHBOARD_8_interrupted_removals_are_settled_at_start(h: Harness, tmp_p
     from rifferr.worker.import_undo import recover_removals
 
     still = add(h, "A", tmp_path / "library" / "A")
-    removals = AppRemovals(h.db)
-    left = removals.begin("main", RUN, still, "A", False)
-    gone = removals.begin("main", RUN, "album:gone", "B", False)
-    assert recover_removals(h.db, h.backend, "main") == [left.id, gone.id]
+    removals = AppRemovals(h.db, "main")
+    left = removals.begin(RUN, still, "A", delete_files=False)
+    gone = removals.begin(RUN, "album:gone", "B", delete_files=False)
+    assert recover_removals(h.db, h.backend, "main") == [left, gone]
     by_id = {r.id: r for r in removals.for_run(RUN)}
-    assert (by_id[left.id].state, by_id[gone.id].state) == ("failed", "removed")
+    assert (by_id[left].state, by_id[gone].state) == ("failed", "removed")
     assert h.backend.query(Selection())  # recovery never removes anything

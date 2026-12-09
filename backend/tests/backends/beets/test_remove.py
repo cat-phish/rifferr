@@ -15,7 +15,7 @@ from tests.backends.beets.conftest import BeetsEnv
 
 def test_DASHBOARD_7_remove_album_keeps_files_by_default(beets_env: BeetsEnv) -> None:
     backend = beets_env.backend()
-    backend.import_folder(beets_env.inbox_album(), "quiet", None, run_id="01RUN")
+    backend.import_folder(beets_env.inbox_album(), "quiet", run_id="01RUN")
     (album,) = backend.query(Selection())
     paths = [Path(i.path) for i in album.items]
     assert backend.remove_album(album.id, delete_files=False) == []
@@ -25,7 +25,7 @@ def test_DASHBOARD_7_remove_album_keeps_files_by_default(beets_env: BeetsEnv) ->
 
 def test_DASHBOARD_18_remove_album_deletes_files_and_empty_folders(beets_env: BeetsEnv) -> None:
     backend = beets_env.backend()
-    backend.import_folder(beets_env.inbox_album(), "quiet", None, run_id="01RUN")
+    backend.import_folder(beets_env.inbox_album(), "quiet", run_id="01RUN")
     (album,) = backend.query(Selection())
     paths = [Path(i.path) for i in album.items]
     library = backend.library_dirs()[0]

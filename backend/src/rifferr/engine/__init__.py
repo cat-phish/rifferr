@@ -27,7 +27,6 @@ from rifferr.engine.run import (
     StepStatus,
 )
 from rifferr.engine.steps import (
-    NoSecrets,
     SecretAccess,
     StepContext,
     StepFailure,
@@ -55,7 +54,6 @@ __all__ = [
     "Lane",
     "LaneState",
     "LaneStore",
-    "NoSecrets",
     "PassRecord",
     "Run",
     "RunState",

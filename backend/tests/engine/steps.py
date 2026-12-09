@@ -155,7 +155,7 @@ class ImportStep:
     async def run(self, ctx: StepContext) -> StepResult:
         params = ctx.params
         assert isinstance(params, ImportParams)
-        result = ctx.backend.import_folder(Path(params.path), "quiet", None, run_id=ctx.run_id)
+        result = ctx.backend.import_folder(Path(params.path), "quiet", run_id=ctx.run_id)
         return StepResult(outputs={"imported": len(result.imported)})
 
 

@@ -48,7 +48,6 @@ from rifferr.api.security import (
     DAY,
     ASGIApp,
     SecurityConfig,
-    SessionRecord,
     Sessions,
     generate_token,
     normalize_host,
@@ -189,31 +188,6 @@ class ApiSettings:
         )
 
 
-class DbSessionStore:
-    """Sessions in the app DB (SECURITY-15)."""
-
-    def __init__(self, db: AppDB) -> None:
-        self.db = db
-
-    def add(self, key: str, record: SessionRecord) -> None:
-        self.db.session_add(key, record)
-
-    def get(self, key: str) -> SessionRecord | None:
-        return self.db.session_get(key)
-
-    def touch(self, key: str, last_used_at: float, expires_at: float) -> None:
-        self.db.session_touch(key, last_used_at, expires_at)
-
-    def delete(self, key: str) -> None:
-        self.db.session_delete(key)
-
-    def delete_all(self) -> None:
-        self.db.sessions_delete_all()
-
-    def purge(self, now: float) -> None:
-        self.db.sessions_purge(now)
-
-
 def _add_schemas(app: FastAPI, models: Mapping[str, type[BaseModel]]) -> None:
     """Put the models of routes that read their body themselves (to cap its size) into
     the OpenAPI components, so their ``$ref`` request bodies resolve (API-10)."""
@@ -237,8 +211,8 @@ def create_api(settings: ApiSettings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         db = AppDB(settings.db_path or app_db_path())  # migrates (API-1)
-        settings.sessions.store = DbSessionStore(db)  # SECURITY-15: survive restarts
-        settings.sessions.store.purge(time.time())
+        settings.sessions.store = db  # SECURITY-15: survive restarts
+        db.sessions_purge(time.time())
         supervisor = WorkerSupervisor(db, SqliteEventSink(db), command=settings.worker_command)
         previews = PreviewSupervisor(command=settings.preview_command)
         state = ServerState(

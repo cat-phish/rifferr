@@ -537,8 +537,6 @@ class WorkerSupervisor:
             wrong = [a for a in targets if a not in undecided]
             if wrong:
                 raise GateAlbumsError(f"not undecided albums of gate {gate_id}: {', '.join(wrong)}")
-            if set(targets) != set(undecided) and not AppLanes(self.db).load(gate.run_id):
-                raise GateAlbumsError("this run has no lanes; decide the whole gate")
         final = set(targets) == set(undecided)
         self._log_decision(
             "gate", gate.profile, gate.run_id, targets, gate.step_id, decision.capitalize(), by
@@ -1240,7 +1238,7 @@ class WorkerSupervisor:
             self._persist(self._event(run_id, seq, "run.finished", {"status": "cancelled"}))
             return
         if self.db.cancel_waiting(run_id):
-            self._reject_holds(run_id, job.payload.get("holds"))
+            self._reject_holds(run_id)
             cancel_lanes(self.db, run_id, lambda t, step, d: self._emit_run(run_id, t, step, d))
             cancel_pending_items(self.db, run_id)
             seq = self._last_seq(run_id) + 1
@@ -1252,16 +1250,22 @@ class WorkerSupervisor:
                 handle, WorkerCommand(kind="cancel_run", profile=job.profile, run_id=run_id)
             )
 
-    def _reject_holds(self, run_id: str, holds: JsonValue) -> None:
+    def _reject_holds(self, run_id: str) -> None:
         """A run cancelled while waiting rejects its pending ChangeSets (CHANGESET-7)."""
         store = AppChangeSets(self.db)
-        for hold in holds if isinstance(holds, list) else []:
-            stored = store.get(str(hold))
+        holds = dict.fromkeys(
+            hold.ref
+            for lane in AppLanes(self.db).load(run_id).values()
+            for hold in lane.holds
+            if hold.kind == "changeset"
+        )
+        for hold in holds:
+            stored = store.get(hold)
             if stored is None or stored.state not in ("proposed", "conflicted"):
                 continue
             store.set_state(stored.changeset.id, "rejected", resolved_by="cancel")
             seq = self._last_seq(run_id) + 1
-            event = self._event(run_id, seq, "changeset.rejected", {"changeset_id": str(hold)})
+            event = self._event(run_id, seq, "changeset.rejected", {"changeset_id": hold})
             self._persist(event.model_copy(update={"step_id": stored.changeset.step_id}))
 
     def worker_pid(self, profile: str) -> int | None:

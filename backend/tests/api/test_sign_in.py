@@ -12,7 +12,6 @@ from typing import Any
 import httpx
 import pytest
 
-from rifferr.api.app import DbSessionStore
 from rifferr.api.security import (
     DAY,
     SecurityConfig,
@@ -80,7 +79,7 @@ async def sign_in(c: httpx.AsyncClient, user: str = "admin", password: str = PAS
 
 async def test_SECURITY_15_sessions_survive_a_restart(tmp_path: Path) -> None:
     db = AppDB(tmp_path / "app.db")
-    first = Sessions(store=DbSessionStore(db))
+    first = Sessions(store=db)
     code = first.sign_in_code()
     async with client(SecurityConfig(port=PORT, token=TOKEN, sessions=first)) as c:
         r = await c.get(f"/auth/exchange?token={code}")
@@ -92,7 +91,7 @@ async def test_SECURITY_15_sessions_survive_a_restart(tmp_path: Path) -> None:
     db.close()
     # "restart": a new database connection and new in-memory state
     db = AppDB(tmp_path / "app.db")
-    second = Sessions(store=DbSessionStore(db))
+    second = Sessions(store=db)
     async with client(SecurityConfig(port=PORT, token=TOKEN, sessions=second)) as c:
         c.cookies.set(COOKIE, sid)
         assert (await c.get("/api/runs")).status_code == 200
@@ -256,7 +255,7 @@ def test_SECURITY_17_passwd_cli_sets_the_login_and_ends_sessions(tmp_path: Path)
     db_path = app_db_path(env)
     db_path.parent.mkdir(parents=True, exist_ok=True)
     db = AppDB(db_path)
-    sessions = Sessions(store=DbSessionStore(db))
+    sessions = Sessions(store=db)
     sid = sessions.new_session()
     r = _cli(tmp_path, "passwd", "--stdin", stdin=PASSWORD + "\n")
     assert r.returncode == 0, r.stderr

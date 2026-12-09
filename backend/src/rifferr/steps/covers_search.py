@@ -30,7 +30,7 @@ from rifferr.core.covers import (
     size_score,
 )
 from rifferr.core.duration import parse_duration
-from rifferr.core.snapshot import AlbumSnapshot
+from rifferr.core.snapshot import AlbumSnapshot, label
 from rifferr.core.workflow.template_fields import TEMPLATE_EXTRA
 from rifferr.covers.base import CoverProvider
 from rifferr.covers.cache import CoverCache
@@ -170,20 +170,20 @@ class CoversSearchStep:
             for album in ctx.albums():
                 if ctx.cancelled:
                     break
-                label = album_label(album)
+                name = label(album, fill_missing_album_fields=True)
                 current = album.fields.get(ART_FIELD)
                 looked = params.only_missing and params.local_counts and not current
                 local = _local(album, settings) if looked else None  # read the folder once
                 if params.only_missing and _has_art(current, local):
                     counts["skipped"] += 1
                     if local is None or not params.adopt_local:
-                        ctx.log(f"{label}: has art, skipped", target=album.id)
+                        ctx.log(f"{name}: has art, skipped", target=album.id)
                         continue
                     path, (width, height) = local
                     try:
                         sha, _ = store.put(path.read_bytes())
                     except OSError as exc:
-                        ctx.log(f"{label}: can't read {path.name}: {exc}", "error", album.id)
+                        ctx.log(f"{name}: can't read {path.name}: {exc}", "error", album.id)
                         continue
                     ctx.propose(
                         ChangeSetProposal(
@@ -193,7 +193,7 @@ class CoversSearchStep:
                         current=TargetRef(scope="album", id=album.id),
                     )
                     ctx.log(
-                        f"{label}: has art {path.name} ({width}x{height}), used as the cover",
+                        f"{name}: has art {path.name} ({width}x{height}), used as the cover",
                         target=album.id,
                     )
                     continue
@@ -208,10 +208,10 @@ class CoversSearchStep:
                     refresh=params.refresh,
                     secret=secret,
                 )
-                _log_search(ctx, album, label, result)
+                _log_search(ctx, album, name, result)
                 old = current if isinstance(current, str) else None
                 if params.choose == "review":
-                    self._review(ctx, album, label, query, result, old, "choose: review")
+                    self._review(ctx, album, name, query, result, old, "choose: review")
                     counts["review"] += 1
                     continue
                 choice = await choose(
@@ -236,7 +236,7 @@ class CoversSearchStep:
                         current=TargetRef(scope="album", id=album.id),
                     )
                     ctx.log(
-                        f"{label}: chose {choice.candidate.provider} {info.width}x{info.height}"
+                        f"{name}: chose {choice.candidate.provider} {info.width}x{info.height}"
                         f" (score {choice.score:.2f})",
                         target=album.id,
                     )
@@ -245,19 +245,19 @@ class CoversSearchStep:
                 counts["none"] += 1
                 why = f"no cover scored {params.min_score:g} or more"
                 if params.on_none == "review":
-                    self._review(ctx, album, label, query, result, old, why)
+                    self._review(ctx, album, name, query, result, old, why)
                     counts["review"] += 1
                 elif params.on_none == "fail":
                     ctx.fail_target(album.id, why)
                 else:
-                    ctx.log(f"{label}: {why}; skipped", target=album.id)
+                    ctx.log(f"{name}: {why}; skipped", target=album.id)
         return StepResult(outputs=dict(counts))
 
     @staticmethod
     def _review(
         ctx: StepContext,
         album: AlbumSnapshot,
-        label: str,
+        name: str,
         query: CoverQuery,
         result: SearchResult,
         old: str | None,
@@ -266,7 +266,7 @@ class CoversSearchStep:
         ctx.request_cover(
             CoverRequest(
                 album_id=album.id,
-                label=label,
+                label=name,
                 query=query,
                 candidates=result.ranking.ranked[:MAX_KEPT],
                 dropped=result.ranking.dropped,
@@ -274,13 +274,7 @@ class CoversSearchStep:
                 reason=reason,
             )
         )
-        ctx.log(f"{label}: waiting for a cover choice in the review queue", target=album.id)
-
-
-def album_label(album: AlbumSnapshot) -> str:
-    artist = album.fields.get("albumartist") or album.fields.get("artist") or ""
-    name = album.fields.get("album") or album.id
-    return f"{artist} - {name}" if artist else str(name)
+        ctx.log(f"{name}: waiting for a cover choice in the review queue", target=album.id)
 
 
 def _local(album: AlbumSnapshot, settings: CoverSettings) -> tuple[Path, tuple[int, int]] | None:

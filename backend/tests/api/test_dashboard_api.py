@@ -9,12 +9,13 @@ from typing import Any
 import pytest
 
 from rifferr.api.state import on_all_stream
-from rifferr.appdb import AppReviewGates, AppTriggers
+from rifferr.appdb import AppLanes, AppReviewGates, AppTriggers
 from rifferr.backends.base import RUN_MARKER
 from rifferr.backends.fake import FakeBackend
 from rifferr.core.changeset import TargetRef
 from rifferr.core.review import GateAlbum
 from rifferr.engine.events import Event, profile_stream
+from rifferr.engine.lanes import Hold, Lane
 from rifferr.profile_store import config_root, profile_dir
 from rifferr.triggers import fs
 from rifferr.trust import trust_file
@@ -196,18 +197,14 @@ async def test_DASHBOARD_11_gate_decision_for_some_albums(api: Api) -> None:
         }
     )
     AppReviewGates(db).add(two)
-    # This run has no lanes (suspended the pre-C-LANES way): whole gate only.
-    r = await post(api, "/api/reviews/g1/decision", {"decision": "continue", "albums": ["a1"]})
-    assert (r.status_code, r.json()["error"]["code"]) == (400, "bad_request")
+    AppLanes(db).save(run.run, [Lane("a2", "Two", "waiting", None, [Hold("gate", "g1")])])
     r = await post(api, "/api/reviews/g1/decision", {"decision": "continue", "albums": ["zz"]})
     assert r.status_code == 400
-    r = await post(
-        api, "/api/reviews/g1/decision", {"decision": "continue", "albums": ["a1", "a2"]}
-    )
+    r = await post(api, "/api/reviews/g1/decision", {"decision": "continue", "albums": ["a1"]})
     assert r.status_code == 200, r.text
     body = r.json()
-    assert body["state"] == "continued"
-    assert body["album_decisions"] == {"a1": "continued", "a2": "continued"}
+    assert body["state"] == "pending"
+    assert body["album_decisions"] == {"a1": "continued"}
 
 
 def test_DASHBOARD_15_dashboard_stream_carries_inbox_and_partial_review_events() -> None:

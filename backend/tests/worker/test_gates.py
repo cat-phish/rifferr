@@ -12,13 +12,21 @@ from typing import Any
 
 import pytest
 
-from rifferr.appdb import AppChangeSets, AppDB, AppReviewGates, GateResolvedError, SqliteEventSink
+from rifferr.appdb import (
+    AppChangeSets,
+    AppDB,
+    AppLanes,
+    AppReviewGates,
+    GateResolvedError,
+    SqliteEventSink,
+)
 from rifferr.backends.base import RUN_MARKER
 from rifferr.backends.fake import FakeBackend
 from rifferr.core.review import ReviewGate
 from rifferr.core.selection import Selection
 from rifferr.engine import StepTypeRegistry
 from rifferr.engine.events import Event
+from rifferr.engine.lanes import Hold, Lane
 from rifferr.profile_store import config_root, create_profile, load_profile
 from rifferr.steps.review import ReviewStep
 from rifferr.worker.process import Commands, Worker, previous_settings
@@ -294,6 +302,18 @@ def test_RUN_14_run_resumes_only_when_changesets_and_gates_are_all_released(
             created_at=datetime.now(UTC),
         )
         gates.add(gate)
+        AppLanes(db).save(
+            RUN,
+            [
+                Lane(
+                    "a1",
+                    "Album",
+                    "waiting",
+                    None,
+                    [Hold("changeset", cs.id), Hold("gate", gate.id)],
+                )
+            ],
+        )
         assert db.suspend(RUN, "s", [cs.id], [gate.id])
         gates.decide(gate.id, "continued", by="ui")
         assert not db.requeue_if_released(RUN)  # the ChangeSet still holds it
@@ -322,6 +342,7 @@ def test_RUN_14_a_rejected_gate_never_releases_the_run(tmp_path: Path) -> None:
             created_at=datetime.now(UTC),
         )
         gates.add(gate)
+        AppLanes(db).save(RUN, [Lane("a1", "Album", "waiting", None, [Hold("gate", gate.id)])])
         assert db.suspend(RUN, "s", [], [gate.id])
         gates.decide(gate.id, "rejected", by="ui")
         assert not db.requeue_if_released(RUN)

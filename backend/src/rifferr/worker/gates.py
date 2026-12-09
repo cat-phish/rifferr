@@ -59,8 +59,7 @@ def reject_gate_lanes(
     cancelled. Then the run is requeued when another lane was released meanwhile, stays
     waiting while lanes still wait, or finishes (LANES-7, -9): ``cancelled`` with reason
     ``rejected_at_review`` when every lane was rejected, ``failed`` when any lane failed,
-    otherwise ``succeeded``. A run without lanes (suspended before C-LANES) ends
-    ``cancelled`` as a whole, as before.
+    otherwise ``succeeded``.
     """
     run_id = gate.run_id
     job = db.job_for_run(run_id)
@@ -69,7 +68,7 @@ def reject_gate_lanes(
     store = AppLanes(db)
     lanes = store.load(run_id)
     if not lanes:
-        return RejectOutcome("finished" if _finish_whole(db, run_id, emit) else "not_waiting", [])
+        return RejectOutcome("not_waiting", [])
     chosen = gate_albums(gate) if albums is None else list(albums)  # DASHBOARD-11
     keys = [k for k in chosen if k in lanes and not lanes[k].final]
     rejected = store.set_state(run_id, keys, "rejected", only_from=("waiting", "active"))
@@ -447,14 +446,6 @@ def cancel_pending_items(db: AppDB, run_id: str) -> None:
     choices.cancel_for_run(run_id)
     choices.drop_pending_variant_renames(run_id)
     AppMoveConflicts(db).cancel_for_run(run_id)
-
-
-def _finish_whole(db: AppDB, run_id: str, emit: EmitRun) -> bool:
-    if not db.cancel_waiting(run_id, REJECTED_AT_REVIEW):
-        return False
-    _close_leftovers(db, run_id, emit)
-    emit("run.finished", None, {"status": "cancelled", "reason": REJECTED_AT_REVIEW})
-    return True
 
 
 def cancel_lanes(db: AppDB, run_id: str, emit: EmitRun) -> None:

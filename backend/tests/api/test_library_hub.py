@@ -257,11 +257,23 @@ def test_LIBRARY_HUB_14_select_step_takes_all_or_a_limit() -> None:
     from rifferr.api.routes.scripts import library_run_source
 
     every = LibraryActionRunBody.model_validate({"kind": "move", "query": "x", "all": True})
-    assert "all: true" in _select_step("x", every)
-    assert "limit" not in _select_step("x", every)
-    assert "limit: 200}" in _select_step("x", LibraryActionRunBody(kind="move"))
-    assert "limit: 7}" in _select_step("x", LibraryActionRunBody(kind="move"), fallback=7)
-    assert "limit: 3}" in _select_step("x", LibraryActionRunBody(kind="move", limit=3), 7)
+    assert _select_step("x", every) == {
+        "id": "select",
+        "uses": "library.select",
+        "with": {"query": "x", "all": True},
+    }
+    assert _select_step("x", LibraryActionRunBody(kind="move"))["with"] == {
+        "query": "x",
+        "limit": 200,
+    }
+    assert _select_step("x", LibraryActionRunBody(kind="move"), fallback=7)["with"] == {
+        "query": "x",
+        "limit": 7,
+    }
+    assert _select_step("x", LibraryActionRunBody(kind="move", limit=3), 7)["with"] == {
+        "query": "x",
+        "limit": 3,
+    }
     assert "all: true" in library_run_source("ep.yaml", "q", None)
     assert "limit: 5}" in library_run_source("ep.yaml", "q", 5)
     with pytest.raises(ValueError, match="either limit or all"):
@@ -344,16 +356,27 @@ async def test_LIBRARY_HUB_15_bulk_edit_refusals(api: Api) -> None:
 def test_LIBRARY_HUB_15_item_scope_keeps_only_matching_tracks() -> None:
     from rifferr.api.models import LibraryBulkEditBody
     from rifferr.api.routes.library import bulk_edit_source
+    from rifferr.core.workflow import load_workflow
 
+    query = 'title:"Café 🎵: Live #1"'
     src, run_vars = bulk_edit_source(
-        LibraryBulkEditBody(query="title:x", scope="item", set={"comments": "hi"})
+        LibraryBulkEditBody(query=query, scope="item", set={"comments": "hi"})
     )
+    workflow, _ = load_workflow(src)
     assert run_vars == {"v0": "hi"}
-    assert '"when": "title:x"' in src
-    assert '"scope": "item"' in src
-    assert "all: true" in src
-    assert "vars: {v0: {}}" in src
-    assert '"{{ vars.v0 }}"' in src
+    assert set(workflow.vars) == {"v0"}
+    select, edit = workflow.steps
+    assert select.with_ == {"query": query, "all": True}
+    assert edit.with_ == {
+        "actions": [
+            {
+                "name": "bulk-set",
+                "scope": "item",
+                "when": query,
+                "set": {"comments": "{{ vars.v0 }}"},
+            }
+        ]
+    }
 
 
 # -- LIBRARY-HUB-16: one bulk review item for a big Library-page run -------------------------

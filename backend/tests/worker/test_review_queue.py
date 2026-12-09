@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from rifferr.appdb import AppLanes
 from rifferr.backends.fake import FakeBackend
 from rifferr.core.changeset import (
     ChangeSet,
@@ -21,6 +22,7 @@ from rifferr.core.changeset import (
 )
 from rifferr.core.selection import Selection
 from rifferr.engine.changesets import CurrentTarget, current_values, repropose_targets
+from rifferr.engine.lanes import Hold
 from tests.worker.test_review import RUN, Harness, serving
 from tests.worker.test_review import _suspended as suspended  # pyright: ignore[reportPrivateUsage]
 
@@ -82,7 +84,8 @@ async def test_REVIEW_QUEUE_5_repropose_replaces_the_changeset_in_the_runs_holds
     run = h.db.job_for_run(RUN)
     assert run is not None
     assert run.state == "waiting_review"
-    assert run.payload["holds"] == [new_id]
+    (lane,) = AppLanes(h.db).load(RUN).values()
+    assert lane.holds == [Hold("changeset", new_id)]
     proposed = [e for e in h.db.events_since(RUN, 0) if e.type == "changeset.proposed"]
     assert proposed[-1].data["replaces"] == old_id
     finished = [e for e in h.db.events_since(RUN, 0) if e.type == "job.finished"]

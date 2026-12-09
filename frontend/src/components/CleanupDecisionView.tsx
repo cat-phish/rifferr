@@ -1,10 +1,11 @@
-import { Alert, Badge, Button, Group, Stack, Table, Text, TextInput } from "@mantine/core";
+import { Alert, Badge, Button, Group, Stack, Table, Text } from "@mantine/core";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, ok } from "../api/client";
 import type { CleanupDecision, CleanupEntry } from "../api/types";
-import { time } from "../lib/format";
+import { bytesLabel, time } from "../lib/format";
 import { jobOf, useMarkDecided } from "./Decided";
+import { NoteField } from "./NoteField";
 
 type Choice = "delete" | "keep";
 type Cls = CleanupEntry["cls"];
@@ -23,20 +24,6 @@ export const CLASSES: { cls: Cls; label: string; says: string; color: string }[]
   },
   { cls: "busy", label: "Busy", says: "Other work still needs these.", color: "gray" },
 ];
-
-/** ``1536`` -> ``"1.5 KB"``. */
-export function bytes(n: number | null | undefined): string {
-  if (n === null || n === undefined) return "";
-  if (n < 1024) return `${String(n)} B`;
-  const units = ["KB", "MB", "GB", "TB"];
-  let value = n / 1024;
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit += 1;
-  }
-  return `${value.toFixed(1)} ${units[unit] ?? "TB"}`;
-}
 
 /** Entries by class, in ``CLASSES`` order; classes without entries are left out. */
 export function byClass(entries: CleanupEntry[]): { cls: Cls; entries: CleanupEntry[] }[] {
@@ -102,7 +89,7 @@ export function CleanupDecisionView({ decision }: { decision: CleanupDecision })
                       {e.kind === "dir" ? `${e.path}/` : e.path}
                     </Table.Td>
                     <Table.Td fz="sm" c="dimmed">
-                      {bytes(e.size)}
+                      {bytesLabel(e.size)}
                     </Table.Td>
                     <Table.Td fz="sm" c="dimmed">
                       {e.reason ?? ""}
@@ -126,15 +113,7 @@ export function CleanupDecisionView({ decision }: { decision: CleanupDecision })
         </Text>
       ) : (
         <Group justify="space-between" align="flex-end">
-          <TextInput
-            size="xs"
-            label="Note (optional)"
-            value={note}
-            onChange={(e) => {
-              setNote(e.currentTarget.value);
-            }}
-            w={260}
-          />
+          <NoteField value={note} onChange={setNote} disabled={decide.isPending} />
           <Group gap="xs">
             <Button
               size="xs"

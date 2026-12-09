@@ -1,8 +1,9 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import type { components } from "../api/schema";
+import { bytesLabel } from "../lib/format";
 import { type Call, err, mockApi, renderApp } from "../test-utils";
-import { byClass, bytes } from "./CleanupDecisionView";
+import { byClass } from "./CleanupDecisionView";
 
 type S = components["schemas"];
 const PROFILES = [{ name: "main", backend: "beets", vars: [], secrets: [], error: null }];
@@ -83,9 +84,10 @@ const bodies = (calls: Call[]) =>
     .map((c) => c.body);
 
 test("FILES_CLEANUP_14 helpers", () => {
-  expect(bytes(512)).toBe("512 B");
-  expect(bytes(1536)).toBe("1.5 KB");
-  expect(bytes(null)).toBe("");
+  expect(bytesLabel(512)).toBe("512 B");
+  expect(bytesLabel(1000)).toBe("1.0 KB");
+  expect(bytesLabel(1536)).toBe("1.5 KB");
+  expect(bytesLabel(null)).toBe("");
   expect(byClass(decision().entries).map((g) => g.cls)).toEqual(["delete", "empty", "left"]);
 });
 
@@ -102,6 +104,7 @@ test("FILES_CLEANUP_14 listing grouped by class, then Delete", async () => {
   expect(groups[1]).toHaveTextContent("Scans/");
   expect(groups[2]).toHaveTextContent("importable");
   expect(within(card).getByTestId("deadline")).toHaveTextContent("keep everything automatically");
+  fireEvent.click(within(card).getByRole("button", { name: "Add note" }));
   fireEvent.change(within(card).getByLabelText("Note (optional)"), { target: { value: "ok" } });
   fireEvent.click(within(card).getByRole("button", { name: "Delete" }));
   // Decided: the item leaves the waiting list at once (UI-REFRESH-20).

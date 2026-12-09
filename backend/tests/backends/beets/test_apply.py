@@ -33,7 +33,7 @@ def changeset(target: TargetRef, *changes: FieldChange) -> ChangeSet:
 
 
 def imported(env: BeetsEnv, backend: BeetsBackend) -> AlbumSnapshot:
-    backend.import_folder(env.inbox_album(), "quiet", None, run_id="01RUN")
+    backend.import_folder(env.inbox_album(), "quiet", run_id="01RUN")
     (album,) = backend.query(Selection())
     return album
 

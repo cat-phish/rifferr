@@ -39,7 +39,7 @@ OTHER = {
 def _decided(env: BeetsEnv):  # type: ignore[no-untyped-def]
     b = backend(env, [OTHER, ONE_TRACK])
     env.inbox_album()
-    (q,) = b.import_folder(env.inbox, "auto", None, run_id=RUN).questions
+    (q,) = b.import_folder(env.inbox, "auto", run_id=RUN).questions
     found = b.lookup(Path(q.path), ids=["short"])
     result = b.import_decided(
         Path(q.path),
@@ -101,7 +101,7 @@ def test_IMPORT_EXTRAS_1a_importing_the_folder_again_replaces_the_extras(
     b = BeetsBackend(beets_env.beetsdir.resolve())
     beets_env.inbox_album()
     for _ in range(2):
-        (q,) = b.import_folder(beets_env.inbox, "auto", None, run_id=RUN).questions
+        (q,) = b.import_folder(beets_env.inbox, "auto", run_id=RUN).questions
         b.lookup(Path(q.path), ids=["short"])
         result = b.import_decided(
             Path(q.path),

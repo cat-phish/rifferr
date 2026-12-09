@@ -63,7 +63,7 @@ def _releases_env(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_IMPORT_UI_1_auto_imports_a_strong_match(beets_env: BeetsEnv) -> None:
     b = backend(beets_env, [EXACT])
     beets_env.inbox_album()
-    result = b.import_folder(beets_env.inbox, "auto", None, run_id=RUN)
+    result = b.import_folder(beets_env.inbox, "auto", run_id=RUN)
     assert [a.fields["album"] for a in result.imported] == ["Fixture Album"]
     assert result.questions == []
 
@@ -73,7 +73,7 @@ def test_IMPORT_UI_4_weak_match_becomes_a_question_and_stays_in_place(
 ) -> None:
     b = backend(beets_env, [OTHER])
     folder = beets_env.inbox_album()
-    result = b.import_folder(beets_env.inbox, "auto", None, run_id=RUN)
+    result = b.import_folder(beets_env.inbox, "auto", run_id=RUN)
     assert result.imported == []
     (q,) = result.questions
     assert (q.kind, q.path) == ("match", str(folder))
@@ -97,7 +97,7 @@ def test_IMPORT_UI_4_weak_match_becomes_a_question_and_stays_in_place(
 def test_IMPORT_UI_1_interactive_asks_even_for_a_strong_match(beets_env: BeetsEnv) -> None:
     b = backend(beets_env, [EXACT])
     beets_env.inbox_album()
-    result = b.import_folder(beets_env.inbox, "interactive", None, run_id=RUN)
+    result = b.import_folder(beets_env.inbox, "interactive", run_id=RUN)
     assert result.imported == []
     assert [c.id for c in result.questions[0].candidates] == ["RifferrFixture:exact"]
 
@@ -106,7 +106,7 @@ def test_IMPORT_UI_1_timid_makes_auto_ask(beets_env: BeetsEnv) -> None:
     b = backend(beets_env, [EXACT])
     with config.overlay({"import": {"timid": True}}):
         beets_env.inbox_album()
-        result = b.import_folder(beets_env.inbox, "auto", None, run_id=RUN)
+        result = b.import_folder(beets_env.inbox, "auto", run_id=RUN)
     assert result.imported == []
     assert len(result.questions) == 1
 
@@ -114,7 +114,7 @@ def test_IMPORT_UI_1_timid_makes_auto_ask(beets_env: BeetsEnv) -> None:
 def test_IMPORT_UI_11_apply_a_candidate_by_id(beets_env: BeetsEnv) -> None:
     b = backend(beets_env, [OTHER, EXACT | {"search": False}])
     beets_env.inbox_album()
-    (q,) = b.import_folder(beets_env.inbox, "auto", None, run_id=RUN).questions
+    (q,) = b.import_folder(beets_env.inbox, "auto", run_id=RUN).questions
     result = b.import_decided(
         Path(q.path),
         "candidate",
@@ -132,7 +132,7 @@ def test_IMPORT_UI_11_apply_a_candidate_by_id(beets_env: BeetsEnv) -> None:
 def test_IMPORT_UI_11_asis_keeps_current_tags(beets_env: BeetsEnv) -> None:
     b = backend(beets_env, [OTHER])
     beets_env.inbox_album()
-    (q,) = b.import_folder(beets_env.inbox, "auto", None, run_id=RUN).questions
+    (q,) = b.import_folder(beets_env.inbox, "auto", run_id=RUN).questions
     (album,) = b.import_decided(
         Path(q.path), "asis", fingerprint=q.fingerprint, run_id=RUN
     ).imported
@@ -144,7 +144,7 @@ def test_IMPORT_UI_11_candidate_not_found_again_or_changed_folder_raise(
 ) -> None:
     b = backend(beets_env, [OTHER])
     folder = beets_env.inbox_album()
-    (q,) = b.import_folder(beets_env.inbox, "auto", None, run_id=RUN).questions
+    (q,) = b.import_folder(beets_env.inbox, "auto", run_id=RUN).questions
     with pytest.raises(ImportApplyError, match="not found again"):
         b.import_decided(
             folder, "candidate", fingerprint=q.fingerprint, candidate_id="RifferrFixture:gone"
@@ -160,7 +160,7 @@ def test_IMPORT_UI_11_skip_works_when_the_folder_changed_or_is_gone(
 ) -> None:
     b = backend(beets_env, [OTHER])
     folder = beets_env.inbox_album()
-    (q,) = b.import_folder(beets_env.inbox, "auto", None, run_id=RUN).questions
+    (q,) = b.import_folder(beets_env.inbox, "auto", run_id=RUN).questions
     (folder / "extra.txt").write_text("new file")
     changed = b.import_decided(folder, "skip", fingerprint=q.fingerprint)
     assert [s.path for s in changed.skipped] == [str(folder)]
@@ -198,7 +198,7 @@ def test_IMPORT_UI_9_lookup_by_id_and_by_name(beets_env: BeetsEnv) -> None:
 def test_IMPORT_UI_3_duplicate_with_ask_becomes_a_question(beets_env: BeetsEnv) -> None:
     b = backend(beets_env, [EXACT])
     beets_env.inbox_album(name="first")
-    b.import_folder(beets_env.inbox, "auto", None, run_id=RUN)
+    b.import_folder(beets_env.inbox, "auto", run_id=RUN)
     second = beets_env.root / "second"
     second.mkdir()
 
@@ -206,7 +206,6 @@ def test_IMPORT_UI_3_duplicate_with_ask_becomes_a_question(beets_env: BeetsEnv) 
     result = b.import_folder(
         second,
         "auto",
-        None,
         run_id="01RUNIMPORTUI000000000002",
         options={"duplicate_action": "ask"},
     )
@@ -235,7 +234,7 @@ def test_IMPORT_UI_21_applied_match_that_duplicates_becomes_a_question(
 
     b = backend(beets_env, [EXACT], WEAK_ONLY)
     beets_env.inbox_album(name="first")
-    (q,) = b.import_folder(beets_env.inbox, "auto", None, run_id=RUN).questions
+    (q,) = b.import_folder(beets_env.inbox, "auto", run_id=RUN).questions
     b.import_decided(
         Path(q.path),
         "candidate",
@@ -247,7 +246,7 @@ def test_IMPORT_UI_21_applied_match_that_duplicates_becomes_a_question(
     second.mkdir()
     shutil.copytree(FIXTURES / "album-flac", second / "album-flac")
     other_run = "01RUNIMPORTUI000000000002"
-    (q,) = b.import_folder(second, "auto", None, run_id=other_run).questions
+    (q,) = b.import_folder(second, "auto", run_id=other_run).questions
     assert q.kind == "match"
     result = b.import_decided(
         Path(q.path),
@@ -273,7 +272,7 @@ def test_IMPORT_UI_21_applied_match_that_duplicates_becomes_a_question(
 def test_IMPORT_UI_2_candidates_keep_beets_order(beets_env: BeetsEnv) -> None:
     b = backend(beets_env, [OTHER, NEAR], WEAK_ONLY)
     beets_env.inbox_album()
-    (q,) = b.import_folder(beets_env.inbox, "auto", None, run_id=RUN).questions
+    (q,) = b.import_folder(beets_env.inbox, "auto", run_id=RUN).questions
     # beets' order (closest first), nothing filtered or rescored.
     assert [c.id for c in q.candidates] == ["RifferrFixture:near", "RifferrFixture:other"]
     assert q.candidates[0].distance <= q.candidates[1].distance
@@ -283,7 +282,7 @@ def test_IMPORT_UI_2_candidates_follow_the_users_match_config(beets_env: BeetsEn
     # match.ignored drops candidates with an artist penalty: beets filters, not Rifferr.
     b = backend(beets_env, [OTHER, NEAR], WEAK_ONLY + "  ignored: [artist]\n")
     beets_env.inbox_album()
-    (q,) = b.import_folder(beets_env.inbox, "auto", None, run_id=RUN).questions
+    (q,) = b.import_folder(beets_env.inbox, "auto", run_id=RUN).questions
     assert [c.id for c in q.candidates] == ["RifferrFixture:near"]
 
 
@@ -306,7 +305,7 @@ def test_UI_REFRESH_18_candidate_lists_album_fields_beets_compares(beets_env: Be
     release = {**OTHER, "country": "XE", "media": "Vinyl", "year": 1999}
     b = backend(beets_env, [release])
     beets_env.inbox_album()
-    (q,) = b.import_folder(beets_env.inbox, "auto", None, run_id=RUN).questions
+    (q,) = b.import_folder(beets_env.inbox, "auto", run_id=RUN).questions
     (c,) = q.candidates
     fields = {f.field: f for f in c.fields}
     # beets penalizes the album name; the folder's value is its most common tag.
@@ -326,7 +325,7 @@ def test_UI_REFRESH_18_candidate_lists_album_fields_beets_compares(beets_env: Be
 def test_UI_REFRESH_19_tracks_carry_beets_track_penalties(beets_env: BeetsEnv) -> None:
     b = backend(beets_env, [OTHER])
     beets_env.inbox_album()
-    (q,) = b.import_folder(beets_env.inbox, "auto", None, run_id=RUN).questions
+    (q,) = b.import_folder(beets_env.inbox, "auto", run_id=RUN).questions
     (c,) = q.candidates
     first = sorted(c.mapping, key=lambda m: m.track or 0)[0]
     assert "track_title" in first.penalties
@@ -341,7 +340,7 @@ def test_BEETS_IMPORT_21_source_folder_name_on_a_strong_import(beets_env: BeetsE
     # A lone folder named like a disc ("Vinyl 2…") that beets groups with its parent.
     beets_env.inbox_album(name="Fixture [Vinyl 24-96]")
     (album,) = b.import_folder(
-        beets_env.inbox, "auto", None, run_id=RUN, source_field="source_folder"
+        beets_env.inbox, "auto", run_id=RUN, source_field="source_folder"
     ).imported
     assert album.fields["source_folder"] == "Fixture [Vinyl 24-96]"
 
@@ -349,7 +348,7 @@ def test_BEETS_IMPORT_21_source_folder_name_on_a_strong_import(beets_env: BeetsE
 def test_BEETS_IMPORT_21_source_folder_name_on_a_decided_import(beets_env: BeetsEnv) -> None:
     b = backend(beets_env, [EXACT], WEAK_ONLY)
     beets_env.inbox_album(name="Other (Vinyl)")
-    (q,) = b.import_folder(beets_env.inbox, "auto", None, run_id=RUN).questions
+    (q,) = b.import_folder(beets_env.inbox, "auto", run_id=RUN).questions
     (album,) = b.import_decided(
         Path(q.path),
         "candidate",
@@ -365,11 +364,11 @@ def test_BEETS_IMPORT_21_beets_field_is_refused(beets_env: BeetsEnv) -> None:
     b = backend(beets_env, [EXACT])
     beets_env.inbox_album()
     with pytest.raises(ImportApplyError, match="source_field 'album' is a beets field"):
-        b.import_folder(beets_env.inbox, "auto", None, run_id=RUN, source_field="album")
+        b.import_folder(beets_env.inbox, "auto", run_id=RUN, source_field="album")
 
 
 def test_BEETS_IMPORT_21_nothing_set_without_source_field(beets_env: BeetsEnv) -> None:
     b = backend(beets_env, [EXACT])
     beets_env.inbox_album()
-    (album,) = b.import_folder(beets_env.inbox, "auto", None, run_id=RUN).imported
+    (album,) = b.import_folder(beets_env.inbox, "auto", run_id=RUN).imported
     assert "source_folder" not in album.fields

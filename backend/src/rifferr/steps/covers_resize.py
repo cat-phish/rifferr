@@ -26,10 +26,9 @@ from rifferr.core.changeset import (
 )
 from rifferr.core.covers import ART_FIELD, sniff_image
 from rifferr.core.moves import MovePlan
-from rifferr.core.snapshot import AlbumSnapshot
+from rifferr.core.snapshot import AlbumSnapshot, label
 from rifferr.covers.resize import ImageResizer, OutputFormat, ResizeError, load_resizers
 from rifferr.engine.steps import FileExtras, StepContext, StepFailure, StepResult
-from rifferr.steps.covers_search import album_label
 
 ART_PATH_FIELD: Final = "artpath"
 """The snapshot field naming the album's art file (as the art endpoint reads it)."""
@@ -110,26 +109,26 @@ class CoversResizeStep:
         resizer: ImageResizer,
         store: ArtStore,
     ) -> str:
-        label = album_label(album)
+        name = label(album, fill_missing_album_fields=True)
         sha, path = album.fields.get(ART_FIELD), album.fields.get(ART_PATH_FIELD)
         if not isinstance(sha, str) or not isinstance(path, str):  # COVERS-RESIZE-2
-            ctx.log(f"{label}: no cover, skipped", target=album.id)
+            ctx.log(f"{name}: no cover, skipped", target=album.id)
             return "skipped"
         data = self._read(store, sha, path)
         if data is None:
-            ctx.fail_target(album.id, f"{label}: can't read the cover {path}")
+            ctx.fail_target(album.id, f"{name}: can't read the cover {path}")
             return "failed"
         info = sniff_image(data)
         if info is None:
-            ctx.log(f"{label}: cover isn't a JPEG or PNG, skipped", "warning", album.id)
+            ctx.log(f"{name}: cover isn't a JPEG or PNG, skipped", "warning", album.id)
             return "skipped"
         if max(info.width, info.height) <= params.max:
-            ctx.log(f"{label}: cover {info.width}x{info.height}, small enough", target=album.id)
+            ctx.log(f"{name}: cover {info.width}x{info.height}, small enough", target=album.id)
             return "skipped"
         try:
             smaller = resizer.resize(data, params.max, params.format, params.quality)
         except ResizeError as exc:
-            ctx.fail_target(album.id, f"{label}: {exc}")
+            ctx.fail_target(album.id, f"{name}: {exc}")
             return "failed"
         new_info = sniff_image(smaller)
         new_sha, _ = store.put(smaller)
@@ -154,20 +153,20 @@ class CoversResizeStep:
                     sha256=sha,
                 )
                 plan = MovePlan(
-                    album=ref, label=label, src_dir=folder, dst_dir=folder, files=[effect]
+                    album=ref, label=name, src_dir=folder, dst_dir=folder, files=[effect]
                 )
                 ctx.propose_files(plan, extras=FileExtras(changes=(change,), rationale=rationale))
             elif existing == sha:  # COVERS-RESIZE-4: already kept, only the cover changes
                 ctx.propose(ChangeSetProposal(changes=[change], rationale=rationale), ref)
             else:
                 ctx.fail_target(
-                    album.id, f"{label}: {kept} exists with other content; not overwritten"
+                    album.id, f"{name}: {kept} exists with other content; not overwritten"
                 )
                 return "failed"
         except StepFailure as exc:
-            ctx.fail_target(album.id, f"{label}: {exc}")
+            ctx.fail_target(album.id, f"{name}: {exc}")
             return "failed"
-        ctx.log(f"{label}: {rationale}", target=album.id)
+        ctx.log(f"{name}: {rationale}", target=album.id)
         return "resized"
 
     @staticmethod

@@ -112,7 +112,6 @@ from rifferr.engine.steps import (
     FileExtras,
     GateOptions,
     ImportOptions,
-    NoSecrets,
     NotifyTargets,
     PruneRequest,
     SecretAccess,
@@ -162,7 +161,7 @@ class _RunState:
         backend: LibraryBackend,
         redactor: Redactor,
         work_dir: Path | None,
-        secrets: SecretAccess,
+        secrets: SecretAccess | None,
         profile_dir: Path | None = None,
         notify: NotifyTargets | None = None,
         profile_settings: ProfileFile | None = None,
@@ -363,7 +362,7 @@ class Engine:
             backend,
             redactor or Redactor([]),
             work_dir,
-            secrets or NoSecrets(),
+            secrets,
             profile_dir,
             notify,
             profile_settings,
@@ -424,13 +423,8 @@ class Engine:
         resuming = resume_after is not None or resume_at is not None
         lanes = self.lanes.load(run.id) if resuming else {}
         state.lanes = lanes
-        if resume_at is not None:  # interrupted (WORKER-14): lanes are where they were
+        if resuming:
             self._release_lanes(state)
-        elif resume_after is not None:
-            if not lanes:  # suspended before C-LANES: every album resumes together
-                self._legacy_lanes(state, ids, resume_after)
-            else:
-                self._release_lanes(state)
         if state.cancel.is_set():
             run.transition(RunState.cancelled)
             self._cancel_lanes(state)
@@ -532,17 +526,6 @@ class Engine:
         self._emit(run, "run.interrupted", None, {"at": at})
 
     # -- lanes (C-LANES) -------------------------------------------------------
-
-    def _legacy_lanes(self, state: _RunState, ids: list[str], resume_after: str) -> None:
-        """A run suspended before lanes existed: all its albums resume together."""
-        i = ids.index(resume_after)
-        position = ids[i + 1] if i + 1 < len(ids) else None
-        for album in state.backend.query(Selection.for_run(state.run.id)):
-            lane = Lane(album.id, label(album), "active", position)
-            if position is None:
-                lane.state = "done"
-            state.lanes[album.id] = lane
-        self.lanes.save(state.run.id, state.lanes.values())
 
     def _released(self, lane: Lane, resolved: set[str]) -> bool:
         for hold in lane.holds:

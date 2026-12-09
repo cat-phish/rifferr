@@ -16,7 +16,8 @@ import { Link } from "react-router";
 import { api, ok } from "../api/client";
 import { StatusBadge } from "../components/StatusBadge";
 import { useProfile, withProfile } from "../hooks/useProfile";
-import { duration, time } from "../lib/format";
+import { runDuration, time } from "../lib/format";
+import { basename } from "../lib/paths";
 
 /** Confirm cancellation using the same scope as the server (API-7a). */
 function CancelAll({ profile, workflow }: { profile: string; workflow?: string }) {
@@ -95,10 +96,6 @@ function CancelAll({ profile, workflow }: { profile: string; workflow?: string }
   );
 }
 
-function basename(path: string): string {
-  return path.replace(/\/+$/, "").split("/").pop() ?? path;
-}
-
 /** Recent runs, refreshed live from /api/events by the app shell (UI-SHELL-9); with
  * `workflow`, only that workflow's, inside its page (UI-REFRESH-23). */
 export function RunsPage({ workflow }: { workflow?: string } = {}) {
@@ -164,7 +161,7 @@ export function RunsPage({ workflow }: { workflow?: string } = {}) {
                   )}
                 </Table.Td>
                 <Table.Td>{time(r.started_at ?? r.created_at)}</Table.Td>
-                <Table.Td>{duration(r.started_at, r.finished_at)}</Table.Td>
+                <Table.Td>{runDuration(r.started_at, r.finished_at)}</Table.Td>
               </Table.Tr>
             ))}
           </Table.Tbody>

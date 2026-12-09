@@ -1,17 +1,14 @@
 import type { ChangeSet, CurrentTarget, LaneOut, QueueItem, TargetRef } from "../api/types";
+import type { FieldValue } from "./format";
+import { basename } from "./paths";
 
-export type Value = boolean | number | string | string[] | null | undefined;
+export type Value = FieldValue | undefined;
 
 /** Values as plain text (REVIEW-QUEUE-17): lists joined with "; ", absent as an em dash. */
 export function formatValue(v: Value): string {
   if (v === null || v === undefined) return "—";
   if (Array.isArray(v)) return v.join("; ");
   return String(v);
-}
-
-/** Same value, as the engine compares them (lists in order). Absent and null are equal. */
-export function sameValue(a: Value, b: Value): boolean {
-  return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 }
 
 export const targetKey = (t: TargetRef): string => `${t.scope}:${t.id}`;
@@ -267,7 +264,7 @@ export function pipelineByStep(
       runId: r.run_id,
       // A run with no album lanes (e.g. a `per: run` copy step) may be running for long,
       // so say which it is rather than "starting" (B-170).
-      label: `${r.state === "running" ? "Running" : "Queued"}${r.input ? `: ${folderName(r.input)}` : ""}`,
+      label: `${r.state === "running" ? "Running" : "Queued"}${r.input ? `: ${basename(r.input)}` : ""}`,
       state: r.state,
       since: r.created_at,
       starting: true,
@@ -286,10 +283,6 @@ export function pipelineByStep(
     });
   }
   return out;
-}
-
-function folderName(path: string): string {
-  return path.replace(/\/+$/, "").split("/").pop() ?? path;
 }
 
 /** An album whose lane failed, at the step it failed at (UI-REFRESH-27). */

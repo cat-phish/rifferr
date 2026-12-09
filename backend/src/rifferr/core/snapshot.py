@@ -43,11 +43,19 @@ class AlbumSnapshot(BaseModel):
     items: list[ItemSnapshot] = Field(default_factory=list[ItemSnapshot])
 
 
-def label(target: AlbumSnapshot | ItemSnapshot) -> str:
-    """A short name for people: ``albumartist - album`` or ``track. title``."""
+def label(target: AlbumSnapshot | ItemSnapshot, *, fill_missing_album_fields: bool = False) -> str:
+    """A short name for people: ``albumartist - album`` or ``track. title``.
+
+    The optional album fallbacks use the artist when albumartist is absent and the id
+    when the album title is absent.
+    """
     f = target.fields
     if isinstance(target, AlbumSnapshot):
-        parts = [str(f[k]) for k in ("albumartist", "album") if f.get(k)]
+        artist, album = f.get("albumartist"), f.get("album")
+        if fill_missing_album_fields:
+            artist = artist or f.get("artist")
+            album = album or target.id
+        parts = [str(value) for value in (artist, album) if value]
         return " - ".join(parts) or target.id
     track = f.get("track")
     title = f.get("title")

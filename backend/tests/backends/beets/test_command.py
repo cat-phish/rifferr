@@ -46,7 +46,7 @@ async def test_BEETS_COMMAND_11_beet_move_moves_the_runs_files(
     beets_env: BeetsEnv, tmp_path: Path
 ) -> None:
     backend = beets_env.backend(PATHS)
-    backend.import_folder(beets_env.inbox_album(), "quiet", None, run_id=RUN)
+    backend.import_folder(beets_env.inbox_album(), "quiet", run_id=RUN)
     (album,) = backend.query(Selection(run_id=RUN))
     old_paths = sorted(Path(i.path) for i in album.items)
     assert all(p.is_file() for p in old_paths)
@@ -101,7 +101,7 @@ def test_LANES_3_beets_cli_query_selects_only_the_pass_albums(beets_env: BeetsEn
     match exactly the given ids, so ``beet`` commands see only this pass's lanes."""
     backend = beets_env.backend()
     for fixture in ("album-flac", "single-mp3"):
-        backend.import_folder(beets_env.inbox_album(fixture), "quiet", None, run_id=RUN)
+        backend.import_folder(beets_env.inbox_album(fixture), "quiet", run_id=RUN)
     first, second = backend.query(Selection(run_id=RUN))
     selection = Selection(run_id=RUN, album_ids=(second.id,))
     from beets.library import Library

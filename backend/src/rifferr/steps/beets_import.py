@@ -137,7 +137,6 @@ class BeetsImportStep:
             ctx.backend.import_folder,
             path,
             params.mode,
-            None,
             run_id=ctx.run_id,
             options=params.options.overrides(),
             set_fields=params.set,

@@ -1,11 +1,13 @@
 import type { components } from "../api/schema";
+import { type FieldValue, sameValue, trackDuration } from "./format";
+
+export type { FieldValue } from "./format";
 
 type S = components["schemas"];
 export type AlbumSnapshot = S["AlbumSnapshot"];
 export type ItemSnapshot = S["ItemSnapshot"];
 export type TargetRef = S["TargetRef"];
 export type ManualChange = S["ManualChange"];
-export type FieldValue = boolean | number | string | string[] | null;
 export type Scope = "album" | "item";
 
 /** Built-in default columns: beets' own field names (TAG-GRID-3, open question 1). */
@@ -45,19 +47,10 @@ export function itemRow(a: AlbumSnapshot, i: ItemSnapshot): Row {
 /** A field's display kind from the library response (TAG-GRID-16). */
 export type FieldKinds = Partial<Record<string, "duration">>;
 
-/** Seconds as `m:ss`, or `h:mm:ss` from an hour (TAG-GRID-16). */
-export function duration(seconds: number): string {
-  const total = Math.round(seconds);
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const s = String(total % 60).padStart(2, "0");
-  return h > 0 ? `${String(h)}:${String(m).padStart(2, "0")}:${s}` : `${String(m)}:${s}`;
-}
-
 /** `show`, with a duration field's seconds as `m:ss` (TAG-GRID-16). Editing keeps `show`. */
 export function display(value: FieldValue | undefined, kind?: "duration"): string {
   if (kind === "duration" && typeof value === "number" && Number.isFinite(value) && value >= 0)
-    return duration(value);
+    return trackDuration(value);
   return show(value);
 }
 
@@ -96,13 +89,6 @@ export interface PendingTarget {
 /** Pending edits by row key; nothing reaches the library until Apply (TAG-GRID-5). */
 export type Pending = Record<string, PendingTarget>;
 
-function same(a: FieldValue, b: FieldValue): boolean {
-  if (Array.isArray(a) && Array.isArray(b)) {
-    return a.length === b.length && a.every((v, i) => v === b[i]);
-  }
-  return a === b;
-}
-
 /**
  * ``pending`` with ``edit`` for ``field`` of ``row``. An edit back to the value the user
  * saw removes the pending edit instead. Typed text that reads like the current value
@@ -115,7 +101,7 @@ export function withEdit(pending: Pending, row: Row, field: string, edit: Edit |
     (edit.op === "delete" && current === null) ||
     (edit.op === "set" &&
       current !== null &&
-      (same(edit.new, current) ||
+      (sameValue(edit.new, current) ||
         (typeof edit.new === "string" && !Array.isArray(current) && edit.new === show(current))));
   const others = Object.entries(pending[row.key]?.changes ?? {}).filter(([f]) => f !== field);
   const changes = Object.fromEntries(unchanged ? others : [...others, [field, edit]]);

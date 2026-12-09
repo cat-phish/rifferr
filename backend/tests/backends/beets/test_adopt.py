@@ -173,7 +173,7 @@ def test_FILES_CLEANUP_12_library_files_finds_files_inside_the_library_folder(
     """beets 2.x stores paths inside `directory` relative to it (BEETS-ADOPT-2 relies on
     finding them)."""
     backend = beets_env.backend()
-    backend.import_folder(beets_env.inbox_album(), "quiet", None, run_id=RUN)  # copies in
+    backend.import_folder(beets_env.inbox_album(), "quiet", run_id=RUN)  # copies in
     (album,) = backend.query(Selection(run_id=RUN))
     paths = [Path(i.path) for i in album.items]
     assert all(p.is_relative_to(beets_env.music) for p in paths)

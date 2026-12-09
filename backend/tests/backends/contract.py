@@ -143,7 +143,7 @@ class BackendContract:
             "query": lambda: backend.query(Selection()),
             "command_env": backend.command_env,
             "files": lambda: backend.library_dirs(),
-            "import_": lambda: backend.import_folder(tmp_path, "quiet", None),
+            "import_": lambda: backend.import_folder(tmp_path, "quiet"),
             "apply": lambda: backend.apply(
                 changeset((TargetRef(scope="item", id="x"), [FieldChange(field="t", new="x")]))
             ),

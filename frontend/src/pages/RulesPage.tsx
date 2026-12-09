@@ -75,7 +75,7 @@ export function RulesPage() {
       <Card withBorder data-testid="rules-artist-names">
         <Stack gap="sm">
           <FileTitle file={null} what="Known artist names" usedBy={names} />
-          <ArtistNamesSection profile={profile} section="artist_names" />
+          <ArtistNamesSection profile={profile} />
         </Stack>
       </Card>
       <Card withBorder data-testid="rules-artist-variants">

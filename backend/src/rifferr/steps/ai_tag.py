@@ -31,9 +31,8 @@ from rifferr.core.changeset import (
     TargetChange,
     TargetRef,
 )
-from rifferr.core.snapshot import AlbumSnapshot, ItemSnapshot
+from rifferr.core.snapshot import AlbumSnapshot, ItemSnapshot, label
 from rifferr.engine.steps import AIAnswer, AIUnavailableError, StepContext, StepResult
-from rifferr.steps.covers_search import album_label
 
 _PROPOSALS: TypeAdapter[list[TagProposal]] = TypeAdapter(list[TagProposal])
 
@@ -204,15 +203,16 @@ def _skip_reason(
 
 
 def _input(ctx: StepContext, params: AITagParams, album: AlbumSnapshot, multi: _Multi) -> TagInput:
+    album_name = label(album, fill_missing_album_fields=True)
     targets: list[TagTarget] = []
     for ref, snap in _targets(params, album):
         is_item = isinstance(snap, ItemSnapshot)
-        label = str(snap.fields.get("title") or snap.id) if is_item else album_label(album)
+        name = str(snap.fields.get("title") or snap.id) if is_item else album_name
         context = {f: _json(snap.fields.get(f)) for f in params.item_context} if is_item else {}
         targets.append(
             TagTarget(
                 id=ref.id if is_item else ALBUM_ID,
-                label=label,
+                label=name,
                 fields={f: _json(snap.fields.get(f)) for f in params.fields},
                 context=context,
             )
@@ -220,7 +220,7 @@ def _input(ctx: StepContext, params: AITagParams, album: AlbumSnapshot, multi: _
     first = _targets(params, album)[0][0] if targets else TargetRef(scope="album", id=album.id)
     return TagInput(
         scope=params.scope,
-        album=album_label(album),
+        album=album_name,
         album_context={f: _json(album.fields.get(f)) for f in params.context},
         fields=list(params.fields),
         multi=[f for f in params.fields if multi(f, album, first)],

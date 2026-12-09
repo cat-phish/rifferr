@@ -140,12 +140,12 @@ class SessionRecord:
 class SessionStore(Protocol):
     """Where sessions live, keyed by the SHA-256 (hex) of the session id."""
 
-    def add(self, key: str, record: SessionRecord) -> None: ...
-    def get(self, key: str) -> SessionRecord | None: ...
-    def touch(self, key: str, last_used_at: float, expires_at: float) -> None: ...
-    def delete(self, key: str) -> None: ...
-    def delete_all(self) -> None: ...
-    def purge(self, now: float) -> None: ...
+    def session_add(self, key: str, record: SessionRecord) -> None: ...
+    def session_get(self, key: str) -> SessionRecord | None: ...
+    def session_touch(self, key: str, last_used_at: float, expires_at: float) -> None: ...
+    def session_delete(self, key: str) -> None: ...
+    def sessions_delete_all(self) -> int: ...
+    def sessions_purge(self, now: float) -> None: ...
 
 
 class MemorySessionStore:
@@ -155,26 +155,28 @@ class MemorySessionStore:
         self.cap = cap
         self._rows: OrderedDict[str, SessionRecord] = OrderedDict()
 
-    def add(self, key: str, record: SessionRecord) -> None:
+    def session_add(self, key: str, record: SessionRecord) -> None:
         self._rows[key] = record
         while len(self._rows) > self.cap:
             self._rows.popitem(last=False)  # drop the oldest
 
-    def get(self, key: str) -> SessionRecord | None:
+    def session_get(self, key: str) -> SessionRecord | None:
         return self._rows.get(key)
 
-    def touch(self, key: str, last_used_at: float, expires_at: float) -> None:
+    def session_touch(self, key: str, last_used_at: float, expires_at: float) -> None:
         row = self._rows.get(key)
         if row is not None:
             self._rows[key] = replace(row, last_used_at=last_used_at, expires_at=expires_at)
 
-    def delete(self, key: str) -> None:
+    def session_delete(self, key: str) -> None:
         self._rows.pop(key, None)
 
-    def delete_all(self) -> None:
+    def sessions_delete_all(self) -> int:
+        count = len(self._rows)
         self._rows.clear()
+        return count
 
-    def purge(self, now: float) -> None:
+    def sessions_purge(self, now: float) -> None:
         for key in [k for k, r in self._rows.items() if r.expires_at <= now]:
             del self._rows[key]
 
@@ -246,14 +248,14 @@ class Sessions:
     def _purge(self, now: float) -> None:
         if now - self._purged_at >= TOUCH_EVERY:
             self._purged_at = now
-            self.store.purge(now)
+            self.store.sessions_purge(now)
 
     def new_session(self, started_by: StartedBy = "code", label: str = "") -> str:
         now = self.wall()
         self._purge(now)
         sid = secrets.token_urlsafe(TOKEN_BYTES)
         end = now + min(self.idle, self.max_age)
-        self.store.add(self.key(sid), SessionRecord(now, now, end, started_by, label))
+        self.store.session_add(self.key(sid), SessionRecord(now, now, end, started_by, label))
         return sid
 
     def check(self, sid: str | None) -> tuple[SessionRecord | None, bool]:
@@ -264,15 +266,15 @@ class Sessions:
         now = self.wall()
         self._purge(now)
         key = self.key(sid)
-        row = self.store.get(key)
+        row = self.store.session_get(key)
         if row is None:
             return None, False
         if now >= row.expires_at:
-            self.store.delete(key)
+            self.store.session_delete(key)
             return None, False
         if now - row.last_used_at >= TOUCH_EVERY:
             end = min(now + self.idle, row.created_at + self.max_age)
-            self.store.touch(key, now, end)
+            self.store.session_touch(key, now, end)
             return replace(row, last_used_at=now, expires_at=end), True
         return row, False
 
@@ -287,10 +289,10 @@ class Sessions:
 
     def end(self, sid: str | None) -> None:
         if sid:
-            self.store.delete(self.key(sid))
+            self.store.session_delete(self.key(sid))
 
     def end_all(self) -> None:
-        self.store.delete_all()
+        self.store.sessions_delete_all()
 
 
 class SignInThrottle:
@@ -498,20 +500,7 @@ async def _respond(
     headers: Iterable[tuple[bytes, bytes]] = (),
 ) -> None:
     """The API error envelope (API-11)."""
-    body = json.dumps({"error": {"code": code, "message": message}}).encode()
-    await send(
-        {
-            "type": "http.response.start",
-            "status": status,
-            "headers": [
-                (b"content-type", b"application/json"),
-                (b"content-length", str(len(body)).encode()),
-                (b"cache-control", b"no-store"),
-                *headers,
-            ],
-        }
-    )
-    await send({"type": "http.response.body", "body": body})
+    await _send_json(send, status, {"error": {"code": code, "message": message}}, headers)
 
 
 def _header(scope: Scope, name: bytes) -> str | None:

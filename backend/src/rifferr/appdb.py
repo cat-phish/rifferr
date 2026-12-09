@@ -316,8 +316,7 @@ class AppDB:
 
     def requeue_if_released(self, run_id: str) -> bool:
         """Queue a waiting run once a lane of it is released (LANES-8): all of that lane's
-        holds are resolved. A run without lanes (suspended before C-LANES) is released
-        when none of its payload holds is pending (RUN-14).
+        holds are resolved.
 
         One transaction, so two decisions finishing at once can't both see the other
         still pending and leave the run waiting. True if the run was queued. A run that
@@ -325,36 +324,16 @@ class AppDB:
         """
         with self._conn:
             self._conn.execute("BEGIN IMMEDIATE")
-            row = self._conn.execute(
-                "SELECT payload FROM jobs WHERE run_id = ? AND kind = 'run'"
-                " AND state = 'waiting_review'",
-                (run_id,),
-            ).fetchone()
-            if row is None:
-                return False
             waiting = self._conn.execute(
-                "SELECT holds FROM run_lanes WHERE run_id = ? AND state = 'waiting'",
-                (run_id,),
+                "SELECT holds FROM run_lanes WHERE run_id = ? AND state = 'waiting'"
+                " AND EXISTS (SELECT 1 FROM jobs WHERE run_id = ? AND kind = 'run'"
+                " AND state = 'waiting_review')",
+                (run_id, run_id),
             ).fetchall()
-            has_lanes = (
-                self._conn.execute(
-                    "SELECT 1 FROM run_lanes WHERE run_id = ? LIMIT 1", (run_id,)
-                ).fetchone()
-                is not None
-            )
-            if has_lanes:
-                released = any(
-                    self._released(run_id, [_hold(h) for h in json.loads(w["holds"])])
-                    for w in waiting
-                )
-            else:
-                payload = json.loads(row["payload"])
-                released = self._released(
-                    run_id,
-                    [Hold("changeset", str(h)) for h in payload.get("holds") or []]
-                    + [Hold("gate", str(g)) for g in payload.get("gates") or []],
-                )
-            if not released:
+            if not any(
+                self._released(run_id, [_hold(h) for h in json.loads(lane["holds"])])
+                for lane in waiting
+            ):
                 return False
             cur = self._conn.execute(
                 "UPDATE jobs SET state = 'queued', claimed_at = NULL"
@@ -867,18 +846,6 @@ class AppChangeSets:
                 (_now(), resolved_by, old_id),
             )
             run_id = row["run_id"]
-            job = self._conn.execute(
-                "SELECT id, payload FROM jobs WHERE run_id = ? AND kind = 'run'"
-                " AND state = 'waiting_review'",
-                (run_id,),
-            ).fetchone()
-            if job is not None and new is not None:
-                payload = json.loads(job["payload"])
-                holds = [str(h) for h in payload.get("holds") or []]
-                payload["holds"] = [new.id if h == old_id else h for h in holds]
-                self._conn.execute(
-                    "UPDATE jobs SET payload = ? WHERE id = ?", (json.dumps(payload), job["id"])
-                )
             if new is not None:  # the lane that waited for the old one waits for the new
                 lanes = self._conn.execute(
                     "SELECT key, holds FROM run_lanes WHERE run_id = ? AND state = 'waiting'",
@@ -913,19 +880,15 @@ class AppChangeSets:
         """ChangeSets of runs that wait for a decision (proposed or conflicted), oldest
         first (REVIEW-QUEUE-1).
 
-        A proposed ChangeSet waits only once its run holds on it: a lane hold (LANES-5) or,
-        for a run suspended before C-LANES, the job's ``holds``. One its step is about to
-        apply on its own is proposed for a moment too, and never listed.
+        A proposed ChangeSet waits only once a lane holds on it (LANES-5).
+        An auto-applied ChangeSet is briefly proposed before it applies.
         """
         sql = (
             "SELECT * FROM changesets WHERE run_id IS NOT NULL"
             f" AND state IN {HOLDING_CHANGESETS} AND (state != 'proposed' OR EXISTS ("
             "SELECT 1 FROM run_lanes AS l, json_each(l.holds) AS h"
             " WHERE l.run_id = changesets.run_id"
-            " AND json_extract(h.value, '$.ref') = changesets.id) OR EXISTS ("
-            "SELECT 1 FROM jobs AS j, json_each(j.payload, '$.holds') AS h"
-            " WHERE j.run_id = changesets.run_id AND j.kind = 'run'"
-            " AND h.value = changesets.id))"
+            " AND json_extract(h.value, '$.ref') = changesets.id))"
         )
         args: list[Any] = []
         if profile is not None:
@@ -2516,8 +2479,9 @@ class AlbumRemoval(BaseModel):
 class AppRemovals:
     """``album_removals``: written before an album is removed, completed after."""
 
-    def __init__(self, db: AppDB) -> None:
+    def __init__(self, db: AppDB, profile: str) -> None:
         self.db = db
+        self.profile = profile
 
     @property
     def _conn(self) -> sqlite3.Connection:
@@ -2525,16 +2489,17 @@ class AppRemovals:
 
     def begin(
         self,
-        profile: str,
         run_id: str,
-        album_id: str,
+        album: AlbumSnapshot | str,
         label: str,
+        *,
         delete_files: bool,
-        snapshot: AlbumSnapshot | None = None,
-    ) -> AlbumRemoval:
+    ) -> str:
+        snapshot = album if isinstance(album, AlbumSnapshot) else None
+        album_id = album if isinstance(album, str) else album.id
         removal = AlbumRemoval(
             id=new_ulid(),
-            profile=profile,
+            profile=self.profile,
             run_id=run_id,
             album_id=album_id,
             label=label,
@@ -2548,7 +2513,7 @@ class AppRemovals:
             " state, created_at, snapshot) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)",
             (
                 removal.id,
-                profile,
+                self.profile,
                 run_id,
                 album_id,
                 label,
@@ -2557,11 +2522,11 @@ class AppRemovals:
                 snapshot.model_dump_json() if snapshot is not None else None,
             ),
         )
-        return removal
+        return removal.id
 
     def finish(
         self,
-        removal_id: str,
+        record_id: str,
         state: Literal["removed", "failed"],
         *,
         deleted: list[str] | None = None,
@@ -2570,14 +2535,14 @@ class AppRemovals:
         self._conn.execute(
             "UPDATE album_removals SET state = ?, deleted = ?, error = ?, completed_at = ?"
             " WHERE id = ?",
-            (state, json.dumps(deleted or []), error, _now(), removal_id),
+            (state, json.dumps(deleted or []), error, _now(), record_id),
         )
 
-    def pending(self, profile: str) -> list[AlbumRemoval]:
+    def pending(self) -> list[AlbumRemoval]:
         rows = self._conn.execute(
             "SELECT * FROM album_removals WHERE profile = ? AND state = 'pending'"
             " ORDER BY created_at, id",
-            (profile,),
+            (self.profile,),
         ).fetchall()
         return [_removal(r) for r in rows]
 
@@ -2595,29 +2560,6 @@ def _removal(row: sqlite3.Row) -> AlbumRemoval:
     raw = data.pop("snapshot", None)
     data["snapshot"] = AlbumSnapshot.model_validate_json(raw) if raw else None
     return AlbumRemoval.model_validate(data)
-
-
-class AppRemovalJournal:
-    """``RemovalJournal`` over ``album_removals`` for one profile (LIBRARY-PRUNE-4)."""
-
-    def __init__(self, db: AppDB, profile: str) -> None:
-        self.removals = AppRemovals(db)
-        self.profile = profile
-
-    def begin(self, run_id: str, album: AlbumSnapshot, label: str, *, delete_files: bool) -> str:
-        return self.removals.begin(
-            self.profile, run_id, album.id, label, delete_files, snapshot=album
-        ).id
-
-    def finish(
-        self,
-        record_id: str,
-        state: Literal["removed", "failed"],
-        *,
-        deleted: list[str] | None = None,
-        error: str | None = None,
-    ) -> None:
-        self.removals.finish(record_id, state, deleted=deleted, error=error)
 
 
 class PruneResolvedError(ValueError):

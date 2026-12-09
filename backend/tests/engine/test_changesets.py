@@ -333,6 +333,10 @@ async def test_RUN_14_resume_continues_after_the_suspending_step(h: Harness) -> 
     resumed_engine = Harness()
     resumed_engine.backend = h.backend
     resumed_engine.engine.sink = resumed_engine.sink = h.sink  # the app DB, in the worker
+    resumed_engine.engine.lanes = h.engine.lanes
+    resumed_engine.engine.changesets = h.engine.changesets
+    for stored in h.engine.changesets.for_run(first.id, "proposed"):
+        h.engine.changesets.set_state(stored.changeset.id, "rejected", resolved_by="test")
     resumed = resumed_engine.run(src)
     assert resumed.id == first.id  # both harnesses hand out the same first id
     resumed.last_seq = first.last_seq
@@ -341,7 +345,7 @@ async def test_RUN_14_resume_continues_after_the_suspending_step(h: Harness) -> 
     assert resumed.state is RunState.succeeded
     assert resumed_engine.logs(resumed) == ["proposed 1"]
     events = list(h.sink.since(first.id, first.last_seq))
-    assert events[0].type == "run.resumed"
+    assert [event.type for event in events[:2]] == ["lane.resumed", "run.resumed"]
     assert events[0].seq == first.last_seq + 1
     assert [e.type for e in events][-1] == "run.finished"
 

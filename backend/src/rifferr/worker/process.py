@@ -39,7 +39,7 @@ from rifferr.appdb import (
     AppLanes,
     AppMoveConflicts,
     AppPruneDecisions,
-    AppRemovalJournal,
+    AppRemovals,
     AppReviewGates,
     ChoiceBusyError,
     ChoiceResolvedError,
@@ -474,7 +474,7 @@ class Worker:
             choices=self.choices,
             moves=self.moves,
             prunes=self.prunes,
-            removals=AppRemovalJournal(self.db, self.profile.name),
+            removals=AppRemovals(self.db, self.profile.name),
             ai=WorkerAI(settings, self.db, client=self.ai_client),  # C-AI-CORE, F-AI-SUGGEST
             on_files_applied=self._execute_pending_renames,
         )
@@ -1049,7 +1049,7 @@ class Worker:
         try:
             dropped = drop_albums(
                 self.backend,
-                AppRemovalJournal(self.db, self.profile.name),
+                AppRemovals(self.db, self.profile.name),
                 decision.run_id,
                 [a.album_id for a in decision.albums],
                 file_exists(self.backend.library_dirs()),
@@ -2291,7 +2291,7 @@ class Worker:
         raw = job.payload.get("album_ids")
         ids = [str(i) for i in raw] if isinstance(raw, list) else []  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]
         delete_files = job.payload.get("delete_files") is True
-        removals = AppRemovalJournal(self.db, self.profile.name)
+        removals = AppRemovals(self.db, self.profile.name)
         found = {a.id: a for a in self.backend.query(Selection(ids=tuple(ids)))} if ids else {}
         removed: list[JsonValue] = []
         skipped: list[JsonValue] = []
@@ -2330,7 +2330,7 @@ class Worker:
         if not target_folder.is_dir():
             self._finish_job(job, "failed", f"target folder {target_folder} does not exist")
             return
-        removals = AppRemovalJournal(self.db, self.profile.name)
+        removals = AppRemovals(self.db, self.profile.name)
         found = {a.id: a for a in self.backend.query(Selection(ids=tuple(ids)))} if ids else {}
         copied: list[JsonValue] = []
         removed: list[JsonValue] = []

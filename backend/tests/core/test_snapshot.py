@@ -6,7 +6,7 @@ from hypothesis import strategies as st
 from pydantic import ValidationError
 
 from rifferr.core.selection import Selection
-from rifferr.core.snapshot import AlbumSnapshot, ItemSnapshot
+from rifferr.core.snapshot import AlbumSnapshot, ItemSnapshot, label
 
 field_values = st.one_of(
     st.text(),
@@ -46,6 +46,12 @@ def test_BACKEND_3_field_values_are_restricted() -> None:
         ItemSnapshot(id="i1", path="/x", fields={"bad": {"nested": 1}})  # type: ignore[dict-item]
     with pytest.raises(ValidationError):
         ItemSnapshot(id="i1", path="/x", fields={"bad": float("nan")})
+
+
+def test_BACKEND_3_album_label_can_fill_missing_artist_and_title() -> None:
+    album = AlbumSnapshot(id="a1", path=None, fields={"artist": "Artist"})
+    assert label(album) == "a1"
+    assert label(album, fill_missing_album_fields=True) == "Artist - a1"
 
 
 def test_BACKEND_5_selection_defaults() -> None:

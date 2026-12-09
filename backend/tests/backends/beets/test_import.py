@@ -12,7 +12,7 @@ from tests.backends.beets.conftest import BeetsEnv
 
 
 def run_import(backend: BeetsBackend, path: Path, **kwargs: object):  # type: ignore[no-untyped-def]
-    return backend.import_folder(path, "quiet", None, run_id="01RUN", **kwargs)  # type: ignore[arg-type]
+    return backend.import_folder(path, "quiet", run_id="01RUN", **kwargs)  # type: ignore[arg-type]
 
 
 def test_BEETS_IMPORT_4_quiet_import_of_tagged_album(beets_env: BeetsEnv) -> None:

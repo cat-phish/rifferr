@@ -15,7 +15,7 @@ import { api, ok } from "../api/client";
 
 /** C-ALBUM-FACTS ALBUM-FACTS-7a: names known to be one artist, as "One artist" remembers
  * them; add and remove here. Removing one changes no album; later runs ask again. */
-export function ArtistNamesSection({ profile }: { profile: string; section: string }) {
+export function ArtistNamesSection({ profile }: { profile: string }) {
   const queryClient = useQueryClient();
   const key = ["artist-names", profile];
   const path = { params: { path: { profile } } };

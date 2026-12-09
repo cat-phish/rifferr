@@ -197,7 +197,7 @@ class LibraryBackend(Protocol):
     def matches(self, condition: str, target: ItemSnapshot | AlbumSnapshot) -> bool: ...
     def apply(self, changes: ChangeSet) -> JournalEntry: ...   # returns old values for undo
     def import_folder(self, path: Path, mode: ImportMode,
-                      decide: DecisionCallback) -> ImportResult: ...
+                      *, run_id: str | None = None) -> ImportResult: ...
     def command_env(self) -> Mapping[str, str]: ...            # env for CLI subprocess steps
 ```
 - Steps declare which capabilities they need. A workflow is validated against the profile's backend before it runs (e.g. `beets.import` requires `import`).
@@ -263,7 +263,6 @@ backend/
     backends/
       base.py       # LibraryBackend protocol, capabilities
       beets/        # BeetsBackend — the ONLY package importing beets
-      files/        # FilesBackend (mutagen) — later milestone
     worker/         # worker process entrypoint + IPC
     api/            # FastAPI routers, SSE, auth
     cli.py          # `rifferr serve`, `rifferr run <workflow>`, `rifferr validate`

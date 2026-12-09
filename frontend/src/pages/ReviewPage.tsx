@@ -46,7 +46,7 @@ import { usePipeline, useReviewQueue, useWorkflowSteps } from "../hooks/useRevie
 import { BULK_ACTIONS, bulkKind, decideAll, type BulkFailure, type BulkKind } from "../lib/bulk";
 import { AIRequestPreview, SuggestAllButton, suggestable } from "../components/AISuggestions";
 import { useAppEventListener } from "../lib/appEvents";
-import { duration, time } from "../lib/format";
+import { runDuration, sameValue, time } from "../lib/format";
 import { fromHeld, toRequest, type Pending } from "../lib/grid";
 import { StatusBadge } from "../components/StatusBadge";
 import {
@@ -73,7 +73,6 @@ import {
   stageTabs,
   type ReviewWorkflow,
   reviewLink,
-  sameValue,
   targetKey,
   type FieldRow,
   type StepSection,
@@ -682,7 +681,7 @@ function FailedHere({
               </Table.Td>
               <Table.Td>
                 <Text size="xs" c="dimmed" title={e.failedAt}>
-                  {duration(e.failedAt)} ago
+                  {runDuration(e.failedAt)} ago
                 </Text>
               </Table.Td>
               <Table.Td>
@@ -733,7 +732,7 @@ function AtThisStep({ entries }: { entries: readonly PipelineEntry[] }) {
               </Table.Td>
               <Table.Td>
                 <Text size="xs" c="dimmed">
-                  {duration(e.since)}
+                  {runDuration(e.since)}
                 </Text>
               </Table.Td>
               <Table.Td>

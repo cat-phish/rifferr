@@ -40,7 +40,7 @@ async def test_COVERS_RESIZE_1_COVERS_RESIZE_5_beets_keeps_original_and_undoes(
     backend = beets_env.backend(art=True)
     store = ArtStore(beets_env.root / "art")
     folder = beets_env.inbox_album()
-    backend.import_folder(folder, "quiet", None, run_id="x", options={"copy": False, "move": False})
+    backend.import_folder(folder, "quiet", run_id="x", options={"copy": False, "move": False})
     h = Harness()
     h.backend = backend  # type: ignore[assignment]
     h.engine.registry = StepTypeRegistry([*ALL, CoversResizeStep(art_root=store.root)])
@@ -99,7 +99,7 @@ async def test_COVERS_RESIZE_1_the_albums_own_image_becomes_cover_hires(
     backend = beets_env.backend(art=True)
     store = ArtStore(beets_env.root / "art")
     folder = beets_env.inbox_album()
-    backend.import_folder(folder, "quiet", None, run_id="x", options={"copy": False, "move": False})
+    backend.import_folder(folder, "quiet", run_id="x", options={"copy": False, "move": False})
     h = Harness()
     h.backend = backend  # type: ignore[assignment]
     h.engine.registry = StepTypeRegistry([*ALL, CoversResizeStep(art_root=store.root)])

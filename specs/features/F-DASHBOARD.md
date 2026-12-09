@@ -120,8 +120,7 @@ Implementation details (filled in while building):
   decisions while the gate is pending (column `review_gates.album_decisions`). A
   per-album continue removes the gate's hold from those lanes; the gate's final state is
   the last decision's. A partial decision emits `review.decided` (on `/api/events`);
-  the last one `review.resolved`, both with `albums`. Runs without lanes (suspended
-  before C-LANES) can only be decided as a whole (`400 bad_request`).
+  the last one `review.resolved`, both with `albums`.
 - `inbox.changed` is emitted when an input starts settling and when it is handled after
   settling, so it is coalesced to one per settle period. The UI also refreshes the inbox
   on `run.*`, `trigger.*` and `job.finished`.

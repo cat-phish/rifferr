@@ -18,22 +18,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, ok } from "../api/client";
 import type { components } from "../api/schema";
+import { totalRuntime } from "../lib/format";
 import { CoverPicker } from "./CoverPicker";
 import type { Scope } from "../lib/grid";
 
 type S = components["schemas"];
 type SavedQuery = S["SavedQuery"];
 type RecentAlbum = S["RecentAlbum"];
-
-function formatTotalRuntime(seconds: number): string {
-  const total = Math.max(0, Math.round(seconds));
-  const days = Math.floor(total / 86400);
-  const hours = Math.floor((total % 86400) / 3600);
-  const mins = Math.floor((total % 3600) / 60);
-  if (days > 0) return `${String(days)}d ${String(hours)}h`;
-  if (hours > 0) return `${String(hours)}h ${String(mins)}m`;
-  return `${String(mins)}m`;
-}
 
 function albumBrowseQuery(a: RecentAlbum): string {
   const match = /^album-(\d+)$/.exec(a.id);
@@ -127,10 +118,7 @@ export function LibraryOverview({
         <StatCard label="Albums" value={data ? data.albums.toLocaleString() : "…"} />
         <StatCard label="Tracks" value={data ? data.items.toLocaleString() : "…"} />
         <StatCard label="Album artists" value={data ? data.artists.toLocaleString() : "…"} />
-        <StatCard
-          label="Total runtime"
-          value={data ? formatTotalRuntime(data.total_length) : "…"}
-        />
+        <StatCard label="Total runtime" value={data ? totalRuntime(data.total_length) : "…"} />
       </SimpleGrid>
 
       {data && formats.length > 0 && (

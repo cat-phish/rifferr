@@ -44,12 +44,6 @@ export function sizeLabel(c: { width?: number | null; height?: number | null }):
     : "size unknown";
 }
 
-export function bytesLabel(n: number): string {
-  if (n < 1000) return `${String(n)} B`;
-  if (n < 1_000_000) return `${(n / 1000).toFixed(0)} KB`;
-  return `${(n / 1_000_000).toFixed(1)} MB`;
-}
-
 export const FILTER_LABEL: Record<string, string> = { small: "too small", aspect: "wrong shape" };
 
 /** Score with the panel's weights: ``weight × match_confidence × size_score``, the same

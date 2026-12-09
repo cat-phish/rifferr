@@ -42,10 +42,6 @@ FieldKind = Literal["duration"]
 """How a field's value is shown, from the backend's own field types (F-TAG-GRID TAG-GRID-16):
 ``duration`` holds seconds and is shown as ``m:ss``."""
 
-#: Reserved. Import questions come back in ``ImportResult.questions`` instead of through
-#: a callback, because the answer may take days (F-IMPORT-UI); pass ``None``.
-DecisionCallback = Callable[[object], object]
-
 
 class CapabilityError(RuntimeError):
     """A method was called that this backend doesn't support (BACKEND-2)."""
@@ -370,7 +366,6 @@ class LibraryBackend(Protocol):
         self,
         path: Path,
         mode: ImportMode,
-        decide: DecisionCallback | None,
         *,
         run_id: str | None = None,
         options: Mapping[str, str | bool] | None = None,

@@ -2,7 +2,8 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import type { components } from "../api/schema";
 import { type Call, err, mockApi, renderApp } from "../test-utils";
-import { distancePercent, parseIds, seconds } from "./ImportDecisionView";
+import { minutesSeconds } from "../lib/format";
+import { distancePercent, parseIds } from "./ImportDecisionView";
 
 type S = components["schemas"];
 const PROFILES = [{ name: "main", backend: "beets", vars: [], secrets: [], error: null }];
@@ -94,8 +95,9 @@ const bodies = (calls: Call[], path: string) =>
 
 test("IMPORT_UI_15 helpers", () => {
   expect(distancePercent(0.125)).toBe("12.5 %");
-  expect(seconds(125)).toBe("2:05");
-  expect(seconds(null)).toBe("");
+  expect(minutesSeconds(125)).toBe("2:05");
+  expect(minutesSeconds(3725)).toBe("62:05");
+  expect(minutesSeconds(null)).toBe("");
   expect(parseIds(" a, b\nc ")).toEqual(["a", "b", "c"]);
 });
 

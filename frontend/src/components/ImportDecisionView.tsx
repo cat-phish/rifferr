@@ -15,14 +15,15 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, ok } from "../api/client";
 import type { ImportCandidate, ImportDecision } from "../api/types";
-import { BEETS_DOCS } from "../lib/beetsDocs";
+import { minutesSeconds, time } from "../lib/format";
+import { basename } from "../lib/paths";
 import { webUrl } from "../lib/webUrl";
-import { time } from "../lib/format";
 import { tc } from "../theme";
 import { Diff } from "./Diff";
 import { useFold } from "./Fold";
 import { HeaderActions } from "./HeaderActions";
 import { MatchBadge, Penalties, type MatchThresholds } from "./MatchBadge";
+import { BeetsTerm } from "./BeetsTerm";
 import { NoteField } from "./NoteField";
 import { jobOf, useMarkDecided } from "./Decided";
 import { EditionPanel, filledSuffixes, suggestedSuffixes } from "./EditionPanel";
@@ -40,12 +41,6 @@ const DUPLICATE_CHOICES: { action: Action; label: string; says: string }[] = [
   },
   { action: "merge", label: "Merge", says: "Import the new tracks into the old album." },
 ];
-
-export function seconds(length?: number | null): string {
-  if (length === null || length === undefined) return "";
-  const s = Math.round(length);
-  return `${String(Math.floor(s / 60))}:${String(s % 60).padStart(2, "0")}`;
-}
 
 /** beets' distance as a percentage: 0 % is a perfect match. The card shows similarity
  * instead (UI-REFRESH-6, `similarityPercent`). */
@@ -193,10 +188,7 @@ export function ImportDecisionView({ decision }: { decision: ImportDecision }) {
       <Group justify="space-between" gap="xs">
         {decide.isSuccess ? <span /> : <NoteField value={note} onChange={setNote} />}
         <Text size="xs" c="dimmed">
-          How beets matches albums:{" "}
-          <Anchor href={BEETS_DOCS.importer} target="_blank" rel="noreferrer" size="xs">
-            the beets importer
-          </Anchor>
+          How beets matches albums: <BeetsTerm concept="importer">the beets importer</BeetsTerm>
         </Text>
       </Group>
       <HeaderActions>
@@ -338,10 +330,10 @@ function FolderItems({ decision }: { decision: ImportDecision }) {
                 return (
                   <Table.Tr key={item.path}>
                     <Table.Td>{String(tags.track ?? "")}</Table.Td>
-                    <Table.Td>{String(tags.title ?? item.path.split("/").pop() ?? "")}</Table.Td>
+                    <Table.Td>{String(tags.title ?? basename(item.path))}</Table.Td>
                     <Table.Td>{String(tags.artist ?? "")}</Table.Td>
                     <Table.Td>{String(tags.album ?? "")}</Table.Td>
-                    <Table.Td>{seconds(item.length)}</Table.Td>
+                    <Table.Td>{minutesSeconds(item.length)}</Table.Td>
                   </Table.Tr>
                 );
               })}
@@ -569,11 +561,11 @@ function TrackTable({
                 <Table.Td data-testid="track-length">
                   {has("track_length") ? (
                     <Text span fz="sm" style={WARNING}>
-                      ⚠ {seconds(m.length_before)} → {seconds(m.length)}
+                      ⚠ {minutesSeconds(m.length_before)} → {minutesSeconds(m.length)}
                     </Text>
                   ) : (
                     <Text span fz="sm" c="dimmed">
-                      {seconds(m.length)}
+                      {minutesSeconds(m.length)}
                     </Text>
                   )}
                 </Table.Td>
@@ -612,10 +604,7 @@ function Search({
           label={
             <>
               Search by ID (
-              <Anchor href={BEETS_DOCS.search_ids} target="_blank" rel="noreferrer" size="xs">
-                search_ids
-              </Anchor>
-              )
+              <BeetsTerm concept="search_ids" />)
             </>
           }
           placeholder="release ID or URL"
@@ -697,11 +686,10 @@ function Duplicates({ decision }: { decision: ImportDecision }) {
 /** IMPORT-EXTRAS-5: what happens to the files the selected release doesn't list. */
 function UnmatchedFiles({ candidate }: { candidate: ImportCandidate }) {
   const extras = candidate.extras_as ?? [];
-  const name = (p: string) => p.split("/").pop() ?? p;
   if (extras.length === 0) {
     return (
       <Text size="sm" style={WARNING} data-testid="unmatched-files">
-        ⚠ Unmatched files (no track): {(candidate.unmatched ?? []).map(name).join(", ")}
+        ⚠ Unmatched files (no track): {(candidate.unmatched ?? []).map(basename).join(", ")}
       </Text>
     );
   }
@@ -718,7 +706,7 @@ function UnmatchedFiles({ candidate }: { candidate: ImportCandidate }) {
       {extras.map((e) => (
         <Text key={e.item} size="xs" c="dimmed" ff="monospace">
           {e.disc ? `${String(e.disc)}-` : ""}
-          {String(e.track)}. {name(e.item)}
+          {String(e.track)}. {basename(e.item)}
         </Text>
       ))}
     </Stack>

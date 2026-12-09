@@ -74,17 +74,6 @@ class SecretAccess(Protocol):
         ...
 
 
-class NoSecrets:
-    def names(self) -> list[str]:
-        return []
-
-    def resolve(self, name: str) -> Secret:
-        raise LookupError(f"no secret named '{name}' in this profile")
-
-    def env_refs(self) -> Mapping[str, str]:
-        return {}
-
-
 @dataclass(frozen=True)
 class StepResult:
     outputs: dict[str, Scalar] = field(default_factory=dict[str, Scalar])
@@ -503,7 +492,7 @@ class StepContext:
         )
         self.trusted = trusted
         """Whether this run's workflow is trusted to run shell/python steps (F-SECURITY)."""
-        self._secrets = secrets or NoSecrets()
+        self._secrets = secrets
         self._on_secret = on_secret
         self._redact = redact or _unchanged
         self.step = step
@@ -584,6 +573,8 @@ class StepContext:
     def secret(self, name: str) -> Secret:
         """Resolve a profile secret by name. Its value is masked in this run's events."""
         try:
+            if self._secrets is None:
+                raise LookupError(f"no secret named '{name}' in this profile")
             secret = self._secrets.resolve(name)
         except LookupError as exc:
             raise StepFailure(f"secret '{name}' is not available: {exc}") from None
@@ -593,7 +584,7 @@ class StepContext:
 
     def secret_env_refs(self) -> Mapping[str, str]:
         """Secret name -> inherited environment variable holding it (``env:`` secrets)."""
-        return self._secrets.env_refs()
+        return self._secrets.env_refs() if self._secrets is not None else {}
 
     def albums(self, scope: Scope = "album") -> list[AlbumSnapshot]:
         """This step's targets: the run's albums, narrowed by the step's ``when``."""

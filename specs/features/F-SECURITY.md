@@ -126,7 +126,7 @@ As implemented:
 - Extended by F-TRIGGERS: `/hooks/` routes are exempt from the Origin and JSON checks (SECURITY-3) and from the local token (`SecurityConfig.own_auth_prefixes`); they check their own per-webhook secrets (TRIGGERS-17) and stay behind the Host allowlist. Triggers arm only for trusted workflows (TRIGGERS-2).
 - Sessions and password sign-in (2026-11-23, SECURITY-15 to -21):
   - `Sessions` keeps one-time codes in memory and sessions in a `SessionStore`: the app DB
-    (`DbSessionStore`, set in the API's lifespan) on a server, `MemorySessionStore` in tests.
+    on a server and `MemorySessionStore` in tests. The API sets the store in its lifespan.
     `Sessions.check` returns whether the use was just recorded; `TokenAuth` then re-sends the
     cookie with the new `Max-Age`.
   - Session lifetimes are `rifferr serve --session-idle` and `--session-max` (durations,

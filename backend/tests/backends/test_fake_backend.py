@@ -185,7 +185,7 @@ def test_BACKEND_7_import_folder_creates_albums_from_fixture_and_records_calls(
     fb.add_import_fixture(
         inbox, [{"albumartist": "A", "album": "New", "items": [{"title": "t", "track": 1}]}]
     )
-    result = fb.import_folder(inbox, "quiet", None, run_id="run-9")
+    result = fb.import_folder(inbox, "quiet", run_id="run-9")
     assert isinstance(result, ImportResult)
     assert album_names(result.imported) == {"New"}
     assert result.skipped == []
@@ -197,8 +197,8 @@ def test_BACKEND_7_import_folder_creates_albums_from_fixture_and_records_calls(
 def test_BACKEND_7_import_unknown_or_skipped_folder(tmp_path: Path) -> None:
     fb = FakeBackend()
     fb.add_import_fixture(tmp_path / "empty", skip_reason="no audio files")
-    empty = fb.import_folder(tmp_path / "empty", "quiet", None)
-    unknown = fb.import_folder(tmp_path / "unknown", "quiet", None)
+    empty = fb.import_folder(tmp_path / "empty", "quiet")
+    unknown = fb.import_folder(tmp_path / "unknown", "quiet")
     assert [(s.path, s.reason) for s in empty.skipped] == [
         (str(tmp_path / "empty"), "no audio files")
     ]
@@ -209,8 +209,8 @@ def test_BACKEND_7_import_unknown_or_skipped_folder(tmp_path: Path) -> None:
 def test_BACKEND_7_import_twice_is_skipped_as_duplicate(tmp_path: Path) -> None:
     fb = FakeBackend()
     fb.add_import_fixture(tmp_path / "a", [{"album": "A"}])
-    fb.import_folder(tmp_path / "a", "quiet", None)
-    again = fb.import_folder(tmp_path / "a", "quiet", None)
+    fb.import_folder(tmp_path / "a", "quiet")
+    again = fb.import_folder(tmp_path / "a", "quiet")
     assert [s.reason for s in again.skipped] == ["already imported"]
     assert len(fb.query(Selection())) == 1
 
@@ -219,7 +219,7 @@ def test_BACKEND_7_import_twice_is_skipped_as_duplicate(tmp_path: Path) -> None:
 def test_IMPORT_UI_1_decision_modes_need_the_capability(tmp_path: Path, mode: Any) -> None:
     fb = FakeBackend(BackendCapabilities(import_=True))
     with pytest.raises(CapabilityError, match="import_decisions"):
-        fb.import_folder(tmp_path, mode, None)
+        fb.import_folder(tmp_path, mode)
 
 
 def test_BACKEND_1_command_env_is_configurable() -> None:

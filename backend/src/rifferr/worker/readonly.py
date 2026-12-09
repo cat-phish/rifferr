@@ -42,7 +42,7 @@ from rifferr.engine.changesets import (
 )
 from rifferr.engine.manual import LibraryQuery, ManualChanges, check_manual, library_page
 from rifferr.script_store import ScriptPathError, resolve_script
-from rifferr.steps.covers_search import QueryTemplateError, album_label, album_query
+from rifferr.steps.covers_search import QueryTemplateError, album_query
 from rifferr.steps.library_prune import file_exists
 from rifferr.tagscript.loader import parse_script
 from rifferr.tagscript.models import with_overrides
@@ -597,6 +597,6 @@ def album_cover_query(
     sha = album.fields.get(ART_FIELD)
     return {
         "query": query.model_dump(mode="json"),
-        "label": album_label(album),
+        "label": label(album, fill_missing_album_fields=True),
         "art_sha256": sha if isinstance(sha, str) else None,
     }
