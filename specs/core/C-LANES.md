@@ -115,6 +115,8 @@ CREATE TABLE run_lanes (
   PRIMARY KEY (run_id, key)
 );
 ```
+Migration 028 gives each run that was suspended before lanes existed its lanes, from the holds in its job payload. Each of those lanes waits for all of the run's holds.
+
 Events: `lane.started {key, label, position}`, `lane.waiting {key, holds}`, `lane.resumed {key, position}`, `lane.finished {key, state}`. `run.step.started/finished` gain `pass` and `lanes`.
 
 API: `RunDetail.lanes: list[LaneOut]`, `RunSummary.lanes: {state: count}`.

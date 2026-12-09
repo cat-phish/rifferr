@@ -44,6 +44,7 @@ from rifferr.engine.journal import (
     undone,
 )
 from rifferr.engine.lanes import FINAL_LANE_STATES, Hold, Lane
+from rifferr.migrations import legacy_lanes
 
 JobState = Literal["queued", "running", "waiting_review", "succeeded", "failed", "cancelled"]
 #: ``run``: the run record itself (API-6). ``review_decision``: apply or reject a
@@ -77,6 +78,8 @@ JobKind = Literal[
 HOLDING_CHANGESETS = ("proposed", "conflicted")
 
 _MIGRATION_FILE = re.compile(r"^(\d{3})_([a-z0-9_]+)\.sql$")
+#: Work a migration needs beyond SQL, run after it in the same transaction.
+_PYTHON_MIGRATIONS = {28: legacy_lanes.backfill}
 
 
 def migrations() -> list[tuple[int, str, str]]:
@@ -115,12 +118,18 @@ def migrate(conn: sqlite3.Connection) -> int:
             "BEGIN IMMEDIATE;\n"
             "INSERT INTO schema_version (version, name, applied_at)"
             f" VALUES ({version}, '{name}', '{_now()}');\n"
-            f"{sql}\nCOMMIT;"
+            f"{sql}\n"
         )
         try:
             conn.executescript(script)
+            if then := _PYTHON_MIGRATIONS.get(version):
+                then(conn)
+            conn.commit()
         except sqlite3.IntegrityError:
             conn.rollback()  # applied by another process meanwhile
+        except BaseException:
+            conn.rollback()
+            raise
     return schema_version(conn)
 
 

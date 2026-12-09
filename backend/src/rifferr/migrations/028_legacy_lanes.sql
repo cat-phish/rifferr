@@ -1,0 +1,3 @@
+-- C-LANES: give runs suspended before lanes existed their run_lanes rows.
+-- The work is in legacy_lanes.py (it reads the workflow YAML); it runs in this
+-- migration's transaction.
