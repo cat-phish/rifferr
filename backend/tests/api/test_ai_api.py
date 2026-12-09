@@ -10,7 +10,7 @@ import httpx
 from rifferr.ai.testing import FakeAIProvider
 from rifferr.engine.events import profile_stream
 from rifferr.profile_store import config_root, profile_dir
-from tests.ai.test_runner import ANSWER, PickIn, PickTask
+from tests.ai.pick_task import ANSWER, PickIn, PickTask
 from tests.api.conftest import Api
 
 AI_SECTION = """

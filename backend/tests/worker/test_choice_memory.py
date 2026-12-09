@@ -15,7 +15,7 @@ from rifferr.appdb import AppLanes
 from rifferr.choice_memory import favourite, load_memory, lookup, record
 from rifferr.core.choices import ChoiceSuggestInput
 from rifferr.steps.tags_choose import TagsChooseParams
-from tests.worker.conftest import wf
+from tests.conftest import wf
 from tests.worker.test_gates import RUN, serving
 from tests.worker.test_tags_choose import AFTER, RULES, ChooseHarness, waiting
 

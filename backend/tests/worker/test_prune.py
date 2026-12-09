@@ -15,8 +15,8 @@ from rifferr.engine import StepTypeRegistry
 from rifferr.profile_store import config_root, load_profile
 from rifferr.steps.library_prune import LibraryPruneStep
 from rifferr.worker.process import Worker
+from tests.conftest import wf
 from tests.engine.steps import ALL
-from tests.worker.conftest import wf
 from tests.worker.test_cleanup import CleanupHarness
 from tests.worker.test_gates import RUN, serving
 

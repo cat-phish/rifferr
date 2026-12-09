@@ -9,7 +9,8 @@ import pytest
 from rifferr.appdb import AppDB
 from rifferr.profile_store import app_db_path
 from rifferr.trust import workflow_hash
-from tests.cli.conftest import cli, wf
+from tests.cli.conftest import cli
+from tests.conftest import wf
 
 CALLED = wf("{id: get, uses: shell, with: {per: run, run: [curl, 'https://example.invalid']}}")
 CALLER = wf("{id: sub, uses: workflow, with: {workflow: called.yaml}}")

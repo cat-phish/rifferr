@@ -3,34 +3,20 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import sys
-import textwrap
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from rifferr.core.profile import Secret, SecretRef
-from rifferr.core.workflow import load_workflow, validate
+from rifferr.core.workflow import load_workflow
 from rifferr.credentials import ProfileSecrets, SecretResolver
-from rifferr.engine import RunState, StepTypeRegistry
+from rifferr.engine import RunState
 from rifferr.engine.executor import RunValidationError
 from rifferr.steps import process, shell
-from tests.steps.conftest import RUN_ID, STEP_PATH, ShellHarness
+from tests.steps.conftest import PRINT_ENV, PY, RUN_ID, STEP_PATH, ShellHarness, errors, step
 
-PY = sys.executable
 PRINT_ARGS = "import json, sys; print(json.dumps(sys.argv[1:]))"
-PRINT_ENV = "import json, os; print(json.dumps(dict(os.environ)))"
-
-
-def step(with_: dict[str, Any], *, id: str = "s", extra: str = "") -> str:
-    """A one-step workflow; ``with`` is written as JSON (valid YAML flow)."""
-    return f"name: t\nsteps:\n  - id: {id}\n    uses: shell\n{extra}    with: {json.dumps(with_)}\n"
-
-
-def errors(src: str) -> list[str]:
-    wf, doc = load_workflow(textwrap.dedent(src), "wf.yaml")
-    return [str(e) for e in validate(wf, StepTypeRegistry([shell.ShellStep()]), doc=doc)]
 
 
 def statuses(run: Any) -> list[str]:
@@ -224,7 +210,7 @@ async def test_SHELL_5_run_gets_all_albums(sh: ShellHarness) -> None:
 
 
 async def test_SHELL_5_command_ignoring_stdin_is_fine(sh: ShellHarness) -> None:
-    sh.album("A", items=[{"title": "x" * 10, "track": n} for n in range(1, 2000)])
+    sh.album("A", comments="x" * (128 * 1024))  # enough stdin to fill the pipe
     run = await sh.run(step({"run": ["true"]}))
     assert run.state is RunState.succeeded
 

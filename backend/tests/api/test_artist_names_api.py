@@ -3,7 +3,7 @@ read-only worker."""
 
 from __future__ import annotations
 
-from tests.api.test_review_queue import Api
+from tests.api.conftest import Api
 
 URL = "/api/profiles/main/artist-names"
 

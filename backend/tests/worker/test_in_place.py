@@ -13,8 +13,8 @@ from rifferr.core.selection import Selection
 from rifferr.engine import StepTypeRegistry
 from rifferr.steps.library_select import LibrarySelectStep
 from rifferr.steps.review import ReviewStep
+from tests.conftest import wf
 from tests.engine.steps import ALL
-from tests.worker.conftest import wf
 from tests.worker.test_gates import RUN, Harness, serving
 
 IMPORTED_BY = "01IMPORTRUN000000000000000"

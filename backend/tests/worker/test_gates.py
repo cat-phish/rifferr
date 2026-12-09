@@ -32,8 +32,8 @@ from rifferr.steps.review import ReviewStep
 from rifferr.worker.process import Commands, Worker, previous_settings
 from rifferr.worker.protocol import WorkerCommand, WorkerMessage
 from rifferr.worker.supervisor import WorkerSupervisor
+from tests.conftest import wf
 from tests.engine.steps import ALL
-from tests.worker.conftest import wf
 
 RUN = "01RUNGATE00000000000000001"
 GATE = "{id: check, uses: review, with: {message: 'Check $album', show: [label]}}"

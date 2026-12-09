@@ -16,7 +16,8 @@ from rifferr.api.security import secure
 from rifferr.core.notify import Notification, SendResult
 from rifferr.core.profile import Secret
 from rifferr.profile_store import PROFILE_FILE, config_root, create_profile, profile_dir
-from tests.api.conftest import Api, auth_client, settings, wf
+from tests.api.conftest import Api, auth_client, settings
+from tests.conftest import until, wf
 
 PROFILE = """\
 secrets:
@@ -72,21 +73,13 @@ async def api(
         yield a
 
 
-async def _until(cond: Any, timeout: float = 10) -> None:
-    async def poll() -> None:
-        while not cond():
-            await asyncio.sleep(0.05)
-
-    await asyncio.wait_for(poll(), timeout)
-
-
 async def test_NOTIFY_9_failed_run_notifies_from_the_server(
     api: Api, notifier: FakeNotifier
 ) -> None:
     api.add_workflow("boom", wf("{id: crash, uses: test.crash}"))
     run_id = await api.start("boom")
     await api.wait_finished(run_id)
-    await _until(lambda: len(notifier.sent) >= 1)
+    await until(lambda: len(notifier.sent) >= 1)
     await api.state.notifications.drain()  # type: ignore[union-attr]
     titles = [n.title for _, _, n in notifier.sent]
     assert titles == ["Run failed: boom"]  # no albums: no summary (NOTIFY-8)
@@ -127,7 +120,7 @@ async def test_NOTIFY_8_worker_problem_reaches_the_rules(
         api.add_workflow("echo", wf("{id: a, uses: test.echo, with: {message: hi}}"))
         run_id = await api.start("echo")
         await api.wait_finished(run_id)
-        await _until(lambda: any("worker" in n.title for _, _, n in notifier.sent))
+        await until(lambda: any("worker" in n.title for _, _, n in notifier.sent))
         problem = next(n for _, _, n in notifier.sent if "worker" in n.title)
         assert "could not start" in problem.body
         assert problem.url == "https://r.lan/"

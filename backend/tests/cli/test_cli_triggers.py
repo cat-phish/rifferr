@@ -9,7 +9,8 @@ import pytest
 
 from rifferr.appdb import AppDB, AppTriggers
 from rifferr.profile_store import app_db_path
-from tests.cli.conftest import Server, add_workflow, cli, make_profile, wf
+from tests.cli.conftest import Server, add_workflow, cli, make_profile
+from tests.conftest import wf
 
 SHOW_INPUT = wf("{id: show, uses: shell, with: {per: run, run: [echo, 'input={{ run.input }}']}}")
 

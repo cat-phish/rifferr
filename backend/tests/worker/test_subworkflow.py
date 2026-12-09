@@ -16,8 +16,8 @@ from rifferr.steps.workflow_call import WorkflowCallStep
 from rifferr.trust import workflow_hash
 from rifferr.worker.process import Worker
 from rifferr.worker.protocol import WorkerCommand
+from tests.conftest import wf
 from tests.engine.steps import ALL
-from tests.worker.conftest import wf
 from tests.worker.test_gates import GATE, RUN, Harness, serving
 
 CALLED = wf(

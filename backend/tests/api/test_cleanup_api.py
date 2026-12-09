@@ -7,8 +7,7 @@ from datetime import timedelta
 
 from rifferr.appdb import AppCleanupDecisions, AppDB
 from rifferr.core.files import CleanupDecision, CleanupEntry, CleanupOptions
-from tests.api.conftest import Api
-from tests.api.test_review_queue import T0, post, waiting_run
+from tests.api.conftest import T0, Api, post, waiting_run
 
 
 def decision(decision_id: str, run_id: str) -> CleanupDecision:

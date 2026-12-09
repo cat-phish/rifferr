@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from rifferr.trust import workflow_hash
-from tests.api.conftest import Api, wf
+from tests.api.conftest import Api
+from tests.conftest import wf
 
 CALLED = wf(
     "{id: say, uses: test.echo, with: {message: called}}",

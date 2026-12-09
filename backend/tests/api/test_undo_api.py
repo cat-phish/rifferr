@@ -11,7 +11,7 @@ from rifferr.appdb import AppDecisions, AppLanes
 from rifferr.engine import Lane
 from rifferr.trust import workflow_hash
 from tests.api.conftest import Api
-from tests.worker.conftest import wf
+from tests.conftest import wf
 
 SOURCE = wf(
     "{id: a, uses: test.echo, with: {message: hi}}",

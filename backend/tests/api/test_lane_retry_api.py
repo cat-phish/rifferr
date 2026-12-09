@@ -9,7 +9,7 @@ from rifferr.appdb import AppLanes
 from rifferr.engine import Event, Lane
 from rifferr.trust import workflow_hash
 from tests.api.conftest import Api
-from tests.worker.conftest import wf
+from tests.conftest import wf
 
 PER = wf(
     "{id: a, uses: test.echo, with: {message: hi}}",

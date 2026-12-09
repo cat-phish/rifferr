@@ -7,35 +7,20 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from rifferr.appdb import AppChangeSets, AppDB, AppJournal, AppLanes, AppReviewGates, Job
+from rifferr.appdb import AppChangeSets, AppJournal, AppLanes, AppReviewGates, Job
 from rifferr.core.changeset import (
     ApplyResult,
     ChangeSet,
-    ChangeSource,
     FieldChange,
     FieldEffect,
     JournalEntry,
     TargetChange,
     TargetRef,
 )
-from rifferr.core.review import GateAlbum, ReviewGate
 from rifferr.engine import Event
 from rifferr.engine.lanes import Hold, Lane
-from tests.api.conftest import ECHO, Api, wf
-from tests.api.test_library import stream
-
-T0 = datetime(2026, 11, 13, 12, 0, tzinfo=UTC)
-SOURCE = ChangeSource(kind="step", name="tags.script")
-
-
-def waiting_run(db: AppDB, holds: list[str] = (), gates: list[str] = ()) -> Job:  # type: ignore[assignment]
-    """A run suspended for review, as the worker leaves it (RUN-14)."""
-    job = db.submit("main", {"source": ECHO, "vars": {}}, workflow="tagging")
-    assert db.claim_next("main") is not None
-    lane_holds = [Hold("changeset", ref) for ref in holds] + [Hold("gate", ref) for ref in gates]
-    AppLanes(db).save(job.run, [Lane("a1", "Band - Live", "waiting", None, lane_holds)])
-    assert db.suspend(job.run, "p", list(holds), list(gates))
-    return job
+from tests.api.conftest import ECHO, SOURCE, T0, Api, gate, post, stream, wait_job, waiting_run
+from tests.conftest import wf
 
 
 def changeset(cs_id: str, run_id: str | None, *, minutes: int = 0, target: str = "a1") -> ChangeSet:
@@ -58,20 +43,6 @@ def changeset(cs_id: str, run_id: str | None, *, minutes: int = 0, target: str =
     )
 
 
-def gate(gate_id: str, run_id: str, *, minutes: int = 0, on_reject: str = "stop") -> ReviewGate:
-    return ReviewGate(
-        id=gate_id,
-        profile="main",
-        run_id=run_id,
-        step_id="check",
-        albums=[GateAlbum(target=TargetRef(scope="album", id="a1"), label="Band - Live")],
-        on_reject=on_reject,  # type: ignore[arg-type]
-        on_timeout="continue",
-        created_at=T0 + timedelta(minutes=minutes),
-        deadline=T0 + timedelta(days=30),
-    )
-
-
 def seed(api: Api) -> tuple[str, str]:
     """Two waiting runs: one with a proposed and a conflicted ChangeSet, one with a gate."""
     db = api.state.db
@@ -86,21 +57,6 @@ def seed(api: Api) -> tuple[str, str]:
     second = waiting_run(db, gates=["g1"])
     AppReviewGates(db).add(gate("g1", second.run, minutes=2))
     return first.run, second.run
-
-
-async def post(api: Api, path: str, body: dict[str, Any] | None = None) -> Any:
-    return await api.client.post(path, json=body if body is not None else {})
-
-
-async def wait_job(api: Api, job_id: str, timeout: float = 15) -> Job:
-    async def poll() -> Job:
-        while True:
-            job = api.state.db.job(job_id)
-            if job is not None and job.state in ("succeeded", "failed", "cancelled"):
-                return job
-            await asyncio.sleep(0.05)
-
-    return await asyncio.wait_for(poll(), timeout)
 
 
 # -- REVIEW-QUEUE-1 -----------------------------------------------------------------------

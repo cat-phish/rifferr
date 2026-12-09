@@ -20,8 +20,7 @@ from rifferr.profile_store import config_root, profile_dir
 from rifferr.triggers import fs
 from rifferr.trust import trust_file
 from rifferr.worker.readonly import recent_albums
-from tests.api.conftest import Api
-from tests.api.test_review_queue import gate, post, waiting_run
+from tests.api.conftest import Api, gate, post, waiting_run
 
 WATCH = (
     "name: w\non:\n  watch: {path: '{{ vars.inbox }}', settle: 1h}\n"

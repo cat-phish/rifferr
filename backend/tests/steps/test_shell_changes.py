@@ -11,8 +11,7 @@ import pytest
 from rifferr.core.selection import Selection
 from rifferr.engine import RunState
 from rifferr.steps import shell
-from tests.steps.conftest import ShellHarness
-from tests.steps.test_shell import errors, step
+from tests.steps.conftest import ShellHarness, errors, step
 
 PY = sys.executable
 

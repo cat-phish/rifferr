@@ -18,8 +18,8 @@ from rifferr.steps.beets_import import BeetsImportStep
 from rifferr.steps.review import ReviewStep
 from rifferr.worker.process import Worker
 from rifferr.worker.protocol import WorkerCommand
+from tests.conftest import wf
 from tests.engine.steps import ALL
-from tests.worker.conftest import wf
 from tests.worker.test_gates import RUN, Harness, serving
 
 AFTER = "{id: after, uses: test.per-album}"

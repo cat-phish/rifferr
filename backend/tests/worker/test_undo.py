@@ -19,7 +19,7 @@ from rifferr.core.changeset import (
 )
 from rifferr.core.selection import Selection
 from rifferr.worker.protocol import WorkerCommand
-from tests.worker.conftest import wf
+from tests.conftest import wf
 from tests.worker.test_review import RUN, Harness, _suspended, serving
 
 

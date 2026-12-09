@@ -10,9 +10,11 @@ from typing import Any
 import pytest
 from PIL import Image
 
+from rifferr.backends.beets.snapshots import album_id
 from rifferr.profile_store import config_root, create_profile, profile_dir
-from tests.api.conftest import Api
-from tests.api.test_library import stream
+from tests.api.conftest import Api, real_api, stream
+from tests.backends.beets.conftest import BeetsEnv, seed
+from tests.backends.beets.conftest import beets_env as beets_env
 
 
 async def test_LIBRARY_HUB_2_library_pagination_and_lazy_items_route(api: Api) -> None:
@@ -39,24 +41,25 @@ async def test_LIBRARY_HUB_2_library_pagination_and_lazy_items_route(api: Api) -
     assert body2["truncated"] is False
 
 
-async def test_LIBRARY_HUB_3_album_art_thumbnail_route(
-    api: Api, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    img_path = tmp_path / "big.jpg"
-    Image.new("RGB", (400, 400), color=(200, 50, 50)).save(img_path, format="JPEG")
-    monkeypatch.setenv("RIFFERR_TEST_ALBUM_ART", str(img_path))
-    albums = (await api.client.get("/api/profiles/main/library")).json()["albums"]
-    aid = albums[0]["id"]
+async def test_LIBRARY_HUB_3_album_art_thumbnail_route(beets_env: BeetsEnv) -> None:
+    backend = beets_env.backend()
+    seed(backend, [{"album": "Live", "albumartist": "Band", "items": [{"title": "Song"}]}])
+    art = beets_env.music / "cover.jpg"
+    Image.new("RGB", (400, 200), color=(200, 50, 50)).save(art)
+    with backend.library() as lib:
+        album = next(iter(lib.albums()))
+        album.artpath = bytes(art)
+        album.store()
 
-    # Bypass if fake_worker doesn't expose artpath via env; test helper directly too.
-    from rifferr.api.routes.covers import _make_thumb
-
-    thumb_bytes = _make_thumb(img_path.read_bytes(), max_side=128)
-    with Image.open(io.BytesIO(thumb_bytes)) as thumb_img:
-        assert max(thumb_img.size) == 128
-    # Unset art still returns 404 cleanly without crashing
-    r = await api.client.get(f"/api/albums/{aid}/art", params={"profile": "main", "thumb": True})
-    assert r.status_code in (200, 404)
+    async with real_api(beets_env.root, beets_env.beetsdir) as api:
+        r = await api.client.get(
+            f"/api/albums/{album_id(album)}/art", params={"profile": "main", "thumb": True}
+        )
+        assert r.status_code == 200, r.text
+        assert r.headers["content-type"] == "image/jpeg"
+        with Image.open(io.BytesIO(r.content)) as thumb:
+            assert thumb.size == (128, 64)
+            assert thumb.getpixel((64, 32)) == pytest.approx((200, 50, 50), abs=3)
 
 
 async def test_LIBRARY_HUB_4_stats_route(api: Api) -> None:
@@ -70,18 +73,43 @@ async def test_LIBRARY_HUB_4_stats_route(api: Api) -> None:
     assert "attention" in body
 
 
-async def test_LIBRARY_HUB_5_duplicates_route(api: Api) -> None:
-    r = await api.client.get("/api/profiles/main/library/duplicates", params={"by": "album"})
-    assert r.status_code == 200, r.text
-    assert isinstance(r.json(), list)
+@pytest.mark.parametrize(
+    ("by", "titles"),
+    [("album", ["Live", "Live"]), ("loose", ["Band's Best", "Bands Best"])],
+)
+async def test_LIBRARY_HUB_5_duplicates_route(
+    beets_env: BeetsEnv, by: str, titles: list[str]
+) -> None:
+    backend = beets_env.backend()
+    seed(
+        backend,
+        [
+            {"album": title, "albumartist": "Band", "items": [{"title": "Song"}]}
+            for title in [*titles, "Solo"]
+        ],
+    )
+    async with real_api(beets_env.root, beets_env.beetsdir) as api:
+        r = await api.client.get("/api/profiles/main/library/duplicates", params={"by": by})
+        assert r.status_code == 200, r.text
+        (group,) = r.json()
+        assert sorted(entry["label"] for entry in group["entries"]) == [
+            f"Band - {title}" for title in titles
+        ]
+        assert len({entry["id"] for entry in group["entries"]}) == 2
 
 
-async def test_LIBRARY_HUB_6_path_drift_route(api: Api) -> None:
-    r = await api.client.get("/api/profiles/main/library/path-drift")
-    assert r.status_code == 200, r.text
-    body = r.json()
-    assert body["checked"] == 3
-    assert body["drifted"] >= 0
+async def test_LIBRARY_HUB_6_path_drift_route(beets_env: BeetsEnv) -> None:
+    backend = beets_env.backend()
+    seed(backend, [{"album": "Misplaced", "albumartist": "Band", "items": [{"title": "Song"}]}])
+    async with real_api(beets_env.root, beets_env.beetsdir) as api:
+        r = await api.client.get("/api/profiles/main/library/path-drift")
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["checked"] == body["drifted"] == 1
+        (album,) = body["albums"]
+        assert album["label"] == "Band - Misplaced"
+        assert album["current_dir"] == "/fake/Misplaced"
+        assert album["expected_dir"] == str(beets_env.music / "Band" / "Misplaced")
 
 
 async def test_LIBRARY_HUB_7_prune_scan_route(api: Api) -> None:

@@ -14,7 +14,7 @@ from rifferr.ai.tasks.edition_compare import EditionCompareTask
 from rifferr.ai.testing import FakeAIProvider
 from rifferr.appdb import AppChangeSets
 from rifferr.worker import ai as worker_ai
-from tests.worker.conftest import wf
+from tests.conftest import wf
 from tests.worker.test_gates import RUN, serving
 from tests.worker.test_imports import AFTER, ImportHarness, import_step, with_edition_rules
 

@@ -10,7 +10,7 @@ import pytest
 from rifferr.appdb import AppLanes
 from rifferr.core.selection import Selection
 from rifferr.worker.gates import SendBackError, back_targets
-from tests.worker.conftest import wf
+from tests.conftest import wf
 from tests.worker.test_gates import RUN, TAG, Harness, gate_with, serving
 
 # The gate looks at B only; A and C go on to `after`.

@@ -7,7 +7,7 @@ from typing import Any
 
 from rifferr.appdb import AppChangeSets
 from rifferr.core.changeset import ChangeSet, FieldChange, ShowFields, TargetChange, TargetRef
-from tests.api.test_review_queue import SOURCE, T0, Api
+from tests.api.conftest import SOURCE, T0, Api
 
 
 def _cs(api: Api, id: str, album_id: str) -> None:

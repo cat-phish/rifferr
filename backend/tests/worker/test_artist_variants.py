@@ -24,8 +24,8 @@ from rifferr.steps.review import ReviewStep
 from rifferr.steps.tags_choose import TagsChooseParams, TagsChooseStep
 from rifferr.worker.process import Worker
 from rifferr.worker.protocol import WorkerCommand
+from tests.conftest import wf
 from tests.engine.steps import ALL
-from tests.worker.conftest import wf
 from tests.worker.test_gates import RUN, serving
 from tests.worker.test_tags_choose import AFTER, ChooseHarness, config_root, load_profile
 

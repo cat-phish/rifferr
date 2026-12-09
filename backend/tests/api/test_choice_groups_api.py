@@ -7,8 +7,7 @@ from typing import Any
 
 from rifferr.appdb import AppChoiceReviews, AppDB
 from rifferr.core.choices import ChoiceOffer, ChoiceReview, CustomField, LearnSettings
-from tests.api.conftest import Api
-from tests.api.test_review_queue import T0, post, waiting_run
+from tests.api.conftest import T0, Api, post, waiting_run
 
 PATH = "/api/choices/decisions"
 

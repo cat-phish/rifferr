@@ -13,8 +13,8 @@ from rifferr.ai.tasks.choice_suggest_group import ChoiceSuggestGroupTask, GroupA
 from rifferr.appdb import AppChoiceReviews
 from rifferr.core.choices import ChoiceGroupSuggestInput
 from rifferr.profile_store import config_root, profile_dir
+from tests.api.ai_support import ai_input, configure, seed
 from tests.api.conftest import Api
-from tests.api.test_ai_suggest_api import ai_input, configure, seed
 
 GROUP = ChoiceSuggestGroupTask()
 

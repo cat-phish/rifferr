@@ -25,9 +25,9 @@ from rifferr.profile_store import config_root, load_profile
 from rifferr.steps.covers_search import CoversSearchStep
 from rifferr.steps.review import ReviewStep
 from rifferr.worker.process import Worker
+from tests.conftest import wf
 from tests.covers.images import jpeg
 from tests.engine.steps import ALL
-from tests.worker.conftest import wf
 from tests.worker.test_gates import RUN, Harness, serving
 
 AFTER = "{id: after, uses: test.echo, with: {message: 'after covers'}}"

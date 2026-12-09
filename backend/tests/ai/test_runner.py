@@ -5,70 +5,25 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 import pytest
-from pydantic import BaseModel, Field, JsonValue
+from pydantic import JsonValue
 
-from rifferr.ai.base import AIError, TaskContext, TaskOutcome
+from rifferr.ai.base import AIError, TaskContext
 from rifferr.ai.cache import AppAICache, MemoryAICache
 from rifferr.ai.runner import AIRuntime, AITaskError
 from rifferr.ai.testing import FakeAIProvider, all_text
 from rifferr.appdb import AppDB
 from rifferr.core.ai import AISettings
-from rifferr.core.ai_validate import Rejection, Vocabulary, match_vocabulary
+from rifferr.core.ai_validate import Rejection
 from rifferr.core.profile import Secret
+from tests.ai.pick_task import ANSWER, PickIn, PickOut, PickTask
 
 KEY = "sk-ant-runner-secret-42"
-
-
-class PickIn(BaseModel):
-    album: str
-    rules: str | None = None
-
-
-class Pick(BaseModel):
-    value: str = Field(max_length=100)
-    confidence: float = Field(ge=0, le=1)
-
-
-class PickOut(BaseModel):
-    picks: list[Pick]
-
-
-class PickTask:
-    """A toy task: pick genres from a vocabulary."""
-
-    id = "test.pick"
-    prompt_version = 1
-    input_model = PickIn
-    output_model = PickOut
-
-    def __init__(self) -> None:
-        self.validated: list[Any] = []
-
-    def sends(self, inp: PickIn) -> list[str]:
-        return ["album", *(["rules"] if inp.rules else [])]
-
-    def files(self, inp: PickIn) -> Mapping[str, str]:
-        return {"rules": inp.rules} if inp.rules else {}
-
-    def build(self, inp: PickIn, ctx: TaskContext) -> tuple[str, str]:
-        system = "Pick genres." + (
-            f"\n{ctx.lookalikes.prompt_line()}" if ctx.lookalikes.groups else ""
-        )
-        return system, f"Album: {inp.album}\n{ctx.files.get('rules', '')}"
-
-    def validate(self, answer: Any, inp: PickIn, ctx: TaskContext) -> TaskOutcome[list[str]]:
-        self.validated.append(answer)
-        assert isinstance(answer, PickOut)
-        vocab = Vocabulary(["Alt／Indie", "Punk"], ctx.lookalikes)
-        got, rejected = match_vocabulary([p.value for p in answer.picks], vocab, "strict")
-        return TaskOutcome[list[str]](value=[m.value for m in got], rejected=rejected)
 
 
 class Clock:
@@ -124,11 +79,6 @@ class Harness:
 @pytest.fixture
 def h(tmp_path: Path) -> Harness:
     return Harness(tmp_path)
-
-
-ANSWER = {
-    "picks": [{"value": "alt/indie", "confidence": 0.9}, {"value": "Polka", "confidence": 0.2}]
-}
 
 
 async def test_AI_CORE_9_one_path_build_call_validate(h: Harness) -> None:

@@ -10,7 +10,7 @@ import pytest
 from rifferr.appdb import AppLanes
 from rifferr.trust import workflow_hash
 from rifferr.worker.gates import RetryError
-from tests.worker.conftest import wf
+from tests.conftest import wf
 from tests.worker.test_gates import RUN, Harness, serving
 
 

@@ -17,7 +17,8 @@ from rifferr.engine import Event
 from rifferr.profile_store import config_root, create_profile
 from rifferr.trust import workflow_hash
 from rifferr.worker.supervisor import WorkerSupervisor
-from tests.api.test_covers_api import review
+from tests.api.conftest import cover_review
+from tests.conftest import wf
 from tests.worker.conftest import (
     ECHO,
     FAKE_WORKER,
@@ -26,7 +27,6 @@ from tests.worker.conftest import (
     Sup,
     block,
     set_idle_timeout,
-    wf,
 )
 
 
@@ -226,7 +226,7 @@ async def test_WORKER_6_crash_cancels_what_the_run_left_pending(sup: Sup) -> Non
     run_id = await sup.submit(block(60))
     await sup.wait_for(run_id, "run.step.log")
     reviews = AppCoverReviews(sup.db)
-    reviews.add(review("v1", run_id))
+    reviews.add(cover_review("v1", run_id))
     pid = sup.supervisor.worker_pid("main")
     assert pid is not None
     os.kill(pid, signal.SIGKILL)
@@ -259,7 +259,7 @@ async def test_WORKER_7_idle_worker_exits_cleanly(sup: Sup) -> None:
 
 
 TWO_STEPS = wf(
-    "{id: a, uses: test.block, with: {seconds: 0.5}}",
+    "{id: a, uses: test.block, with: {seconds: 0.15}}",
     "{id: b, uses: test.echo, with: {message: hi}}",
 )
 
@@ -325,6 +325,7 @@ async def test_WORKER_15_queued_jobs_run_at_start(sup: Sup, tmp_path: Path) -> N
 
 
 async def test_WORKER_8_unresponsive_worker_is_killed_after_grace(sup: Sup) -> None:
+    sup.supervisor.stop_grace = 0.1
     run_id = await sup.submit(block(60))
     await sup.wait_for(run_id, "run.step.log")
     pid = sup.supervisor.worker_pid("main")
@@ -384,7 +385,9 @@ def test_WORKER_9_messages_are_json_lines() -> None:
 
 
 async def test_WORKER_10_heartbeat_continues_while_a_step_blocks(sup: Sup) -> None:
-    run_id = await sup.submit(block(3))  # longer than hung_after (2 s)
+    await _pid_of(sup)  # Allow normal process startup before tightening the watchdog.
+    sup.supervisor.hung_after = 0.1
+    run_id = await sup.submit(block(0.25))
     assert (await sup.finished(run_id)).data["status"] == "succeeded"
 
 
@@ -394,6 +397,7 @@ async def test_WORKER_10_silent_worker_is_killed_as_hung(sup: Sup) -> None:
     pid = sup.supervisor.worker_pid("main")
     assert pid is not None
     os.kill(pid, signal.SIGSTOP)
+    sup.supervisor.hung_after = 0.1
     finished = await sup.finished(run_id)
     assert finished.data["reason"] == "worker_hung"
     with pytest.raises(ProcessLookupError):

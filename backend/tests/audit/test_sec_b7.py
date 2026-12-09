@@ -34,8 +34,7 @@ from rifferr.engine import (
 )
 from rifferr.worker.previews import PreviewSupervisor
 from rifferr.worker.supervisor import WorkerSupervisor
-from tests.steps.conftest import ShellHarness, sh  # noqa: F401  (fixture)
-from tests.steps.test_shell import PRINT_ENV, PY, step
+from tests.steps.conftest import PRINT_ENV, PY, ShellHarness, sh, step  # noqa: F401  (fixture)
 
 ML = "line-one-AAAAAAAA\nline-two-BBBBBBBB\nline-three-CCCCCCCC"
 

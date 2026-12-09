@@ -17,8 +17,8 @@ from rifferr.profile_store import config_root, load_profile
 from rifferr.steps.library_move import LibraryMoveStep
 from rifferr.steps.review import ReviewStep
 from rifferr.worker.process import Worker
+from tests.conftest import wf
 from tests.engine.steps import ALL
-from tests.worker.conftest import wf
 from tests.worker.test_gates import RUN, Harness, serving
 
 SRC = "/inbox/Abbey Road"

@@ -14,7 +14,7 @@ from rifferr.core.selection import Selection
 from rifferr.core.triggers import dedup_skip
 from rifferr.triggers import fs
 from rifferr.worker.protocol import WorkerCommand
-from tests.worker.conftest import wf
+from tests.conftest import wf
 from tests.worker.test_review import RUN, Harness, serving
 
 AUTO = wf("{id: a, uses: test.propose, apply: auto, with: {set: {label: L}}}")

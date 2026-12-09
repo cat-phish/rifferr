@@ -9,7 +9,7 @@ import pytest
 
 from rifferr.appdb import GateAlbumsError, GateResolvedError
 from rifferr.core.review import ReviewGate
-from tests.worker.conftest import wf
+from tests.conftest import wf
 from tests.worker.test_gates import TAG, Harness, gate_with, serving
 from tests.worker.test_lanes import AFTER, labels, lane_states
 

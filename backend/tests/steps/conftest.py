@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import json
 import os
 import shutil
+import sys
 import textwrap
 from pathlib import Path
 from typing import Any
@@ -11,7 +13,7 @@ import pytest
 from rifferr.backends.base import RUN_MARKER
 from rifferr.backends.fake import FakeBackend
 from rifferr.core.profile import ProfileFile, Redactor
-from rifferr.core.workflow import load_workflow
+from rifferr.core.workflow import load_workflow, validate
 from rifferr.engine import Engine, InMemoryEventSink, Run, SecretAccess, StepTypeRegistry
 from rifferr.steps import shell
 from tests.backends.beets.conftest import beets_env  # noqa: F401  (shared fixture)
@@ -102,3 +104,17 @@ class ShellHarness:
 @pytest.fixture
 def sh(tmp_path: Path) -> ShellHarness:
     return ShellHarness(tmp_path, {"PATH": STEP_PATH, "LANG": "C.UTF-8"})
+
+
+PY = sys.executable
+PRINT_ENV = "import json, os; print(json.dumps(dict(os.environ)))"
+
+
+def step(with_: dict[str, Any], *, id: str = "s", extra: str = "") -> str:
+    """A one-step workflow; ``with`` is written as JSON (valid YAML flow)."""
+    return f"name: t\nsteps:\n  - id: {id}\n    uses: shell\n{extra}    with: {json.dumps(with_)}\n"
+
+
+def errors(src: str) -> list[str]:
+    wf, doc = load_workflow(textwrap.dedent(src), "wf.yaml")
+    return [str(e) for e in validate(wf, StepTypeRegistry([shell.ShellStep()]), doc=doc)]

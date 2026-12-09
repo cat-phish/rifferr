@@ -2,36 +2,17 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
 from rifferr.api.state import on_all_stream
 from rifferr.appdb import AppDB, AppImportDecisions
-from rifferr.core.imports import FolderItem, ImportCandidate, ImportDecision
 from rifferr.engine import Event
-from tests.api.conftest import Api
-from tests.api.test_review_queue import T0, post, waiting_run
-
-
-def decision(decision_id: str, run_id: str, *, minutes: int = 0) -> ImportDecision:
-    return ImportDecision(
-        id=decision_id,
-        profile="main",
-        run_id=run_id,
-        step_id="import",
-        kind="match",
-        path="/inbox/Band - Live",
-        fingerprint="fp",
-        items=[FolderItem(path="/inbox/Band - Live/01.flac", tags={"title": "One"})],
-        candidates=[
-            ImportCandidate(id="MusicBrainz:c1", source="MusicBrainz", album="Live", distance=0.2)
-        ],
-        created_at=T0 + timedelta(minutes=minutes),
-    )
+from tests.api.conftest import Api, import_decision, post, waiting_run
 
 
 def seed(db: AppDB) -> str:
     job = waiting_run(db, holds=[])
-    AppImportDecisions(db).add(decision("d1", job.run, minutes=1))
+    AppImportDecisions(db).add(import_decision("d1", job.run, minutes=1))
     return job.run
 
 
@@ -159,7 +140,7 @@ async def test_EDITION_COMPARE_7_edition_route_queues_a_job_for_duplicates_only(
     run = seed(api.state.db)
     store = AppImportDecisions(api.state.db)
     assert (await post(api, "/api/imports/d1/edition", {"source": "rules"})).status_code == 409
-    store.add(decision("d2", run).model_copy(update={"kind": "duplicate"}))
+    store.add(import_decision("d2", run).model_copy(update={"kind": "duplicate"}))
     r = await post(api, "/api/imports/d2/edition", {"source": "ai"})
     assert r.status_code == 202
     job = api.state.db.job(r.json()["job_id"])

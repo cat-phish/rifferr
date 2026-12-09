@@ -13,9 +13,8 @@ from rifferr.core.changeset import (
     TargetChange,
     TargetRef,
 )
-from tests.api.conftest import Api
-from tests.api.test_imports_api import decision
-from tests.api.test_review_queue import SOURCE, T0, waiting_run
+from tests.api.conftest import SOURCE, T0, Api, waiting_run
+from tests.api.conftest import import_decision as decision
 
 ALBUM = TargetRef(scope="album", id="a1")
 ITEM = TargetRef(scope="item", id="i1")

@@ -7,7 +7,7 @@ import pytest
 from rifferr.backends.fake import FakeBackend
 from rifferr.core.artist_variants import VariantRules
 from rifferr.worker.readonly import RequestFailed, variant_memory
-from tests.api.test_review_queue import Api
+from tests.api.conftest import Api
 
 URL = "/api/profiles/main/artist-variants/memory"
 

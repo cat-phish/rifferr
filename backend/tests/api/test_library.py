@@ -3,15 +3,12 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
-from collections.abc import AsyncIterator
 from typing import Any
 
 import pytest
 
-from rifferr.api.security import secure
 from rifferr.profile_store import config_root, profile_dir
-from tests.api.conftest import PORT, SLOW, Api, parse_sse
+from tests.api.conftest import SLOW, Api, stream
 
 
 async def albums(api: Api, **params: Any) -> dict[str, Any]:
@@ -27,68 +24,6 @@ def year_edit(album: dict[str, Any], new: Any, old: Any = None) -> dict[str, Any
         "album": album["id"],
         "changes": [{"field": "year", "old": old, "new": new}],
     }
-
-
-@contextlib.asynccontextmanager
-async def stream(api: Api, path: str, last_event_id: str | None = None) -> AsyncIterator[Any]:
-    """An endless SSE response, read chunk by chunk (httpx would buffer it forever)."""
-    app = secure(api.app, api.settings.security())
-    chunks: asyncio.Queue[bytes] = asyncio.Queue()
-    disconnect = asyncio.Event()
-    started: dict[str, Any] = {}
-
-    async def receive() -> dict[str, Any]:
-        await disconnect.wait()
-        return {"type": "http.disconnect"}
-
-    async def send(message: dict[str, Any]) -> None:
-        if message["type"] == "http.response.start":
-            started.update(message)
-        elif message.get("body"):
-            await chunks.put(message["body"])
-
-    headers = [
-        (b"host", f"127.0.0.1:{PORT}".encode()),
-        (b"authorization", f"Bearer {api.settings.token}".encode()),
-    ]
-    if last_event_id is not None:
-        headers.append((b"last-event-id", last_event_id.encode()))
-    scope: dict[str, Any] = {
-        "type": "http",
-        "asgi": {"version": "3.0"},
-        "http_version": "1.1",
-        "method": "GET",
-        "scheme": "http",
-        "path": path,
-        "raw_path": path.encode(),
-        "query_string": b"",
-        "root_path": "",
-        "headers": headers,
-        "client": ("127.0.0.1", 50000),
-        "server": ("127.0.0.1", PORT),
-    }
-    task = asyncio.create_task(app(scope, receive, send))  # type: ignore[arg-type]
-
-    async def until(event: str) -> list[dict[str, Any]]:
-        seen: list[dict[str, Any]] = []
-        while not seen or seen[-1]["event"] != event:
-            text = (await asyncio.wait_for(chunks.get(), 15)).decode()
-            seen.extend(parse_sse(text))
-        return seen
-
-    try:
-        yield until
-    finally:
-        disconnect.set()
-        task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await task
-
-
-@pytest.fixture
-def shared_library(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The main fake worker starts with the read-only worker's albums."""
-    monkeypatch.setenv("RIFFERR_TEST_MAIN_LIBRARY", "1")
 
 
 # -- TAG-GRID-2 ---------------------------------------------------------------------------

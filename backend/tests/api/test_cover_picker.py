@@ -16,21 +16,11 @@ from PIL import Image
 from rifferr.appdb import AppChangeSets
 from rifferr.core.covers import ART_FIELD, CoverCandidate, CoverSettings, rank, sha256_hex
 from rifferr.profile_store import config_root, profile_dir
-from tests.api import test_covers_api
-from tests.api.conftest import Api
-from tests.api.test_covers_api import Q, Shop, events, seed, until
-from tests.api.test_review_queue import post, wait_job
+from tests.api.conftest import Api, Q, Shop, cover_events, post, seed_cover_review, wait_job
+from tests.conftest import until
 from tests.covers.images import jpeg, png
 
 pytestmark = pytest.mark.usefixtures("shared_library")
-shop = test_covers_api.shop
-images = test_covers_api.images
-
-
-@pytest.fixture
-def shared_library(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The main fake worker starts with the read-only worker's albums."""
-    monkeypatch.setenv("RIFFERR_TEST_MAIN_LIBRARY", "1")
 
 
 async def first_album(api: Api) -> dict[str, Any]:
@@ -78,10 +68,10 @@ async def test_COVER_PICKER_8_events_carry_size_score_and_filtered(
     api: Api, shop: Shop, images: respx.MockRouter
 ) -> None:
     await post(api, "/api/covers/search", {"profile": "main", "query": Q, "providers": ["shop"]})
-    await until(lambda: events(api.state.db, "covers.done"))
-    candidate = events(api.state.db, "covers.candidate")[0]["candidate"]
+    await until(lambda: cover_events(api.state.db, "covers.done"))
+    candidate = cover_events(api.state.db, "covers.candidate")[0]["candidate"]
     assert (candidate["score"], candidate["size_score"], candidate["filtered"]) == (1.0, 1.0, None)
-    assert events(api.state.db, "covers.done")[0]["hidden"] == []
+    assert cover_events(api.state.db, "covers.done")[0]["hidden"] == []
 
 
 # -- COVER-PICKER-2, -14 --------------------------------------------------------------------
@@ -117,8 +107,8 @@ async def test_COVER_PICKER_22_a_held_choice_is_stored_not_set(
 ) -> None:
     album = await first_album(api)
     await post(api, "/api/covers/search", {"profile": "main", "query": Q, "providers": ["shop"]})
-    await until(lambda: events(api.state.db, "covers.done"))
-    best = events(api.state.db, "covers.done")[0]["ranked"][0]["id"]
+    await until(lambda: cover_events(api.state.db, "covers.done"))
+    best = cover_events(api.state.db, "covers.done")[0]["ranked"][0]["id"]
     url = f"/api/profiles/main/albums/{album['id']}/cover"
     r = await post(api, url, {"candidate_id": best, "hold": True})
     assert r.status_code == 202, r.text
@@ -154,8 +144,8 @@ async def test_COVER_PICKER_14_album_cover_is_an_undoable_manual_changeset(
 ) -> None:
     album = await first_album(api)
     await post(api, "/api/covers/search", {"profile": "main", "query": Q, "providers": ["shop"]})
-    await until(lambda: events(api.state.db, "covers.done"))
-    best = events(api.state.db, "covers.done")[0]["ranked"][0]["id"]
+    await until(lambda: cover_events(api.state.db, "covers.done"))
+    best = cover_events(api.state.db, "covers.done")[0]["ranked"][0]["id"]
     r = await post(api, f"/api/profiles/main/albums/{album['id']}/cover", {"candidate_id": best})
     assert r.status_code == 202, r.text
     queued = r.json()
@@ -173,7 +163,7 @@ async def test_COVER_PICKER_14_album_cover_is_an_undoable_manual_changeset(
     assert edit["journal_id"] is not None
 
     # A cover changed meanwhile: the old one the user saw no longer matches.
-    second = events(api.state.db, "covers.done")[0]["ranked"][1]["id"]
+    second = cover_events(api.state.db, "covers.done")[0]["ranked"][1]["id"]
     r = await post(
         api,
         f"/api/profiles/main/albums/{album['id']}/cover",
@@ -253,7 +243,7 @@ async def test_COVER_PICKER_18_upload_refusals(api: Api, shop: Shop) -> None:
 async def test_COVER_PICKER_17_uploaded_image_can_be_chosen_in_a_review(
     api: Api, shop: Shop
 ) -> None:
-    seed(api.state.db)
+    seed_cover_review(api.state.db)
     candidate = (await upload(api, jpeg(900, 900))).json()["candidate"]
     r = await post(
         api,
@@ -345,8 +335,9 @@ async def test_COVER_PICKER_10_saved_weights_rank_the_next_search(
     )
     assert r.status_code == 200, r.text
     await post(api, "/api/covers/search", {"profile": "main", "query": Q})
-    await until(lambda: events(api.state.db, "covers.done"))
-    assert [c["score"] for c in events(api.state.db, "covers.done")[0]["ranked"]] == [2.0, 1.0]
+    await until(lambda: cover_events(api.state.db, "covers.done"))
+    ranked = cover_events(api.state.db, "covers.done")[0]["ranked"]
+    assert [c["score"] for c in ranked] == [2.0, 1.0]
 
 
 # -- COVER-PICKER-16 ------------------------------------------------------------------------

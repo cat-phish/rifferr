@@ -8,8 +8,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import socket
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -94,3 +96,19 @@ def block_network(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
     monkeypatch.setattr(socket.socket, "connect", connect)
     monkeypatch.setattr(socket.socket, "connect_ex", connect_ex)
+
+
+def wf(*steps: str, extra: str = "") -> str:
+    return "name: t\n" + extra + "steps:\n" + "".join(f"  - {s}\n" for s in steps)
+
+
+async def until[T](
+    check: Callable[[], T | None], timeout: float = 5, *, interval: float = 0.01
+) -> T:
+    """Return the first truthy result from a synchronous probe."""
+    async with asyncio.timeout(timeout):
+        while True:
+            result = check()
+            if result:
+                return result
+            await asyncio.sleep(interval)

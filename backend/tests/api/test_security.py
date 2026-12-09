@@ -1,9 +1,9 @@
 from __future__ import annotations
 
+import hmac
 import stat
 from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import Any
 
 import httpx
 import pytest
@@ -16,35 +16,14 @@ from rifferr.api.security import (
     generate_token,
     read_token_file,
     remove_token_file,
-    secure,
     token_file_path,
     write_token_file,
 )
+from tests.api.conftest import BASE, PORT
+from tests.api.conftest import security_client as client
 
-PORT = 8765
-BASE = f"http://127.0.0.1:{PORT}"
 JSON = {"content-type": "application/json"}
 SAME = {"origin": BASE, **JSON}
-
-
-async def app(scope: dict[str, Any], receive: Any, send: Any) -> None:
-    """Stand-in for the F-API app: echoes the path; sends a CORS header to be stripped."""
-    await send(
-        {
-            "type": "http.response.start",
-            "status": 200,
-            "headers": [
-                (b"content-type", b"text/plain"),
-                (b"access-control-allow-origin", b"*"),
-            ],
-        }
-    )
-    await send({"type": "http.response.body", "body": scope["path"].encode()})
-
-
-def client(config: SecurityConfig, base: str = BASE) -> httpx.AsyncClient:
-    transport = httpx.ASGITransport(app=secure(app, config))  # type: ignore[arg-type]
-    return httpx.AsyncClient(transport=transport, base_url=base)
 
 
 @pytest.fixture
@@ -246,12 +225,21 @@ async def test_SECURITY_7_no_auth_keeps_the_other_checks(open_c: httpx.AsyncClie
     ).status_code == 415
 
 
-def test_SECURITY_7_tokens_compared_in_constant_time() -> None:
-    import inspect
+async def test_SECURITY_7_bearer_tokens_use_constant_time_comparison(
+    c: httpx.AsyncClient, token: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    compare = hmac.compare_digest
+    calls: list[tuple[bytes, bytes]] = []
 
-    from rifferr.api import security
+    def record(candidate: bytes, expected: bytes) -> bool:
+        calls.append((candidate, expected))
+        return compare(candidate, expected)
 
-    assert "hmac.compare_digest" in inspect.getsource(security.SecurityConfig.token_ok)
+    monkeypatch.setattr(hmac, "compare_digest", record)
+    wrong = ("A" if token[0] != "A" else "B") + token[1:]
+    assert (await c.get("/api/profiles", headers=bearer(wrong))).status_code == 401
+    assert (await c.get("/api/profiles", headers=bearer(token))).status_code == 200
+    assert calls == [(wrong.encode(), token.encode()), (token.encode(), token.encode())]
 
 
 # -- SECURITY-8: token file ----------------------------------------------------------------

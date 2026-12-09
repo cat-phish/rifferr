@@ -13,7 +13,7 @@ from rifferr.appdb import AppDecisions, AppLanes
 from rifferr.core.changeset import ChangeSet, ChangeSource, FieldChange, TargetChange, TargetRef
 from rifferr.core.selection import Selection
 from rifferr.trust import workflow_hash
-from tests.worker.conftest import wf
+from tests.conftest import wf
 from tests.worker.test_gates import RUN, Harness, serving
 
 TAG = "{id: tag, uses: test.propose, apply: auto, with: {set: {label: L}}}"

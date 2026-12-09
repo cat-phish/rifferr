@@ -6,8 +6,7 @@ from __future__ import annotations
 from rifferr.appdb import AppChoiceReviews, AppDB
 from rifferr.core.changeset import TargetRef
 from rifferr.core.choices import ChoiceOffer, ChoicePreview, ChoiceReview, CustomField
-from tests.api.conftest import Api
-from tests.api.test_review_queue import T0, post, waiting_run
+from tests.api.conftest import T0, Api, post, waiting_run
 
 
 def seed(db: AppDB) -> str:

@@ -10,7 +10,7 @@ import pytest
 from rifferr.core.changeset import FieldChange, TargetRef
 from rifferr.core.review import HeldEdit, ReviewGate
 from rifferr.core.selection import Selection
-from tests.worker.conftest import wf
+from tests.conftest import wf
 from tests.worker.test_gates import AFTER, TAG, Harness, gate_with, serving
 
 EDIT_GATE = wf(TAG, gate_with(edit="true", show="[label]"), AFTER)

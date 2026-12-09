@@ -7,7 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.cli.conftest import cli, make_profile, wf
+from tests.cli.conftest import cli, make_profile
+from tests.conftest import wf
 
 FACTS = '\nrifferr:\n  album_facts:\n    christmas_hits: "title::(?i)christmas"\n'
 

@@ -16,8 +16,9 @@ from rifferr.cli.serve import startup_lines
 from rifferr.core.covers import CoverCandidate
 from rifferr.core.imports import ImportCandidate
 from rifferr.profile_store import config_root, profile_dir
-from tests.api.conftest import Api, api  # noqa: F401  (fixture)
-from tests.api.test_security import BASE, PORT, app, client
+from tests.api.conftest import BASE, PORT, Api, api  # noqa: F401  (fixture)
+from tests.api.conftest import security_app as app
+from tests.api.conftest import security_client as client
 
 TOKEN = "t" * 43
 COOKIE = f"rifferr_token_{PORT}"

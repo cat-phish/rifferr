@@ -21,8 +21,8 @@ from rifferr.profile_store import config_root, create_profile, load_profile
 from rifferr.worker.process import Commands, Worker
 from rifferr.worker.protocol import WorkerCommand, WorkerMessage
 from rifferr.worker.supervisor import WorkerSupervisor
+from tests.conftest import wf
 from tests.engine.steps import ALL
-from tests.worker.conftest import wf
 
 RUN = "01RUNREVIEW000000000000001"
 REVIEW_THEN_ECHO = wf(

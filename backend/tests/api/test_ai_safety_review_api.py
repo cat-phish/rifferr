@@ -14,8 +14,8 @@ from rifferr.ai.tasks.workflow_review import (
 from rifferr.ai.testing import FakeAIProvider, all_text
 from rifferr.engine.events import profile_stream
 from rifferr.profile_store import config_root, profile_dir
+from tests.api.ai_support import AI_SECTION
 from tests.api.conftest import Api
-from tests.api.test_ai_suggest_api import AI_SECTION
 
 Q = {"profile": "main"}
 SHELL = """\

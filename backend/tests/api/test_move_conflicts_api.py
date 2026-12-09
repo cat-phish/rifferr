@@ -4,8 +4,7 @@ from __future__ import annotations
 
 from rifferr.appdb import AppDB, AppMoveConflicts
 from rifferr.core.moves import MoveConflict, MoveSettings
-from tests.api.conftest import Api
-from tests.api.test_review_queue import T0, post, waiting_run
+from tests.api.conftest import T0, Api, post, waiting_run
 
 
 def seed(db: AppDB) -> str:

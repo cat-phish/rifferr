@@ -12,11 +12,14 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import httpx
 import pytest
+from fastapi.testclient import TestClient
 
+from rifferr.api.app import ApiSettings, create_app
 from rifferr.appdb import AppDB
 from rifferr.cli import main
-from rifferr.cli.client import ServerInfo, read_server_file
+from rifferr.cli.client import ServerInfo, new_server_info, read_server_file, write_server_file
 from rifferr.profile_store import (
     WORKFLOWS_DIR,
     app_db_path,
@@ -25,6 +28,7 @@ from rifferr.profile_store import (
     profile_dir,
 )
 from rifferr.trust import workflow_hash
+from tests.conftest import wf
 
 BEETS_CONFIG = """\
 directory: {root}/library
@@ -36,15 +40,12 @@ import:
 """
 
 
-def wf(*steps: str, extra: str = "") -> str:
-    return "name: t\n" + extra + "steps:\n" + "".join(f"  - {s}\n" for s in steps)
-
-
 ECHO = wf("{id: hello, uses: shell, with: {per: run, run: [echo, hello world]}}")
 FAIL = wf("{id: boom, uses: shell, with: {per: run, run: [sh, -c, 'echo bad >&2; exit 3']}}")
-SLOW = wf("{id: wait, uses: shell, with: {per: run, run: [sleep, '30']}}")
+SLOW = wf("{id: wait, uses: shell, with: {per: run, run: [sh, -c, 'echo ready; exec sleep 30']}}")
 STUBBORN = wf(
-    "{id: wait, uses: shell, with: {per: run, run: [sh, -c, \"trap '' TERM; sleep 30\"]}}"
+    "{id: wait, uses: shell, with: {per: run, run: [sh, -c, "
+    "\"trap '' TERM; echo ready; exec sleep 30\"]}}"
 )
 
 
@@ -118,3 +119,30 @@ def server(tmp_path: Path) -> Iterator[Server]:
 
 def cli(*argv: str) -> int:
     return main(list(argv))
+
+
+@pytest.fixture
+def asgi_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Keep server discovery, auth and HTTP handling while skipping uvicorn startup."""
+    make_profile(tmp_path)
+    settings = ApiSettings(frontend_dir=None)
+    write_server_file(new_server_info(settings.port, False, uds="in-process"))
+    with TestClient(create_app(settings)) as client:
+
+        def send(request: httpx.Request) -> httpx.Response:
+            # TestClient uses httpx2. Rebuild the request and response at the transport boundary.
+            client.cookies.clear()
+            response = client.request(
+                request.method,
+                str(request.url),
+                headers=request.headers.raw,
+                content=request.content,
+                follow_redirects=False,
+            )
+            return httpx.Response(
+                response.status_code, headers=response.headers.raw, content=response.content
+            )
+
+        transport = httpx.MockTransport(send)
+        monkeypatch.setattr(httpx, "HTTPTransport", lambda **_: transport)
+        yield

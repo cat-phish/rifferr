@@ -39,8 +39,8 @@ from tests.cli.conftest import (
     cli,
     make_profile,
     start_server,
-    wf,
 )
+from tests.conftest import wf
 
 
 def run_cli(*argv: str, timeout: float = 60) -> subprocess.CompletedProcess[str]:
@@ -162,9 +162,8 @@ def test_CLI_4_access_log_redacts_the_token(server: Server) -> None:
     assert "not-the-token" not in logs
 
 
-def test_SEC_43_sign_in_prints_a_one_time_link(
-    server: Server, capsys: pytest.CaptureFixture[str]
-) -> None:
+@pytest.mark.usefixtures("asgi_server")
+def test_SEC_43_sign_in_prints_a_one_time_link(capsys: pytest.CaptureFixture[str]) -> None:
     assert cli("sign-in") == 0
     link = capsys.readouterr().out.strip()
     token = token_file_path(8765).read_text()
@@ -181,18 +180,16 @@ def test_SEC_43_sign_in_prints_a_one_time_link(
         client.close()
 
 
-def test_SECURITY_21_sign_in_prints_a_link_for_a_host(
-    server: Server, capsys: pytest.CaptureFixture[str]
-) -> None:
+@pytest.mark.usefixtures("asgi_server")
+def test_SECURITY_21_sign_in_prints_a_link_for_a_host(capsys: pytest.CaptureFixture[str]) -> None:
     assert cli("sign-in", "--host", "Rifferr.Home.Lan") == 0
     assert capsys.readouterr().out.startswith("https://rifferr.home.lan/auth/exchange?token=")
     assert cli("sign-in", "--host", "rifferr.home.lan:8080", "--http") == 0
     assert capsys.readouterr().out.startswith("http://rifferr.home.lan:8080/auth/exchange?token=")
 
 
-def test_SECURITY_22_sign_in_says_when_to_use_http(
-    server: Server, capsys: pytest.CaptureFixture[str]
-) -> None:
+@pytest.mark.usefixtures("asgi_server")
+def test_SECURITY_22_sign_in_says_when_to_use_http(capsys: pytest.CaptureFixture[str]) -> None:
     assert cli("sign-in", "--host", "tower:8766") == 0
     assert "add --http if nothing serves https at tower:8766" in capsys.readouterr().err
     assert cli("sign-in", "--host", "tower:8766", "--http") == 0
@@ -353,16 +350,14 @@ def test_CLI_7_run_without_server_exits_3(capsys: pytest.CaptureFixture[str]) ->
     assert "rifferr serve" in capsys.readouterr().err
 
 
-def test_CLI_7_run_unknown_workflow_exits_2(
-    server: Server, capsys: pytest.CaptureFixture[str]
-) -> None:
+@pytest.mark.usefixtures("asgi_server")
+def test_CLI_7_run_unknown_workflow_exits_2(capsys: pytest.CaptureFixture[str]) -> None:
     assert cli("run", "nope", "--profile", "main", "--follow") == 2
     assert "not found" in capsys.readouterr().err
 
 
-def test_CLI_8_follow_prints_readable_lines_and_exits_0(
-    server: Server, capsys: pytest.CaptureFixture[str]
-) -> None:
+@pytest.mark.usefixtures("asgi_server")
+def test_CLI_8_follow_prints_readable_lines_and_exits_0(capsys: pytest.CaptureFixture[str]) -> None:
     add_workflow("echo", ECHO, trusted=True)
     assert cli("run", "echo", "--profile", "main", "--follow") == 0
     out = capsys.readouterr().out.splitlines()
@@ -371,9 +366,8 @@ def test_CLI_8_follow_prints_readable_lines_and_exits_0(
     assert out[-1].endswith("succeeded")
 
 
-def test_CLI_8_json_prints_one_event_per_line(
-    server: Server, capsys: pytest.CaptureFixture[str]
-) -> None:
+@pytest.mark.usefixtures("asgi_server")
+def test_CLI_8_json_prints_one_event_per_line(capsys: pytest.CaptureFixture[str]) -> None:
     add_workflow("echo", ECHO, trusted=True)
     assert cli("run", "echo", "--profile", "main", "--json") == 0
     events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
@@ -382,9 +376,8 @@ def test_CLI_8_json_prints_one_event_per_line(
     assert [e["seq"] for e in events] == list(range(1, len(events) + 1))
 
 
-def test_CLI_8_no_follow_prints_the_run_id(
-    server: Server, capsys: pytest.CaptureFixture[str]
-) -> None:
+@pytest.mark.usefixtures("asgi_server")
+def test_CLI_8_no_follow_prints_the_run_id(capsys: pytest.CaptureFixture[str]) -> None:
     add_workflow("echo", ECHO, trusted=True)
     assert cli("run", "echo", "--profile", "main", "--no-follow", "--var", "x=1") == 0
     run_id = capsys.readouterr().out.strip()
@@ -407,7 +400,8 @@ def test_CLI_8_format_event() -> None:
     assert format_event(ok, "wf", "main") is None
 
 
-def test_CLI_9_failed_run_exits_1(server: Server, capsys: pytest.CaptureFixture[str]) -> None:
+@pytest.mark.usefixtures("asgi_server")
+def test_CLI_9_failed_run_exits_1(capsys: pytest.CaptureFixture[str]) -> None:
     add_workflow("fail", FAIL, trusted=True)
     assert cli("run", "fail", "--profile", "main", "--follow") == 1
     out = capsys.readouterr().out
@@ -415,8 +409,9 @@ def test_CLI_9_failed_run_exits_1(server: Server, capsys: pytest.CaptureFixture[
     assert out.rstrip().endswith("failed")
 
 
+@pytest.mark.usefixtures("asgi_server")
 def test_CLI_9_validation_error_exits_2_with_file_line_col(
-    server: Server, capsys: pytest.CaptureFixture[str]
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     path = add_workflow("bad", "name: x\nsteps:\n  - {id: a, uses: nope}\n")
     assert cli("run", "bad", "--profile", "main", "--follow") == 2
@@ -438,13 +433,7 @@ def _follow_in_subprocess(name: str) -> subprocess.Popen[str]:
         text=True,
     )
     assert proc.stdout is not None
-    for line in proc.stdout:  # wait until the step runs
-        if "started (" in line:
-            break
-    deadline = time.monotonic() + 15
-    while runs()[:1] != ["running"] and time.monotonic() < deadline:
-        time.sleep(0.05)
-    time.sleep(0.3)
+    assert any("stdout: ready" in line for line in proc.stdout), "shell never became ready"
     return proc
 
 
@@ -463,7 +452,8 @@ def test_CLI_9_second_signal_stops_waiting(server: Server) -> None:
     add_workflow("stubborn", STUBBORN, trusted=True)
     proc = _follow_in_subprocess("stubborn")
     proc.send_signal(signal.SIGINT)
-    time.sleep(0.5)
+    assert proc.stderr is not None
+    assert "cancelling the run" in proc.stderr.readline()
     started = time.monotonic()
     proc.send_signal(signal.SIGINT)
     _, err = proc.communicate(timeout=30)
@@ -475,9 +465,8 @@ def test_CLI_9_second_signal_stops_waiting(server: Server) -> None:
 # -- CLI-10: trust hint ----------------------------------------------------------------------------
 
 
-def test_CLI_10_untrusted_shell_run_prints_trust_hint(
-    server: Server, capsys: pytest.CaptureFixture[str]
-) -> None:
+@pytest.mark.usefixtures("asgi_server")
+def test_CLI_10_untrusted_shell_run_prints_trust_hint(capsys: pytest.CaptureFixture[str]) -> None:
     add_workflow("echo", ECHO)
     assert cli("run", "echo", "--profile", "main", "--follow") == 1
     assert "rifferr trust" in capsys.readouterr().err
