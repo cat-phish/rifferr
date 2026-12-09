@@ -13,7 +13,7 @@ import {
   Tooltip,
 } from "@mantine/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { api, ok } from "../api/client";
 import type { LaneOut, RunDetail, RunEvent } from "../api/types";
@@ -27,7 +27,7 @@ import { BulkUndoMenu, UndoAlbumMenu } from "../components/UndoAlbum";
 import { RetryAlbumButton } from "../components/RetryAlbum";
 import { duration } from "../lib/format";
 import { count, formatValue, reviewLink, type Value } from "../lib/review";
-import { applyEvent, initialView, isTerminal, type RunView } from "../lib/runState";
+import { applyEvents, initialView, isTerminal, type RunView } from "../lib/runState";
 
 const RUN_EVENTS = [
   "run.started",
@@ -67,12 +67,35 @@ export function RunPage() {
 /** Steps and live log for one run (UI-SHELL-7, -8). */
 function LiveRun({ run, onFinished }: { run: RunDetail; onFinished: () => void }) {
   const [view, setView] = useState<RunView>(() => initialView(run));
+  const pendingEvents = useRef<RunEvent[]>([]);
+  const frame = useRef<number | null>(null);
+  const flush = () => {
+    if (frame.current !== null) cancelAnimationFrame(frame.current);
+    frame.current = null;
+    const batch = pendingEvents.current;
+    pendingEvents.current = [];
+    if (batch.length > 0) setView((v) => applyEvents(v, batch));
+  };
+  useEffect(
+    () => () => {
+      if (frame.current !== null) cancelAnimationFrame(frame.current);
+      frame.current = null;
+      pendingEvents.current = [];
+    },
+    [],
+  );
   useEventStream<RunEvent>(`/api/runs/${run.id}/events`, {
     types: RUN_EVENTS,
     closeOn: "run.finished",
     onEvent: (type, event) => {
-      setView((v) => applyEvent(v, event));
-      if (type === "run.finished") onFinished();
+      pendingEvents.current.push(event);
+      if (type === "run.step.log") {
+        frame.current ??= requestAnimationFrame(flush);
+      } else {
+        // Apply earlier log events before advancing the sequence to a status event.
+        flush();
+        if (type === "run.finished") onFinished();
+      }
     },
   });
   const cancel = useMutation({

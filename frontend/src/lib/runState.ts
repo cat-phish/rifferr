@@ -40,9 +40,18 @@ function str(v: unknown): string | undefined {
   return typeof v === "string" ? v : undefined;
 }
 
-/** Fold one event into the view; events already applied (by seq) are ignored (UI-SHELL-7). */
-export function applyEvent(view: RunView, e: RunEvent): RunView {
-  if (e.seq <= view.lastSeq) return view;
+/** Fold a batch in order, appending to the existing log only once. */
+export function applyEvents(view: RunView, events: readonly RunEvent[]): RunView {
+  let next = view;
+  const log: LogLine[] = [];
+  for (const e of events) {
+    if (e.seq <= next.lastSeq) continue;
+    next = applyEvent(next, e, log);
+  }
+  return log.length === 0 ? next : { ...next, log: view.log.concat(log) };
+}
+
+function applyEvent(view: RunView, e: RunEvent, log: LogLine[]): RunView {
   const next: RunView = { ...view, lastSeq: e.seq };
   const setStep = (patch: Partial<StepState>): void => {
     next.steps = view.steps.map((s) => (s.id === e.step_id ? { ...s, ...patch } : s));
@@ -62,15 +71,14 @@ export function applyEvent(view: RunView, e: RunEvent): RunView {
     case "run.settings_changed": {
       // SETTINGS-9: the run resumed with settings saved since its previous job.
       const sections = Array.isArray(e.data.sections) ? e.data.sections.map(String) : [];
-      next.log = [
-        ...view.log,
+      log.push(
         line(
           e,
           "info",
           `Settings changed since this run last ran (${sections.join(", ")}). ` +
             "Steps from here use the saved settings.",
         ),
-      ];
+      );
       break;
     }
     case "run.step.started":
@@ -83,14 +91,14 @@ export function applyEvent(view: RunView, e: RunEvent): RunView {
       });
       const error = str(e.data.error);
       if (error !== undefined) {
-        next.log = [...view.log, line(e, "stderr", error)];
+        log.push(line(e, "stderr", error));
       }
       break;
     }
     case "run.step.log": {
       const stream = str(e.data.stream);
       const kind: Stream = stream === "stdout" || stream === "stderr" ? stream : "info";
-      next.log = [...view.log, line(e, kind, str(e.data.line) ?? "", str(e.data.target))];
+      log.push(line(e, kind, str(e.data.line) ?? "", str(e.data.target)));
       break;
     }
     case "lane.started":

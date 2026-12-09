@@ -30,7 +30,8 @@ export function Diff({
   fz?: string;
   empty?: string;
 }) {
-  const segs = useMemo(() => diffText(old, next), [old, next]);
+  const inline = side !== "both" && old !== next;
+  const segs = useMemo(() => (inline ? diffText(old, next) : []), [inline, old, next]);
   if (old === next) {
     return (
       <Text span fz={fz} c="dimmed" data-diff="same">

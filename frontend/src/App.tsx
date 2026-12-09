@@ -8,9 +8,10 @@ import {
   Menu,
   NavLink,
   Select,
+  Text,
   Title,
 } from "@mantine/core";
-import { useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useState, useSyncExternalStore } from "react";
 import { Link, Route, Routes, useLocation, useNavigate } from "react-router";
 import { auth } from "./api/auth";
 import { signOut } from "./api/session";
@@ -23,14 +24,21 @@ import { LibraryPage } from "./pages/LibraryPage";
 import { ReviewPage } from "./pages/ReviewPage";
 import { RunPage } from "./pages/RunPage";
 import { RunsPage } from "./pages/RunsPage";
-import { ScriptPage } from "./pages/ScriptPage";
-import { RulesPage } from "./pages/RulesPage";
 import { ScriptsPage } from "./pages/ScriptsPage";
-import { SettingsPage } from "./pages/SettingsPage";
 import { SignedOut } from "./pages/SignedOut";
 import { WorkflowHubPage } from "./pages/WorkflowHubPage";
-import { WorkflowEditPage } from "./pages/WorkflowEditPage";
 import { WorkflowsPage } from "./pages/WorkflowsPage";
+
+const WorkflowEditPage = lazy(() =>
+  import("./pages/WorkflowEditPage").then((m) => ({ default: m.WorkflowEditPage })),
+);
+const SettingsPage = lazy(() =>
+  import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage })),
+);
+const RulesPage = lazy(() => import("./pages/RulesPage").then((m) => ({ default: m.RulesPage })));
+const ScriptPage = lazy(() =>
+  import("./pages/ScriptPage").then((m) => ({ default: m.ScriptPage })),
+);
 
 /** Routes (F-UI-SHELL Interfaces). `/` is the queue dashboard (F-DASHBOARD DASHBOARD-14);
  * `/runs` stays the runs list. `/workflows` is the hub with each workflow's page and its
@@ -41,21 +49,23 @@ export function App() {
   if (signedOut) return <SignedOut />;
   return (
     <Shell>
-      <Routes>
-        <Route path="/" element={<DashboardPage />} />
-        <Route path="/runs" element={<RunsPage />} />
-        <Route path="/runs/:id" element={<RunPage />} />
-        <Route path="/workflows" element={<ReviewPage hub />} />
-        <Route path="/workflows/:name" element={<WorkflowHubPage />} />
-        <Route path="/workflow-files" element={<WorkflowsPage />} />
-        <Route path="/workflow-files/:name/edit" element={<WorkflowEditPage />} />
-        <Route path="/scripts" element={<ScriptsPage />} />
-        <Route path="/rules" element={<RulesPage />} />
-        <Route path="/scripts/:name" element={<ScriptPage />} />
-        <Route path="/library" element={<LibraryPage />} />
-        <Route path="/review" element={<ReviewPage />} />
-        <Route path="/settings" element={<SettingsPage />} />
-      </Routes>
+      <Suspense fallback={<Text c="dimmed">Loading…</Text>}>
+        <Routes>
+          <Route path="/" element={<DashboardPage />} />
+          <Route path="/runs" element={<RunsPage />} />
+          <Route path="/runs/:id" element={<RunPage />} />
+          <Route path="/workflows" element={<ReviewPage hub />} />
+          <Route path="/workflows/:name" element={<WorkflowHubPage />} />
+          <Route path="/workflow-files" element={<WorkflowsPage />} />
+          <Route path="/workflow-files/:name/edit" element={<WorkflowEditPage />} />
+          <Route path="/scripts" element={<ScriptsPage />} />
+          <Route path="/rules" element={<RulesPage />} />
+          <Route path="/scripts/:name" element={<ScriptPage />} />
+          <Route path="/library" element={<LibraryPage />} />
+          <Route path="/review" element={<ReviewPage />} />
+          <Route path="/settings" element={<SettingsPage />} />
+        </Routes>
+      </Suspense>
     </Shell>
   );
 }

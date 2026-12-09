@@ -1,6 +1,7 @@
 import { MantineProvider } from "@mantine/core";
 import { cleanup, render, screen } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
+import * as diff from "../lib/diff";
 import { Diff } from "./Diff";
 
 function show(old: string, next: string, side?: "both" | "old" | "new") {
@@ -51,4 +52,19 @@ test("REVIEW_4 a change in one cell is always old → new, never an inline diff"
     "Let's Have a War - Waste Somebody → Let's Have a War ／ Waste Somebody",
   );
   expect(title.querySelectorAll("[data-seg]")).toHaveLength(2);
+});
+
+test("REVIEW_4 only changed side-by-side fields calculate an inline diff", () => {
+  const calculate = vi.spyOn(diff, "diffText");
+  try {
+    show("before", "after");
+    cleanup();
+    show("same", "same", "old");
+    expect(calculate).not.toHaveBeenCalled();
+    cleanup();
+    show("before", "after", "new");
+    expect(calculate).toHaveBeenCalledTimes(1);
+  } finally {
+    calculate.mockRestore();
+  }
 });

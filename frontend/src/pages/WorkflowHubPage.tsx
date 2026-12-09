@@ -1,6 +1,6 @@
 import { Alert, Button, Group, Modal, Stack, Tabs, Text, Title } from "@mantine/core";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { useParams, useSearchParams } from "react-router";
 import { api, ok } from "../api/client";
 import { InboxFolderView } from "../components/Inbox";
@@ -9,8 +9,11 @@ import { useProfile } from "../hooks/useProfile";
 import { OTHER_WORKFLOW } from "../lib/review";
 import { ReviewPage } from "./ReviewPage";
 import { RunsPage } from "./RunsPage";
-import { WorkflowEditor } from "./WorkflowEditPage";
 import { WorkflowPage } from "./WorkflowPage";
+
+const WorkflowEditor = lazy(() =>
+  import("./WorkflowEditPage").then((m) => ({ default: m.WorkflowEditor })),
+);
 
 const TABS = ["inbox", "review", "runs", "details", "edit"] as const;
 type Tab = (typeof TABS)[number];
@@ -95,7 +98,9 @@ export function WorkflowHubPage() {
         )}
         {!other && (
           <Tabs.Panel value="edit" pt="sm">
-            <WorkflowEditor name={name} embedded />
+            <Suspense fallback={<Text c="dimmed">Loading…</Text>}>
+              <WorkflowEditor name={name} embedded />
+            </Suspense>
           </Tabs.Panel>
         )}
       </Tabs>

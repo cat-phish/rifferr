@@ -380,27 +380,34 @@ test("UI_SHELL_7 run page streams steps and log, dedupes by seq, closes on run.f
     );
   });
   expect(within(screen.getByTestId("step-import")).getByText("running")).toBeInTheDocument();
-  const lines = screen.getAllByTestId("log-line");
+  expect(screen.queryByTestId("log-line")).not.toBeInTheDocument();
+  const lines = await screen.findAllByTestId("log-line");
   expect(lines).toHaveLength(2); // seq 3 applied once
   expect(lines[0]).toHaveAttribute("data-stream", "stdout");
   expect(lines[1]).toHaveAttribute("data-stream", "stderr");
   expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
   act(() => {
     source.emit(
-      "run.step.finished",
-      ev(5, "run.step.finished", "import", { status: "succeeded" }),
+      "run.step.log",
+      ev(5, "run.step.log", "import", { stream: "stdout", line: "last line" }),
       5,
     );
     source.emit(
-      "run.finished",
-      ev(6, "run.finished", null, { status: "failed", error: "boom" }),
+      "run.step.finished",
+      ev(6, "run.step.finished", "import", { status: "succeeded" }),
       6,
+    );
+    source.emit(
+      "run.finished",
+      ev(7, "run.finished", null, { status: "failed", error: "boom" }),
+      7,
     );
   });
   expect(source.readyState).toBe(2);
   expect(within(screen.getByTestId("step-import")).getByText("succeeded")).toBeInTheDocument();
   expect(within(screen.getByTestId("step-list")).getByText("skipped")).toBeInTheDocument();
   expect(screen.getByText("boom")).toBeInTheDocument();
+  expect(screen.getByText("last line")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
 });
 

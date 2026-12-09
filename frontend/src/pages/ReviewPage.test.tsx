@@ -904,12 +904,14 @@ test("REVIEW_14 the editor offers the value before this run", async () => {
   renderApp("/review?profile=main");
   const check = await screen.findByTestId("album-check");
   // No value before the run to offer.
-  fireEvent.click(await within(check).findByRole("button", { name: "Edit albumtype" }));
+  const albumType = await within(check).findByRole("button", { name: "Edit albumtype" });
+  fireEvent.click(albumType);
   await screen.findByLabelText("albumtype value");
   expect(screen.queryByTestId("cell-editor-before")).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   fireEvent.click(within(check).getByRole("button", { name: "Edit album" }));
   const input = await screen.findByLabelText("album value");
+  expect(screen.getAllByTestId("cell-editor")).toHaveLength(1);
+  expect(albumType).toHaveAttribute("aria-expanded", "false");
   expect(input).toHaveValue("Live (EP)");
   expect(screen.getByTestId("cell-editor-before")).toHaveTextContent("Before this run: Live");
   fireEvent.click(screen.getByRole("button", { name: "Use this value" }));
@@ -931,20 +933,27 @@ test("REVIEW_14 the editor offers the value before this run", async () => {
 });
 
 test("REVIEW_QUEUE_20 a tall item repeats its actions at the bottom", async () => {
-  const height = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight");
   const Observer = globalThis.ResizeObserver;
-  Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
-    configurable: true,
-    get: () => 1200,
-  });
   globalThis.ResizeObserver = class {
-    constructor(private cb: () => void) {}
-    observe() {
-      this.cb();
+    constructor(private cb: ResizeObserverCallback) {}
+    observe(target: Element) {
+      const size = [{ blockSize: 1200, inlineSize: 800 }];
+      this.cb(
+        [
+          {
+            target,
+            borderBoxSize: size,
+            contentBoxSize: size,
+            devicePixelContentBoxSize: size,
+            contentRect: new DOMRectReadOnly(0, 0, 800, 1200),
+          },
+        ],
+        this,
+      );
     }
     unobserve() {}
     disconnect() {}
-  } as unknown as typeof ResizeObserver;
+  };
   try {
     const { calls } = setup({
       queue: () => [gateItem()],
@@ -960,7 +969,6 @@ test("REVIEW_QUEUE_20 a tall item repeats its actions at the bottom", async () =
       expect(posts(calls, "/api/reviews/g1/decision")).toHaveLength(1);
     });
   } finally {
-    if (height) Object.defineProperty(HTMLElement.prototype, "offsetHeight", height);
     globalThis.ResizeObserver = Observer;
   }
 });

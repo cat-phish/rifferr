@@ -17,7 +17,7 @@ import {
 } from "@mantine/core";
 import { useDebouncedValue } from "@mantine/hooks";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { ApiError, RequestOrder, api, ok } from "../api/client";
 import type { components } from "../api/schema";
@@ -157,6 +157,23 @@ export function LibraryBrowse({
     }),
     [profile, summary, editedPrefs],
   );
+  const columns = useMemo(
+    () => ({ album: prefs.album.columns, item: prefs.item.columns }),
+    [prefs],
+  );
+  const widths = useMemo(
+    () => ({ album: { [ART_COLUMN]: ART_WIDTH, ...prefs.album.widths }, item: prefs.item.widths }),
+    [prefs],
+  );
+  const resize = useCallback(
+    (s: Scope, field: string, width: number) => {
+      setEditedPrefs((p) => {
+        const previous = p[s] ?? prefs[s];
+        return { ...p, [s]: { ...previous, widths: { ...previous.widths, [field]: width } } };
+      });
+    },
+    [prefs],
+  );
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [loadedItems, setLoadedItems] = useState<Record<string, ItemSnapshot[]>>({});
   const [loadingItems, setLoadingItems] = useState<Set<string>>(new Set());
@@ -280,50 +297,88 @@ export function LibraryBrowse({
     [inflight],
   );
 
-  const loadAlbumItems = async (albumId: string) => {
-    itemLoads.current.get(albumId)?.abort();
-    const request = new AbortController();
-    itemLoads.current.set(albumId, request);
-    setLoadingItems((prev) => new Set(prev).add(albumId));
-    try {
-      const page = ok(
-        await api.GET("/api/profiles/{profile}/library", {
-          signal: request.signal,
-          params: {
-            path: { profile },
-            query: {
-              album: albumId,
-              scope: "album",
-              include_items: true,
-              include_art_hash: false,
+  const loadAlbumItems = useCallback(
+    async (albumId: string) => {
+      itemLoads.current.get(albumId)?.abort();
+      const request = new AbortController();
+      itemLoads.current.set(albumId, request);
+      setLoadingItems((prev) => new Set(prev).add(albumId));
+      try {
+        const page = ok(
+          await api.GET("/api/profiles/{profile}/library", {
+            signal: request.signal,
+            params: {
+              path: { profile },
+              query: {
+                album: albumId,
+                scope: "album",
+                include_items: true,
+                include_art_hash: false,
+              },
             },
-          },
-        }),
-      );
-      if (request.signal.aborted) return;
-      const found = page.albums.find((a) => a.id === albumId);
-      setLoadedItems((prev) => ({ ...prev, [albumId]: found?.items ?? [] }));
-      if (page.item_fields.length > 0) {
-        setExtraItemFields((prev) => [...new Set([...prev, ...page.item_fields])]);
+          }),
+        );
+        if (request.signal.aborted) return;
+        const found = page.albums.find((a) => a.id === albumId);
+        setLoadedItems((prev) => ({ ...prev, [albumId]: found?.items ?? [] }));
+        if (page.item_fields.length > 0) {
+          setExtraItemFields((prev) => [...new Set([...prev, ...page.item_fields])]);
+        }
+      } catch (err) {
+        if (!request.signal.aborted) {
+          setNotice({
+            color: "red",
+            text: `Could not load tracks: ${err instanceof Error ? err.message : String(err)}`,
+          });
+        }
+      } finally {
+        if (itemLoads.current.get(albumId) === request) {
+          itemLoads.current.delete(albumId);
+          setLoadingItems((prev) => {
+            const next = new Set(prev);
+            next.delete(albumId);
+            return next;
+          });
+        }
       }
-    } catch (err) {
-      if (!request.signal.aborted) {
-        setNotice({
-          color: "red",
-          text: `Could not load tracks: ${err instanceof Error ? err.message : String(err)}`,
-        });
+    },
+    [profile],
+  );
+
+  const toggleExpanded = useCallback(
+    (id: string) => {
+      const opening = !expanded.has(id);
+      setExpanded((e) => {
+        const next = new Set(e);
+        if (next.has(id)) next.delete(id);
+        else next.add(id);
+        return next;
+      });
+      if (opening) {
+        const found = albums.find((a) => a.id === id);
+        if (
+          found !== undefined &&
+          (found.items ?? []).length === 0 &&
+          loadedItems[id] === undefined &&
+          !loadingItems.has(id)
+        ) {
+          void loadAlbumItems(id);
+        }
       }
-    } finally {
-      if (itemLoads.current.get(albumId) === request) {
-        itemLoads.current.delete(albumId);
-        setLoadingItems((prev) => {
-          const next = new Set(prev);
-          next.delete(albumId);
-          return next;
-        });
+    },
+    [albums, expanded, loadAlbumItems, loadedItems, loadingItems],
+  );
+
+  const selectRows = useCallback((changed: Row[], on: boolean) => {
+    setSelected((sel) => {
+      const next = new Set(sel);
+      for (const r of changed) {
+        if (on) next.add(r.key);
+        else next.delete(r.key);
       }
-    }
-  };
+      return next;
+    });
+  }, []);
 
   // -- check (TAG-GRID-7) -----------------------------------------------------------
   const request = useMemo(() => toRequest(pending), [pending]);
@@ -700,10 +755,10 @@ export function LibraryBrowse({
   const [coverRow, setCoverRow] = useState<Row | null>(null);
 
   // -- edits ---------------------------------------------------------------------------
-  const edit = (row: Row, field: string, e: Edit | null) => {
+  const edit = useCallback((row: Row, field: string, e: Edit | null) => {
     setPending((p) => withEdit(p, row, field, e));
     setConflicts((all) => all.filter((c) => !(c.row.key === row.key && c.field === field)));
-  };
+  }, []);
   const selectedRows = [...selected].flatMap((k) => {
     const r = rows.get(k);
     return r === undefined ? [] : [r];
@@ -714,7 +769,10 @@ export function LibraryBrowse({
   const pageKeys = [...rows.values()].filter((r) => r.target.scope === scope).map((r) => r.key);
   const pageAllSelected = pageKeys.length > 0 && pageKeys.every((k) => selected.has(k));
   const allMatching = pageAllSelected && allMatchingKey === matchKey;
-  const conflictCells = new Map(conflicts.map((c) => [cellKey(c.row.key, c.field), c]));
+  const conflictCells = useMemo(
+    () => new Map(conflicts.map((c) => [cellKey(c.row.key, c.field), c])),
+    [conflicts],
+  );
   const pendingCount = request.reduce((n, t) => n + t.changes.length, 0);
   const canApply =
     pendingCount > 0 && checked && check.data.problems.length === 0 && !apply.isPending;
@@ -995,11 +1053,8 @@ export function LibraryBrowse({
             <TagGrid
               albums={albums}
               scope={scope}
-              columns={{ album: prefs.album.columns, item: prefs.item.columns }}
-              widths={{
-                album: { [ART_COLUMN]: ART_WIDTH, ...prefs.album.widths },
-                item: prefs.item.widths,
-              }}
+              columns={columns}
+              widths={widths}
               profile={profile}
               artVersion={artVersion}
               itemCounts={itemCounts}
@@ -1008,47 +1063,11 @@ export function LibraryBrowse({
               fileTags={library.data?.file_tags}
               onChangeCover={setCoverRow}
               defaultWidth={DEFAULT_WIDTH}
-              onResize={(s, field, width) => {
-                setEditedPrefs((p) => {
-                  const previous = p[s] ?? prefs[s];
-                  return {
-                    ...p,
-                    [s]: { ...previous, widths: { ...previous.widths, [field]: width } },
-                  };
-                });
-              }}
+              onResize={resize}
               expanded={expanded}
-              onToggle={(id) => {
-                const opening = !expanded.has(id);
-                setExpanded((e) => {
-                  const next = new Set(e);
-                  if (next.has(id)) next.delete(id);
-                  else next.add(id);
-                  return next;
-                });
-                if (opening) {
-                  const found = albums.find((a) => a.id === id);
-                  if (
-                    found !== undefined &&
-                    (found.items ?? []).length === 0 &&
-                    loadedItems[id] === undefined &&
-                    !loadingItems.has(id)
-                  ) {
-                    void loadAlbumItems(id);
-                  }
-                }
-              }}
+              onToggle={toggleExpanded}
               selected={selected}
-              onSelect={(changed, on) => {
-                setSelected((sel) => {
-                  const next = new Set(sel);
-                  for (const r of changed) {
-                    if (on) next.add(r.key);
-                    else next.delete(r.key);
-                  }
-                  return next;
-                });
-              }}
+              onSelect={selectRows}
               pending={pending}
               problems={problems}
               conflicts={conflictCells}

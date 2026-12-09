@@ -1,6 +1,6 @@
 import { Alert, Badge, Button, Group, Stack, Table, Text, Tooltip } from "@mantine/core";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { api, ok } from "../api/client";
 import type { ChangeSet, PendingVariantRename } from "../api/types";
 import { AlbumCheck } from "./AlbumCheck";
@@ -120,7 +120,11 @@ export function FileChangeSetView({
     },
   });
   const busy = decide.isPending || sendBack.isPending || reopenVariant.isPending;
-  const files = changeset.files ?? [];
+  const entries = useMemo(
+    () => [{ itemId: id, files: changeset.files ?? [] }] as const,
+    [id, changeset.files],
+  );
+  const files = entries[0].files;
   const renames: readonly PendingVariantRename[] = changeset.variant_renames ?? [];
   const hasRenames = renames.length > 0;
   const totalRenameAlbums = renames.reduce((sum, r) => sum + (r.album_ids?.length ?? 0), 0);
@@ -178,7 +182,7 @@ export function FileChangeSetView({
           </>
         )}
       </Group>
-      {!renameOnly && <DestinationTree entries={[{ itemId: id, files }]} />}
+      {!renameOnly && <DestinationTree entries={entries} />}
       {hasRenames && (
         <Alert color="yellow" p="xs" data-testid="move-rename-warning">
           <Stack gap={6}>

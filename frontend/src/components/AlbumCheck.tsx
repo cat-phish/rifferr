@@ -4,7 +4,6 @@ import {
   Group,
   Image,
   Modal,
-  Popover,
   Stack,
   Switch,
   Table,
@@ -32,7 +31,7 @@ import {
 } from "../lib/grid";
 import { CoverPicker } from "./CoverPicker";
 import { SearchLinks } from "./SearchLinks";
-import { CellEditor } from "./TagGrid";
+import { CellEditorPopover, type CellTarget, type OpenCell } from "./TagGrid";
 
 /** Flexible attribute the import sets on files a matched release doesn't list. */
 const NOT_ON_RELEASE = "not_on_release";
@@ -126,77 +125,49 @@ function EditableValue({
   row,
   field,
   pending,
-  lists,
-  onEdit,
+  onOpen,
   readOnly,
   children,
-  before,
 }: {
   row: Row;
   field: string;
-  /** The value before this run, when known (REVIEW-14). */
-  before?: FieldValue | null;
   pending: Pending;
-  lists: Set<string>;
-  onEdit: (row: Row, field: string, edit: Edit | null) => void;
+  onOpen: OpenCell;
   readOnly: boolean;
   children: React.ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
   if (readOnly) return <>{children}</>;
   const edit = pending[row.key]?.changes[field];
   return (
-    <Popover opened={open} onChange={setOpen} position="bottom-start" withinPortal trapFocus>
-      <Popover.Target>
-        <UnstyledButton
-          data-testid="check-value"
-          data-field={field}
-          data-pending={edit ? "true" : undefined}
-          aria-label={`Edit ${field}`}
-          onClick={() => {
-            setOpen(true);
-          }}
-          style={{
-            cursor: "pointer",
-            borderRadius: 4,
-            padding: "0 4px",
-            background: edit ? "var(--mantine-color-yellow-light)" : undefined,
-          }}
-        >
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-            {edit ? (
-              <Text span size="sm">
-                <s style={{ opacity: 0.6 }}>{show(edit.old) || "(none)"}</s> →{" "}
-                <b>{edit.op === "delete" ? "(deleted)" : show(edit.new) || "(empty)"}</b>
-              </Text>
-            ) : (
-              children
-            )}
-            <Pencil />
-          </span>
-        </UnstyledButton>
-      </Popover.Target>
-      <Popover.Dropdown>
-        {open && (
-          <CellEditor
-            row={row}
-            field={field}
-            edit={edit}
-            problem={undefined}
-            isList={Array.isArray(row.fields[field]) || lists.has(field)}
-            lists={lists}
-            before={before}
-            onDone={(next) => {
-              onEdit(row, field, next);
-              setOpen(false);
-            }}
-            onCancel={() => {
-              setOpen(false);
-            }}
-          />
+    <UnstyledButton
+      data-testid="check-value"
+      data-field={field}
+      data-pending={edit ? "true" : undefined}
+      aria-label={`Edit ${field}`}
+      aria-haspopup="dialog"
+      aria-expanded={false}
+      onClick={(e) => {
+        onOpen(e.currentTarget, row, field);
+      }}
+      style={{
+        cursor: "pointer",
+        borderRadius: 4,
+        padding: "0 4px",
+        background: edit ? "var(--mantine-color-yellow-light)" : undefined,
+      }}
+    >
+      <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+        {edit ? (
+          <Text span size="sm">
+            <s style={{ opacity: 0.6 }}>{show(edit.old) || "(none)"}</s> →{" "}
+            <b>{edit.op === "delete" ? "(deleted)" : show(edit.new) || "(empty)"}</b>
+          </Text>
+        ) : (
+          children
         )}
-      </Popover.Dropdown>
-    </Popover>
+        <Pencil />
+      </span>
+    </UnstyledButton>
   );
 }
 
@@ -402,6 +373,7 @@ export function AlbumCheckView({
     else setLocal(value);
   };
   const [all, setAll] = useState(false);
+  const [target, setTarget] = useState<CellTarget | null>(null);
   const before = useQuery({
     queryKey: ["album-before", source, albumId],
     queryFn: async () =>
@@ -428,7 +400,10 @@ export function AlbumCheckView({
       ),
   });
   const snap: AlbumSnapshot | undefined = album.data?.albums[0];
-  if (snap === undefined) return null;
+  if (snap === undefined) {
+    if (target) setTarget(null);
+    return null;
+  }
   const b = before.data;
   const kinds = album.data?.field_kinds ?? {};
   const items = snap.items ?? [];
@@ -462,6 +437,26 @@ export function AlbumCheckView({
   };
   const count = Object.values(pending).reduce((n, p) => n + Object.keys(p.changes).length, 0);
   const aRow = albumRow(snap);
+  const openEditor: OpenCell = (anchor, row, field) => {
+    setTarget({ anchor, row, field });
+  };
+  const trackIndex =
+    target?.row.target.scope === "item"
+      ? items.findIndex((it) => it.id === target.row.target.id)
+      : -1;
+  const track = items[trackIndex];
+  const editorRow =
+    target && !readOnly && target.row.album === albumId
+      ? target.row.target.scope === "album"
+        ? albumFields.includes(target.field)
+          ? aRow
+          : null
+        : track && itemFields.includes(target.field)
+          ? itemRow(snap, track)
+          : null
+      : null;
+  if (target && !editorRow) setTarget(null);
+  const editorBefore = track ? itemBefore(track.id, track.fields, trackIndex) : albumBefore;
   return (
     <Group align="flex-start" gap="lg" wrap="wrap" data-testid="album-check">
       <Cover
@@ -477,6 +472,18 @@ export function AlbumCheckView({
             : undefined
         }
       />
+      {target && editorRow && (
+        <CellEditorPopover
+          target={{ ...target, row: editorRow }}
+          edit={pending[editorRow.key]?.changes[target.field]}
+          lists={lists}
+          before={target.field in editorBefore ? (editorBefore[target.field] ?? null) : undefined}
+          onEdit={onEdit}
+          onClose={() => {
+            setTarget(null);
+          }}
+        />
+      )}
       <Stack gap="sm" style={{ flex: 1, minWidth: 280 }}>
         <Group gap="sm" justify="space-between" data-testid="album-check-edit">
           <Text size="xs" c="dimmed">
@@ -521,10 +528,8 @@ export function AlbumCheckView({
                       row={aRow}
                       field={f}
                       pending={pending}
-                      lists={lists}
-                      onEdit={onEdit}
+                      onOpen={openEditor}
                       readOnly={readOnly}
-                      before={f in albumBefore ? (albumBefore[f] ?? null) : undefined}
                     >
                       <Value
                         now={snap.fields[f]}
@@ -554,6 +559,7 @@ export function AlbumCheckView({
               <Table.Tbody>
                 {items.map((it, i) => {
                   const was = itemBefore(it.id, it.fields, i);
+                  const row = itemRow(snap, it);
                   return (
                     <Table.Tr key={it.id} data-item={it.id}>
                       {itemFields.map((f, n) => (
@@ -571,13 +577,11 @@ export function AlbumCheckView({
                             </Badge>
                           )}
                           <EditableValue
-                            row={itemRow(snap, it)}
+                            row={row}
                             field={f}
                             pending={pending}
-                            lists={lists}
-                            onEdit={onEdit}
+                            onOpen={openEditor}
                             readOnly={readOnly}
-                            before={f in was ? (was[f] ?? null) : undefined}
                           >
                             <Value
                               now={it.fields[f]}

@@ -219,6 +219,55 @@ test("TAG_GRID_4 albums expand to their editable items", async () => {
   expect(cellOf("item:i2", "title")).toHaveAttribute("data-pending", "true");
 });
 
+test("TAG_GRID_3 column width previews a drag and saves on release", async () => {
+  setup({ grid: { album: ["album", "year"], item: null } });
+  renderApp("/library?profile=main&tab=browse");
+  const handle = await screen.findByTestId("resize-album");
+  const column = screen.getByRole("columnheader", { name: "album" });
+  const width = Number.parseInt(column.style.width, 10);
+  const storage = () => window.localStorage.getItem("rifferr.grid.main.album");
+  await waitFor(() => {
+    expect(storage()).not.toBeNull();
+  });
+  const before = storage();
+  const pointer = (type: string, x: number) =>
+    fireEvent(handle, new MouseEvent(type, { bubbles: true, clientX: x }));
+
+  pointer("pointerdown", 100);
+  pointer("pointermove", 135);
+  expect(column.style.width).toBe(`${String(width + 35)}px`);
+  expect(storage()).toBe(before);
+  pointer("pointercancel", 135);
+  expect(column.style.width).toBe(`${String(width)}px`);
+  expect(storage()).toBe(before);
+
+  pointer("pointerdown", 100);
+  pointer("pointermove", 135);
+  pointer("pointerup", 145);
+  expect(column.style.width).toBe(`${String(width + 45)}px`);
+  expect(JSON.parse(storage() ?? "{}")).toMatchObject({ widths: { album: width + 45 } });
+});
+
+test("TAG_GRID_5 a shared editor switches cells and Escape restores focus", async () => {
+  setup();
+  renderApp("/library?profile=main&tab=browse");
+  await screen.findAllByTestId("grid-row");
+  const first = cellOf("album:a1", "album");
+  const second = cellOf("album:a2", "album");
+  fireEvent.keyDown(first, { key: "Enter" });
+  const input = await screen.findByLabelText("album value");
+  expect(input).toHaveValue(first.textContent);
+  fireEvent.change(input, { target: { value: "discard this draft" } });
+
+  fireEvent.doubleClick(second);
+  const next = await screen.findByLabelText("album value");
+  expect(next).toHaveValue(second.textContent);
+  expect(screen.getAllByTestId("cell-editor")).toHaveLength(1);
+  fireEvent.keyDown(next, { key: "Escape" });
+  expect(second).toHaveFocus();
+  expect(screen.queryByTestId("cell-editor")).not.toBeInTheDocument();
+});
+
 test("TAG_GRID_5 edits stay pending, shown as before → after", async () => {
   const { calls: all } = setup();
   renderApp("/library?profile=main&tab=browse");

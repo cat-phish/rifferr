@@ -20,7 +20,7 @@ import {
   UnstyledButton,
 } from "@mantine/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api, ok } from "../api/client";
 import type { CoverProvidersView, CoverQuery, CoverReview, RankedCandidate } from "../api/types";
 import { webUrl } from "../lib/webUrl";
@@ -499,8 +499,16 @@ function PickerBody({
   // -- preview (COVER-PICKER-12) -------------------------------------------------------------
   const [preview, setPreview] = useState<RankedCandidate | null>(null);
 
-  const ranked = rankCandidates(candidates.values(), rows, showHidden);
-  const hiddenCount = rankCandidates(candidates.values(), rows, true).length - ranked.length;
+  const allRanked = useMemo(
+    () => rankCandidates(candidates.values(), rows, true),
+    [candidates, rows],
+  );
+  const visibleRanked = useMemo(
+    () => allRanked.filter(({ candidate }) => candidate.filtered == null),
+    [allRanked],
+  );
+  const ranked = showHidden ? allRanked : visibleRanked;
+  const hiddenCount = allRanked.length - ranked.length;
   const busy = choose.isPending || choose.isSuccess || decide.isPending || decide.isSuccess;
   const enabledNames = rows.filter((p) => p.enabled).map((p) => p.name);
   const label = review?.label ?? (mode.kind === "album" ? mode.label : "");

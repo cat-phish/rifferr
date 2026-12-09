@@ -15,9 +15,7 @@ test("UI_REFRESH_17 two albums wait in the import section; a decided one disappe
     .click();
   await page.getByRole("main").getByRole("link", { name: "Edit workflows" }).click();
   await page.getByRole("main").getByRole("link", { name: "import-flow" }).click();
-  // imports.spec.ts may have trusted it already.
-  const trust = page.getByRole("button", { name: "Trust this workflow" });
-  if (await trust.isVisible()) await trustWorkflow(page, trust);
+  await trustWorkflow(page);
   await page.getByRole("textbox", { name: /inbox/ }).fill(inbox);
   await page.getByRole("button", { name: "Start run" }).click();
   await expect(page).toHaveURL(/\/runs\/[0-9A-Z]{26}\?profile=main$/);

@@ -12,7 +12,16 @@ import {
   Tooltip,
 } from "@mantine/core";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Ref,
+} from "react";
 import { albumArt } from "../lib/covers";
 import {
   ART_COLUMN,
@@ -117,7 +126,26 @@ function lines(
 export function TagGrid(props: GridProps) {
   const { albums, scope, expanded, height = 520 } = props;
   const parent = useRef<HTMLDivElement>(null);
-  const all = lines(albums, scope, expanded, props.loadingItems);
+  const { loadingItems } = props;
+  const all = useMemo(
+    () => lines(albums, scope, expanded, loadingItems),
+    [albums, scope, expanded, loadingItems],
+  );
+  const [target, setTarget] = useState<CellTarget | null>(null);
+  const [resize, setResize] = useState<ColumnResize | null>(null);
+  const widths = useMemo(
+    () =>
+      resize === null
+        ? props.widths
+        : {
+            ...props.widths,
+            [resize.scope]: { ...props.widths[resize.scope], [resize.field]: resize.width },
+          },
+    [props.widths, resize],
+  );
+  const openEditor = useCallback((anchor: HTMLElement, row: Row, field: string) => {
+    setTarget({ anchor, row, field });
+  }, []);
   // eslint-disable-next-line react-hooks/incompatible-library -- the virtualizer is meant to be used this way
   const virtualizer = useVirtualizer({
     count: all.length,
@@ -128,8 +156,24 @@ export function TagGrid(props: GridProps) {
   const width = (s: Scope) =>
     SELECT +
     EXPAND +
-    props.columns[s].reduce((sum, c) => sum + (props.widths[s][c] ?? props.defaultWidth), 0);
-  const rows = all.flatMap((l) => (l.kind === "items" || l.kind === "loading" ? [] : [l.row]));
+    props.columns[s].reduce((sum, c) => sum + (widths[s][c] ?? props.defaultWidth), 0);
+  const rows = useMemo(() => all.flatMap((l) => ("row" in l ? [l.row] : [])), [all]);
+  const visible = virtualizer.getVirtualItems();
+  const activeLine =
+    target &&
+    visible
+      .map(({ index }) => all[index])
+      .find((line) => line && "row" in line && line.row.key === target.row.key);
+  const activeRow =
+    target &&
+    activeLine &&
+    "row" in activeLine &&
+    props.columns[activeLine.row.target.scope].includes(target.field) &&
+    !props.busy.has(activeLine.row.key)
+      ? activeLine.row
+      : null;
+  // The virtualizer can unmount the trigger while an editor is open.
+  if (target && !activeRow) setTarget(null);
   const allSelected = rows.length > 0 && rows.every((r) => props.selected.has(r.key));
 
   return (
@@ -172,23 +216,21 @@ export function TagGrid(props: GridProps) {
         </Cellbox>
         <Cellbox w={EXPAND} />
         {props.columns[scope].map((c) => (
-          <HeaderCell key={c} {...props} scope={scope} field={c} />
+          <HeaderCell
+            key={c}
+            {...props}
+            widths={widths}
+            scope={scope}
+            field={c}
+            onPreview={setResize}
+          />
         ))}
       </div>
       <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
-        {virtualizer.getVirtualItems().map((v) => {
+        {visible.map((v) => {
           const line = all[v.index];
           if (line === undefined) return null;
-          const style: React.CSSProperties = {
-            position: "absolute",
-            top: 0,
-            left: 0,
-            height: ROW,
-            transform: `translateY(${String(v.start)}px)`,
-            display: "flex",
-            fontSize: 13,
-            borderBottom: "1px solid var(--mantine-color-default-border)",
-          };
+          const style = rowStyle(v.start);
           if (line.kind === "loading") {
             return (
               <div
@@ -220,7 +262,14 @@ export function TagGrid(props: GridProps) {
               >
                 <Cellbox w={SELECT + EXPAND} />
                 {props.columns.item.map((c) => (
-                  <HeaderCell key={c} {...props} scope="item" field={c} />
+                  <HeaderCell
+                    key={c}
+                    {...props}
+                    widths={widths}
+                    scope="item"
+                    field={c}
+                    onPreview={setResize}
+                  />
                 ))}
               </div>
             );
@@ -230,13 +279,28 @@ export function TagGrid(props: GridProps) {
             <GridRow
               key={line.row.key}
               line={line}
-              style={{ ...style, minWidth: width(s) }}
+              start={v.start}
+              minWidth={width(s)}
               indent={scope === "album" && s === "item"}
               {...props}
+              widths={widths}
+              onOpen={openEditor}
             />
           );
         })}
       </div>
+      {target && activeRow && (
+        <CellEditorPopover
+          target={{ ...target, row: activeRow }}
+          edit={props.pending[activeRow.key]?.changes[target.field]}
+          problem={props.problems.get(cellKey(activeRow.key, target.field))}
+          lists={props.lists}
+          onEdit={props.onEdit}
+          onClose={() => {
+            setTarget(null);
+          }}
+        />
+      )}
       {all.length === 0 && (
         <Text c="dimmed" size="sm" p="sm">
           Nothing matches.
@@ -262,9 +326,22 @@ function Cellbox({ w, children }: { w: number; children?: React.ReactNode }) {
   );
 }
 
-function HeaderCell({ scope, field, ...props }: { scope: Scope; field: string } & GridProps) {
+type ColumnResize = { scope: Scope; field: string; width: number };
+
+function HeaderCell({
+  scope,
+  field,
+  onPreview,
+  ...props
+}: { scope: Scope; field: string; onPreview: (resize: ColumnResize | null) => void } & GridProps) {
   const w = props.widths[scope][field] ?? props.defaultWidth;
   const start = useRef<{ x: number; w: number } | null>(null);
+  const resizedWidth = (origin: { x: number; w: number }, x: number) =>
+    Math.round(Math.max(MIN_WIDTH, origin.w + x - origin.x));
+  const reset = () => {
+    start.current = null;
+    onPreview(null);
+  };
   return (
     <div
       role="columnheader"
@@ -306,11 +383,17 @@ function HeaderCell({ scope, field, ...props }: { scope: Scope; field: string } 
         }}
         onPointerMove={(e) => {
           if (start.current === null) return;
-          const next = Math.max(MIN_WIDTH, start.current.w + e.clientX - start.current.x);
-          props.onResize(scope, field, Math.round(next));
+          onPreview({ scope, field, width: resizedWidth(start.current, e.clientX) });
         }}
-        onPointerUp={() => {
-          start.current = null;
+        onPointerUp={(e) => {
+          if (start.current === null) return;
+          const next = resizedWidth(start.current, e.clientX);
+          if (next !== start.current.w) props.onResize(scope, field, next);
+          reset();
+        }}
+        onPointerCancel={reset}
+        onLostPointerCapture={() => {
+          if (start.current !== null) reset();
         }}
         style={{
           position: "absolute",
@@ -319,21 +402,39 @@ function HeaderCell({ scope, field, ...props }: { scope: Scope; field: string } 
           bottom: 0,
           width: 6,
           cursor: "col-resize",
+          touchAction: "none",
         }}
       />
     </div>
   );
 }
 
-function GridRow({
+function rowStyle(start: number): React.CSSProperties {
+  return {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    height: ROW,
+    transform: `translateY(${String(start)}px)`,
+    display: "flex",
+    fontSize: 13,
+    borderBottom: "1px solid var(--mantine-color-default-border)",
+  };
+}
+
+const GridRow = memo(function GridRow({
   line,
-  style,
+  start,
+  minWidth,
   indent,
+  onOpen,
   ...props
 }: {
   line: Exclude<Line, { kind: "items" | "loading" }>;
-  style: React.CSSProperties;
+  start: number;
+  minWidth: number;
   indent: boolean;
+  onOpen: OpenCell;
 } & GridProps) {
   const { row } = line;
   const s = row.target.scope;
@@ -346,7 +447,8 @@ function GridRow({
       data-row={row.key}
       data-busy={props.busy.has(row.key) ? "true" : undefined}
       style={{
-        ...style,
+        ...rowStyle(start),
+        minWidth,
         background: failure || rowProblem ? "var(--mantine-color-red-light)" : undefined,
         opacity: props.busy.has(row.key) ? 0.6 : undefined,
       }}
@@ -378,27 +480,37 @@ function GridRow({
             </ActionIcon>
           )}
       </Cellbox>
-      {props.columns[s].map((field) => (
-        <Cell key={field} row={row} field={field} {...props} />
-      ))}
+      {props.columns[s].map((field) => {
+        if (field === ART_COLUMN) {
+          const sha = row.fields.art_sha256;
+          const artpath = row.fields.artpath;
+          const key =
+            typeof sha === "string"
+              ? sha
+              : typeof artpath === "string" && artpath
+                ? `${artpath}:${String(props.artVersion ?? 0)}`
+                : "none";
+          return <ArtCell key={`${field}:${key}`} row={row} {...props} />;
+        }
+        const key = cellKey(row.key, field);
+        return (
+          <FieldCell
+            key={field}
+            row={row}
+            field={field}
+            w={props.widths[s][field] ?? props.defaultWidth}
+            edit={props.pending[row.key]?.changes[field]}
+            problem={props.problems.get(key)}
+            conflict={props.conflicts.get(key)}
+            editable={!props.busy.has(row.key)}
+            kind={props.kinds?.[field]}
+            onOpen={onOpen}
+          />
+        );
+      })}
     </div>
   );
-}
-
-function Cell({ row, field, ...props }: { row: Row; field: string } & GridProps) {
-  if (field === ART_COLUMN) {
-    const sha = row.fields.art_sha256;
-    const artpath = row.fields.artpath;
-    const key =
-      typeof sha === "string"
-        ? sha
-        : typeof artpath === "string" && artpath
-          ? `${artpath}:${String(props.artVersion ?? 0)}`
-          : "none";
-    return <ArtCell key={key} row={row} {...props} />;
-  }
-  return <FieldCell row={row} field={field} {...props} />;
-}
+});
 
 /** The album's current art, loaded only for rows on screen that have art (COVER-PICKER-2,
  * -16, LIBRARY-HUB-3), and "Change cover". */
@@ -463,16 +575,31 @@ function ArtCell({ row, ...props }: { row: Row } & GridProps) {
   );
 }
 
-function FieldCell({ row, field, ...props }: { row: Row; field: string } & GridProps) {
-  const [open, setOpen] = useState(false);
-  const w = props.widths[row.target.scope][field] ?? props.defaultWidth;
-  const key = cellKey(row.key, field);
-  const edit = props.pending[row.key]?.changes[field];
-  const problem = props.problems.get(key);
-  const conflict = props.conflicts.get(key);
+export type OpenCell = (anchor: HTMLElement, row: Row, field: string) => void;
+export type CellTarget = { anchor: HTMLElement; row: Row; field: string };
+
+const FieldCell = memo(function FieldCell({
+  row,
+  field,
+  w,
+  edit,
+  problem,
+  conflict,
+  editable,
+  kind,
+  onOpen,
+}: {
+  row: Row;
+  field: string;
+  w: number;
+  edit: Edit | undefined;
+  problem: string | undefined;
+  conflict: CellConflict | undefined;
+  editable: boolean;
+  kind: "duration" | undefined;
+  onOpen: OpenCell;
+}) {
   const current = row.fields[field];
-  const editable = !props.busy.has(row.key);
-  const kind = props.kinds?.[field];
   const bg = problem
     ? "var(--mantine-color-red-light)"
     : conflict
@@ -481,80 +608,148 @@ function FieldCell({ row, field, ...props }: { row: Row; field: string } & GridP
         ? "var(--mantine-color-yellow-light)"
         : undefined;
   return (
-    <Popover opened={open} onChange={setOpen} position="bottom-start" withinPortal trapFocus>
+    <div
+      role="gridcell"
+      tabIndex={0}
+      data-testid="cell"
+      data-field={field}
+      data-pending={edit ? "true" : undefined}
+      data-problem={problem ? "true" : undefined}
+      data-conflict={conflict ? "true" : undefined}
+      aria-invalid={problem ? true : undefined}
+      title={problem ?? (conflict ? `now ${show(conflict.current)}` : fullTitle(current, kind))}
+      aria-haspopup={editable ? "dialog" : undefined}
+      aria-expanded={editable ? false : undefined}
+      onDoubleClick={(e) => {
+        if (editable) onOpen(e.currentTarget, row, field);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && editable) {
+          e.preventDefault();
+          onOpen(e.currentTarget, row, field);
+        }
+      }}
+      style={{
+        width: w,
+        minWidth: w,
+        padding: "0 8px",
+        display: "flex",
+        alignItems: "center",
+        overflow: "hidden",
+        whiteSpace: "nowrap",
+        textOverflow: "ellipsis",
+        background: bg,
+        cursor: editable ? "text" : undefined,
+      }}
+    >
+      {edit ? (
+        <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
+          <s style={{ opacity: 0.6 }}>{display(edit.old, kind) || "(none)"}</s> →{" "}
+          <b>{edit.op === "delete" ? "(deleted)" : display(edit.new, kind) || "(empty)"}</b>
+        </span>
+      ) : conflict ? (
+        <span>
+          now <b>{display(conflict.current, kind) || "(none)"}</b>, you wanted{" "}
+          <b>
+            {conflict.wanted.op === "delete" ? "(deleted)" : display(conflict.wanted.new, kind)}
+          </b>
+        </span>
+      ) : (
+        <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
+          {display(current, kind)}
+        </span>
+      )}
+    </div>
+  );
+});
+
+export function CellEditorPopover({
+  target,
+  edit,
+  problem,
+  lists,
+  before,
+  onEdit,
+  onClose,
+}: {
+  target: CellTarget;
+  edit: Edit | undefined;
+  problem?: string;
+  lists: Set<string>;
+  before?: FieldValue | null;
+  onEdit: GridProps["onEdit"];
+  onClose: () => void;
+}) {
+  const { anchor, row, field } = target;
+  const close = () => {
+    anchor.focus({ preventScroll: true });
+    onClose();
+  };
+
+  return (
+    <Popover
+      key={cellKey(row.key, field)}
+      opened
+      position="bottom-start"
+      withinPortal
+      trapFocus
+      closeOnEscape={false}
+      onDismiss={onClose}
+    >
       <Popover.Target>
-        <div
-          role="gridcell"
-          tabIndex={0}
-          data-testid="cell"
-          data-field={field}
-          data-pending={edit ? "true" : undefined}
-          data-problem={problem ? "true" : undefined}
-          data-conflict={conflict ? "true" : undefined}
-          aria-invalid={problem ? true : undefined}
-          title={problem ?? (conflict ? `now ${show(conflict.current)}` : fullTitle(current, kind))}
-          onDoubleClick={() => {
-            if (editable) setOpen(true);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && editable) {
-              e.preventDefault();
-              setOpen(true);
-            }
-          }}
-          style={{
-            width: w,
-            minWidth: w,
-            padding: "0 8px",
-            display: "flex",
-            alignItems: "center",
-            overflow: "hidden",
-            whiteSpace: "nowrap",
-            textOverflow: "ellipsis",
-            background: bg,
-            cursor: editable ? "text" : undefined,
-          }}
-        >
-          {edit ? (
-            <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
-              <s style={{ opacity: 0.6 }}>{display(edit.old, kind) || "(none)"}</s> →{" "}
-              <b>{edit.op === "delete" ? "(deleted)" : display(edit.new, kind) || "(empty)"}</b>
-            </span>
-          ) : conflict ? (
-            <span>
-              now <b>{display(conflict.current, kind) || "(none)"}</b>, you wanted{" "}
-              <b>
-                {conflict.wanted.op === "delete" ? "(deleted)" : display(conflict.wanted.new, kind)}
-              </b>
-            </span>
-          ) : (
-            <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
-              {display(current, kind)}
-            </span>
-          )}
-        </div>
+        <EditorAnchor anchor={anchor} />
       </Popover.Target>
-      <Popover.Dropdown>
-        {open && (
-          <CellEditor
-            row={row}
-            field={field}
-            edit={edit}
-            problem={problem}
-            isList={Array.isArray(current) || props.lists.has(field)}
-            lists={props.lists}
-            onDone={(next) => {
-              props.onEdit(row, field, next);
-              setOpen(false);
-            }}
-            onCancel={() => {
-              setOpen(false);
-            }}
-          />
-        )}
+      <Popover.Dropdown
+        onKeyDownCapture={(e) => {
+          if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
+          e.preventDefault();
+          e.stopPropagation();
+          close();
+        }}
+      >
+        <CellEditor
+          row={row}
+          field={field}
+          edit={edit}
+          problem={problem}
+          isList={Array.isArray(row.fields[field]) || lists.has(field)}
+          lists={lists}
+          before={before}
+          onDone={(next) => {
+            onEdit(row, field, next);
+            close();
+          }}
+          onCancel={close}
+        />
       </Popover.Dropdown>
     </Popover>
   );
+}
+
+// Give Mantine the existing trigger without wrapping every cell in a Popover.Target.
+function EditorAnchor({
+  anchor,
+  ref,
+  id,
+  "aria-controls": controls,
+}: {
+  anchor: HTMLElement;
+  ref?: Ref<HTMLElement>;
+  id?: string;
+  "aria-controls"?: string;
+}) {
+  useImperativeHandle(ref, () => anchor, [anchor]);
+  useLayoutEffect(() => {
+    if (id) anchor.setAttribute("id", id);
+    if (controls) anchor.setAttribute("aria-controls", controls);
+    anchor.setAttribute("aria-expanded", "true");
+    return () => {
+      anchor.removeAttribute("id");
+      anchor.removeAttribute("aria-controls");
+      anchor.setAttribute("aria-expanded", "false");
+    };
+  }, [anchor, controls, id]);
+  return null;
 }
 
 /** The cell's tooltip: for a duration also the stored seconds, which the editor shows. */
@@ -575,7 +770,7 @@ function initialList(edit: Edit | undefined, current: FieldValue | undefined): s
 }
 
 /** The in-place editor: text, or a list of entries for multi-value fields (TAG-GRID-5). */
-export function CellEditor({
+function CellEditor({
   row,
   field,
   edit,
@@ -635,8 +830,6 @@ export function CellEditor({
             if (e.key === "Enter") {
               e.preventDefault();
               commit();
-            } else if (e.key === "Escape") {
-              onCancel();
             }
           }}
         />

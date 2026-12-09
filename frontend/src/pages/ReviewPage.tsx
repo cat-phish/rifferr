@@ -17,8 +17,8 @@ import {
   Title,
   Tooltip,
 } from "@mantine/core";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { replaceEqualDeep, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { Link, Navigate, useSearchParams } from "react-router";
 import { api, ok } from "../api/client";
 import { AlbumCheckView } from "../components/AlbumCheck";
@@ -98,7 +98,7 @@ const SelectionContext = createContext<Selection>({
 
 interface DecidedEntry {
   /** The item as it was when decided; a change brings it back. */
-  sig: string;
+  item: QueueItem;
   jobId: string | null;
   /** When its job finished (`job.finished`); a refetch after that brings it back. */
   finishedAt: number | null;
@@ -119,34 +119,40 @@ export function ReviewPage({
   const focus = params.get("item");
   const runFilter = params.get("run");
   const queue = useReviewQueue(profile);
-  const items = (queue.data ?? []).filter((i) => runFilter === null || i.run_id === runFilter);
+  const items = useMemo(
+    () => (queue.data ?? []).filter((i) => runFilter === null || i.run_id === runFilter),
+    [queue.data, runFilter],
+  );
   const queryClient = useQueryClient();
   const [picked, setPicked] = useState<Map<string, QueueItem>>(new Map());
   const [failures, setFailures] = useState<BulkFailure[]>([]);
   // Items decided elsewhere drop out of the selection.
-  const selected = new Map([...picked].filter(([id]) => items.some((i) => i.id === id)));
-  const first = selected.values().next();
-  const kind = first.done ? null : bulkKind(first.value);
-  const selection: Selection = {
-    selected,
-    kind,
-    toggle: (item) => {
-      setPicked((old) => {
-        const next = new Map(old);
-        if (next.has(item.id)) next.delete(item.id);
-        else next.set(item.id, item);
-        return next;
-      });
-    },
-    toggleAll: (group) => {
-      setPicked((old) => {
-        const next = new Map(old);
-        if (group.every((i) => next.has(i.id))) for (const i of group) next.delete(i.id);
-        else for (const i of group) next.set(i.id, i);
-        return next;
-      });
-    },
-  };
+  const selection = useMemo<Selection>(() => {
+    const selected = new Map([...picked].filter(([id]) => items.some((i) => i.id === id)));
+    const first = selected.values().next();
+    const kind = first.done ? null : bulkKind(first.value);
+    return {
+      selected,
+      kind,
+      toggle: (item) => {
+        setPicked((old) => {
+          const next = new Map(old);
+          if (next.has(item.id)) next.delete(item.id);
+          else next.set(item.id, item);
+          return next;
+        });
+      },
+      toggleAll: (group) => {
+        setPicked((old) => {
+          const next = new Map(old);
+          if (group.every((i) => next.has(i.id))) for (const i of group) next.delete(i.id);
+          else for (const i of group) next.set(i.id, i);
+          return next;
+        });
+      },
+    };
+  }, [picked, items]);
+  const { selected, kind } = selection;
   // Items decided here leave the waiting list at once (UI-REFRESH-20). One comes back if
   // it changes (an error, a conflict) or its job finishes while it still waits.
   const [decidedMap, setDecided] = useState<Map<string, DecidedEntry>>(new Map());
@@ -156,7 +162,7 @@ export function ReviewPage({
       if (item === undefined) return;
       setDecided((old) =>
         new Map(old).set(itemId, {
-          sig: JSON.stringify(item),
+          item,
           jobId: jobId ?? null,
           finishedAt: null,
         }),
@@ -182,22 +188,29 @@ export function ReviewPage({
       return changed ? next : old;
     });
   });
-  const decided = new Set(
-    [...decidedMap]
-      .filter(([id, e]) => {
-        const item = items.find((i) => i.id === id);
-        if (item === undefined || JSON.stringify(item) !== e.sig) return false;
-        return e.finishedAt === null || queue.dataUpdatedAt <= e.finishedAt;
-      })
-      .map(([id]) => id),
-  );
+  const decided = useMemo(() => {
+    const byId = new Map(items.map((item) => [item.id, item]));
+    return new Set(
+      [...decidedMap]
+        .filter(([id, e]) => {
+          const item = byId.get(id);
+          // A refetch can move a card to another position in the response.
+          if (item === undefined || replaceEqualDeep(e.item, item) !== e.item) return false;
+          return e.finishedAt === null || queue.dataUpdatedAt <= e.finishedAt;
+        })
+        .map(([id]) => id),
+    );
+  }, [decidedMap, items, queue.dataUpdatedAt]);
   // One workflow at a time (UI-REFRESH-22): a deep-linked item's, else the URL's, else the
   // first with items. Its stage tabs are permanent: one per step that can wait, with its
   // count (UI-REFRESH-13). A deep-linked item picks its tab; otherwise the URL's `stage`,
   // else the first tab with items. Both go into the URL, so nothing switches on its own.
   const workflowSteps = useWorkflowSteps(profile);
-  const workflows = reviewWorkflows(workflowSteps.data ?? [], items, hub);
-  const stepOrders = new Map(workflows.map((w) => [w.name, w.steps]));
+  const workflows = useMemo(
+    () => reviewWorkflows(workflowSteps.data ?? [], items, hub),
+    [workflowSteps.data, items, hub],
+  );
+  const stepOrders = useMemo(() => new Map(workflows.map((w) => [w.name, w.steps])), [workflows]);
   // The hub is the overview: every workflow with its stages (UI-REFRESH-22, -23).
   const overview = hub;
   const focusItem = items.find((i) => i.id === focus);
@@ -213,10 +226,14 @@ export function ReviewPage({
     waits: [],
     count: 0,
   };
-  const sections = groupByStep(
-    items.filter((i) => (i.workflow ?? "") === workflowName),
-    stepOrders,
-    decided,
+  const sections = useMemo(
+    () =>
+      groupByStep(
+        items.filter((i) => (i.workflow ?? "") === workflowName),
+        stepOrders,
+        decided,
+      ),
+    [items, stepOrders, workflowName, decided],
   );
   // The Pipeline tab (UI-REFRESH-24): a stage tab per step, with the albums at each step
   // that don't wait on review; waiting items stay first.
@@ -835,18 +852,24 @@ function StepSectionCard({ section, focus }: { section: StepSection; focus: stri
   }, [focus, focusedIndex]);
   const [groupFailures, setGroupFailures] = useState<{ label: string; reason: string }[]>([]);
   const [confirm, setConfirm] = useState<"accept" | "reject" | null>(null);
-  const proposed = section.items.filter((i) => i.kind === "changeset" && i.state === "proposed");
+  const proposed = useMemo(
+    () => section.items.filter((i) => i.kind === "changeset" && i.state === "proposed"),
+    [section.items],
+  );
   // LIBRARY-MOVE-20: bulk Move/Copy all skips albums carrying a pending library rename.
   const bulkAcceptable = proposed.filter((i) => (i.changeset?.variant_renames?.length ?? 0) === 0);
   const skippedRenames = proposed.length - bulkAcceptable.length;
   // A stage of library moves reads "Move all N" (UI-REFRESH-21).
   const moves = proposed.length > 0 && proposed.every(isFileMove);
-  const fileMoveItems = proposed.filter(isFileMove);
-  const [treeOpen, setTreeOpen] = useState(false);
-  const treeFileCount = fileMoveItems.reduce(
-    (sum, item) => sum + (item.changeset?.files?.length ?? 0),
-    0,
+  const treeEntries = useMemo(
+    () =>
+      proposed
+        .filter(isFileMove)
+        .map((item) => ({ itemId: item.id, files: item.changeset?.files ?? [] })),
+    [proposed],
   );
+  const [treeOpen, setTreeOpen] = useState(false);
+  const treeFileCount = treeEntries.reduce((sum, entry) => sum + entry.files.length, 0);
   const jumpToItem = (itemId: string) => {
     if (itemId === focus) {
       scrollToReviewItem(itemId);
@@ -930,7 +953,7 @@ function StepSectionCard({ section, focus }: { section: StepSection; focus: stri
           )}
         </Group>
         {bulk.error && <Alert color="red">{bulk.error.message}</Alert>}
-        {fileMoveItems.length > 0 && (
+        {treeEntries.length > 0 && (
           <Card withBorder padding="xs" data-testid="combined-tree-panel">
             <Stack gap="xs">
               <Group justify="space-between">
@@ -944,18 +967,11 @@ function StepSectionCard({ section, focus }: { section: StepSection; focus: stri
                   }}
                 >
                   {treeOpen ? "▾" : "▸"} Destination file tree ·{" "}
-                  {count(fileMoveItems.length, "album")} · {count(treeFileCount, "file")}
+                  {count(treeEntries.length, "album")} · {count(treeFileCount, "file")}
                 </Button>
               </Group>
               {treeOpen && (
-                <DestinationTree
-                  entries={fileMoveItems.map((item) => ({
-                    itemId: item.id,
-                    files: item.changeset?.files ?? [],
-                  }))}
-                  cycleLevels
-                  onJump={jumpToItem}
-                />
+                <DestinationTree entries={treeEntries} cycleLevels onJump={jumpToItem} />
               )}
             </Stack>
           </Card>
@@ -1270,10 +1286,11 @@ function ItemCard({
   const [tall, setTall] = useState(false);
   useEffect(() => {
     if (card === null || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => {
-      setTall(card.offsetHeight > TALL_ITEM_PX);
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry)
+        setTall((entry.borderBoxSize[0]?.blockSize ?? entry.contentRect.height) > TALL_ITEM_PX);
     });
-    observer.observe(card);
+    observer.observe(card, { box: "border-box" });
     return () => {
       observer.disconnect();
     };
