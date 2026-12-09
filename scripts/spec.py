@@ -58,7 +58,7 @@ FIELD_RE = re.compile(r"^(?P<key>Status|Milestone): *(?P<value>.*)$")
 SECTION_RE = re.compile(r"^## (?P<name>.+?)\s*$")
 BEHAVIOR_RE = re.compile(r"^\s*(?:[-*]|\d+\.)?\s*\**(?P<id>[A-Z][A-Z0-9-]*-\d+)\**:")
 OVERVIEW_ROW_RE = re.compile(
-    r"^\|\s*(?:\[(?P<lid>[A-Z0-9-]+)\]\((?P<link>[^)]+)\)|(?P<pid>[A-Z0-9-]+))\s*\|"
+    r"^\|\s*(?:\[(?P<lid>[A-Z0-9-]+)\]\((?P<link>[^)]+)\)|(?P<pid>[A-Z][A-Z0-9]*-[A-Z0-9-]+))\s*\|"
     r"\s*(?P<title>[^|]+)\|\s*[^|]*\|\s*(?P<milestone>[^|]*)\|\s*(?P<status>[^|]+)\|"
 )
 
@@ -316,7 +316,7 @@ def lint_overview(cfg: Config, specs: list[Spec], errors: list[str]) -> None:
         return
     rel = str(overview_path.relative_to(ROOT))
     real_specs = {s.id: s for s in specs if s.path.name != cfg.overview_file and s.id}
-    indexed: dict[str, tuple[int, str, str | None]] = {}
+    indexed: dict[str, tuple[int, str, str, str | None]] = {}
 
     for lineno, line in enumerate(overview_path.read_text(encoding="utf-8").splitlines(), 1):
         m = OVERVIEW_ROW_RE.match(line.strip())
@@ -324,30 +324,44 @@ def lint_overview(cfg: Config, specs: list[Spec], errors: list[str]) -> None:
             continue
         sid = (m["lid"] or m["pid"]).strip()
         status = m["status"].strip()
+        milestone = m["milestone"].strip()
         link = m["link"]
         if sid in indexed:
             errors.append(
-                f"{rel}:{lineno}: duplicate overview row for {sid} (first at line {indexed[sid][0]})"
+                f"{rel}:{lineno}: duplicate overview row for {sid} "
+                f"(first at line {indexed[sid][0]})"
             )
             continue
-        indexed[sid] = (lineno, status, link)
+        indexed[sid] = (lineno, status, milestone, link)
         if link:
-            target = (overview_path.parent / link).resolve()
-            if not target.is_file():
-                errors.append(f"{rel}:{lineno}: broken link for {sid} -> {link}")
+            spec = real_specs.get(sid)
+            if spec is None:
+                errors.append(f"{rel}:{lineno}: no spec file for {sid} (linked to {link})")
+            elif (overview_path.parent / link).resolve() != spec.path.resolve():
+                errors.append(
+                    f"{rel}:{lineno}: wrong link for {sid} -> {link} (expected {spec.rel})"
+                )
+        elif sid not in real_specs and status != "Planned":
+            errors.append(f"{rel}:{lineno}: no spec file for {sid}")
 
     for sid, s in sorted(real_specs.items()):
         if sid not in indexed:
             errors.append(f"{rel}: missing row for spec {sid} ({s.rel})")
             continue
-        lineno, row_status, link = indexed[sid]
+        lineno, row_status, row_milestone, link = indexed[sid]
         if not link:
             errors.append(
                 f"{rel}:{lineno}: spec {sid} exists ({s.rel}) but overview row has no link"
             )
         if row_status != s.status:
             errors.append(
-                f"{rel}:{lineno}: status mismatch for {sid} (overview={row_status!r}, spec={s.status!r})"
+                f"{rel}:{lineno}: status mismatch for {sid} "
+                f"(overview={row_status!r}, spec={s.status!r})"
+            )
+        if row_milestone != s.milestone:
+            errors.append(
+                f"{rel}:{lineno}: milestone mismatch for {sid} "
+                f"(overview={row_milestone!r}, spec={s.milestone!r})"
             )
 
 

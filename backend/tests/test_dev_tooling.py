@@ -141,6 +141,46 @@ def test_DEV_TOOLING_12_pre_commit_hooks(hook: str) -> None:
     assert f"id: {hook}" in text
 
 
+@pytest.mark.parametrize(
+    ("row", "error"),
+    [
+        ("[F-EXAMPLE](features/F-OTHER.md) | M2", "wrong link for F-EXAMPLE"),
+        ("[F-EXAMPLE](features/F-EXAMPLE.md) | M1", "milestone mismatch for F-EXAMPLE"),
+        ("[F-DELETED](features/F-OTHER.md) | M2", "no spec file for F-DELETED"),
+    ],
+)
+def test_DEV_TOOLING_11_spec_lint_rejects_overview_drift(
+    tmp_path: Path, row: str, error: str
+) -> None:
+    script = tmp_path / "scripts" / "spec.py"
+    script.parent.mkdir()
+    shutil.copyfile(REPO / "scripts" / "spec.py", script)
+    specs = tmp_path / "docs" / "specs"
+    features = specs / "features"
+    features.mkdir(parents=True)
+    for spec_id in ("F-EXAMPLE", "F-OTHER"):
+        (features / f"{spec_id}.md").write_text(
+            f"# {spec_id}: Example\nStatus: Implemented\nMilestone: M2\n"
+            "\n## Context\n\n## Behavior\n\n## Interfaces\n\n## Examples\n\n## Extensibility\n"
+            "\n## Security & safety\n\n## Non-goals\n\n## Open questions\n\n## Tasks\n",
+            encoding="utf-8",
+        )
+    target, milestone = row.split(" | ")
+    (specs / "000-overview.md").write_text(
+        "# OVERVIEW: Spec index\nStatus: Draft\nMilestone: M0\n"
+        f"| {target} | Example | 8 | {milestone} | Implemented |\n"
+        "| [F-OTHER](features/F-OTHER.md) | Other | 8 | M2 | Implemented |\n",
+        encoding="utf-8",
+    )
+
+    result = subprocess.run(
+        [sys.executable, str(script), "lint"], capture_output=True, text=True, check=False
+    )
+
+    assert result.returncode == 1
+    assert error in result.stderr
+
+
 def test_DEV_TOOLING_13_committed_schemas_are_current() -> None:
     assert export.stale(REPO / "schemas", export.render()) == []
 

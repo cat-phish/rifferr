@@ -45,11 +45,10 @@ Every runtime or dev dependency needs the author's OK before it is added
 | beets (`>=2.14,<2.15`) | library backend | MIT; transitive deps MIT/BSD/Apache-2.0/PSF/MPL-2.0, Unidecode and mutagen GPL-2.0-or-later (checked 2026-11-11) | M0 | 2026-11-11 |
 | fastapi (`>=0.162,<1`) | API server | MIT; transitive deps starlette BSD-3-Clause, anyio MIT, annotated-doc MIT, opentelemetry-api Apache-2.0 (checked 2026-11-11) | M0 | 2026-11-11 |
 | uvicorn (`>=0.54,<1`) | ASGI server | BSD-3-Clause; transitive deps click BSD-3-Clause, h11 MIT (checked 2026-11-11) | M0 | 2026-11-11 |
-| httpx (`>=0.28,<1`) | CLI HTTP client | BSD-3-Clause; transitive deps httpcore BSD-3-Clause, certifi MPL-2.0, idna BSD-3-Clause, h11 MIT, anyio MIT (checked 2026-11-11) | M0 | 2026-11-11 |
+| httpx (`>=0.28,<1`) | HTTP client | BSD-3-Clause; transitive deps httpcore BSD-3-Clause, certifi MPL-2.0, idna BSD-3-Clause, h11 MIT, anyio MIT (checked 2026-11-11) | M0 | 2026-11-11 |
 | pydantic v2 | models, JSON Schema | MIT | M0 | 2026-11-11 |
 | ruamel.yaml | round-trip YAML | MIT | M0 | 2026-11-11 |
 | keyring | secrets | MIT | M0 | 2026-11-11 |
-| httpx | HTTP client | BSD-3-Clause | M0 | |
 | pytest, pytest-asyncio | tests | MIT / Apache-2.0 | M0 | 2026-11-11 |
 | hypothesis | property tests (dev only) | MPL-2.0 | M0 | 2026-11-11 |
 | respx | HTTP mocks (dev only) | BSD-3-Clause | M0 | 2026-11-11 |
@@ -57,22 +56,18 @@ Every runtime or dev dependency needs the author's OK before it is added
 | react, react-dom, vite, typescript | frontend | MIT / Apache-2.0 | M0 | 2026-11-11 |
 | @mantine/core, @mantine/hooks (9.x) | UI components | MIT; production transitive deps all MIT except tslib 0BSD and type-fest MIT OR CC0-1.0 (checked 2026-11-11) | M0 | 2026-11-11 |
 | react-router (8.x) | routing | MIT | M0 | 2026-11-11 |
-| @tanstack/react-query (5.x), @tanstack/react-virtual (3.x) | REST cache, virtualized log | MIT | M0 | 2026-11-11 |
+| @tanstack/react-query (5.x), @tanstack/react-virtual (3.x) | REST cache, virtualized run log and tag grid | MIT | M0 | 2026-11-11 |
 | openapi-fetch (0.17) | typed API client | MIT | M0 | 2026-11-11 |
 | @playwright/test (1.x, dev) | end-to-end tests | Apache-2.0 | M0 | 2026-11-11 |
-| @tanstack/react-query | data fetching | MIT | M0 | |
 | openapi-typescript | API client types | MIT | M0 | 2026-11-11 |
 | vitest, @testing-library/react | frontend tests | MIT | M0 | 2026-11-11 |
-| @playwright/test | e2e | Apache-2.0 | M0 | |
 | eslint, prettier | frontend lint | MIT | M0 | 2026-11-11 |
 | @vitejs/plugin-react, @types/react, @types/react-dom, @types/node, @eslint/js, typescript-eslint, eslint-plugin-react-hooks, globals, @testing-library/jest-dom, jsdom | companions of the approved frontend tools | MIT | M0 | 2026-11-11 (with F-DEV-TOOLING) |
 | uv_build | backend build backend | MIT / Apache-2.0 | M0 | 2026-11-11 (with F-DEV-TOOLING) |
-| @tanstack/react-virtual | tag grid, run log (react-table not added: F-TAG-GRID, 2026-11-12) | MIT | M1 | |
 | watchfiles | folder triggers | MIT | M2 | 2026-11-13 (F-TRIGGERS) |
 | cronsim | schedule triggers (cron next-fire with DST) | BSD-3-Clause | M2 | 2026-11-13 (F-TRIGGERS) |
 | apprise (`>=2.2,<3`) | notifications (S-NOTIFY) | BSD-2-Clause; transitive deps requests Apache-2.0, requests-oauthlib ISC, oauthlib BSD-3-Clause, urllib3 MIT, charset-normalizer MIT, idna BSD-3-Clause, certifi MPL-2.0, click BSD-3-Clause, markdown BSD-3-Clause, PyYAML MIT (checked 2026-11-14) | M2 | 2026-11-14 |
 | mutagen | FilesBackend | GPL-2.0-or-later | later | |
-| UI component library | UI | TBD (F-UI-SHELL open question) | M0 | |
 
 ## M0 — Skeleton
 
@@ -124,9 +119,10 @@ The done-when still needs the reference release-type suffix script, which waits 
 ChangeSets, profile event stream, undo of manual edits). F-REVIEW-QUEUE Implemented
 2026-11-13 (queue API and `/review` page, partial accept, re-propose after a conflict,
 gate decisions, run undo from the run page). The reference release-type scripts
-(`examples/scripts/release-types.yaml`, `compilation.yaml`) and the first
-`examples/workflows/foobar-style.yaml` landed 2026-11-13, tested on the fake backend
-and real beets, with `docs/coverage.md` mapping every checklist line.
+(`examples/scripts/release-types.yaml`, `compilation.yaml`) and the first reference
+workflow landed 2026-11-13, tested on the fake backend and real beets. The current
+workflow is [`examples/workflows/main.yaml`](../examples/workflows/main.yaml),
+with `docs/coverage.md` mapping every checklist line.
 **M1 done 2026-11-13.**
 
 ### To verify on a full dev machine
@@ -216,7 +212,7 @@ suggestions on the genre-bucket choice) → F-SETTINGS (AI section) → F-AI-CHA
 
 ## M5 — Reference workflow and packaging
 
-**Done when:** `examples/workflows/foobar-style.yaml` reproduces the original
+**Done when:** `examples/workflows/main.yaml` reproduces the original
 checklist, every checklist line is mapped in `docs/coverage.md`, and Rifferr
 installs from PyPI and runs from the Docker image.
 
