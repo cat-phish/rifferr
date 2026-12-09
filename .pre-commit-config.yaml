@@ -32,13 +32,13 @@ repos:
     hooks:
       - id: eslint
         name: eslint (frontend)
-        entry: pnpm -C frontend exec eslint --max-warnings=0
+        entry: pnpm --pm-on-fail=ignore -C frontend exec eslint --max-warnings=0
         language: system
         files: ^frontend/.*\.(ts|tsx|js)$
         pass_filenames: false
       - id: prettier
         name: prettier (frontend)
-        entry: pnpm -C frontend exec prettier --check .
+        entry: pnpm --pm-on-fail=ignore -C frontend exec prettier --check .
         language: system
         files: ^frontend/
         pass_filenames: false
