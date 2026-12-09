@@ -45,5 +45,8 @@ test("ARTIST_VARIANTS_17 rename the library's spelling; its folder moves", async
       timeout: 30_000,
     })
     .toBe(true);
-  expect(existsSync(join(library, "Variant & Band", "Variant Old"))).toBe(false);
+  // The old folder is pruned after the files land in the new one.
+  await expect
+    .poll(() => existsSync(join(library, "Variant & Band", "Variant Old")), { timeout: 10_000 })
+    .toBe(false);
 });

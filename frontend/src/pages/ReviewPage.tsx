@@ -117,7 +117,9 @@ export function ReviewPage({
   const [params, setParams] = useSearchParams();
   const focus = params.get("item");
   const runFilter = params.get("run");
-  const queue = useReviewQueue(profile);
+  // The old `/review` link redirects by the queue, so it must not use a stale one.
+  const redirects = !embedded && !hub;
+  const queue = useReviewQueue(profile, redirects);
   const items = useMemo(
     () => (queue.data ?? []).filter((i) => runFilter === null || i.run_id === runFilter),
     [queue.data, runFilter],
@@ -319,10 +321,11 @@ export function ReviewPage({
 
   const focusShown = focus !== null && items.some((i) => i.id === focus);
 
-  if (!embedded && !overview) {
+  if (redirects) {
     // The old `/review` page (notifications, run pages): on to the item's or run's
     // workflow once the queue is known; with nothing to pick, to the hub (UI-REFRESH-23).
-    if (profilesPending || queue.data === undefined || workflowSteps.isPending) return null;
+    if (profilesPending || queue.data === undefined || queue.isFetching || workflowSteps.isPending)
+      return null;
     const pickedName =
       focus !== null ||
       runFilter !== null ||

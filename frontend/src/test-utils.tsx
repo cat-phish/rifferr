@@ -79,11 +79,12 @@ export function renderApp(route = "/") {
     ],
     { initialEntries: [route] },
   );
-  return render(
+  const result = render(
     <Providers client={newQueryClient()} env="test">
       <RouterProvider router={router} />
     </Providers>,
   );
+  return Object.assign(result, { router });
 }
 
 /** EventSource stand-in: tests push messages with ``emit``. */

@@ -53,10 +53,12 @@ export const APP_EVENTS = [
 
 /** What waits for a decision in ``profile`` (REVIEW-QUEUE-1). Items a decision job
  * holds aren't waiting any more, so they are left out (REVIEW-QUEUE-19). */
-export function useReviewQueue(profile: string | null) {
+export function useReviewQueue(profile: string | null, fresh = false) {
   return useQuery({
     queryKey: ["review", profile],
     enabled: profile !== null,
+    // `fresh`: a deep link may name an item newer than the cached queue (B-179).
+    refetchOnMount: fresh ? "always" : true,
     queryFn: async () =>
       ok(await api.GET("/api/review", { params: { query: { profile: profile ?? undefined } } })),
     select: (items) => items.filter((i) => !i.busy),

@@ -333,6 +333,19 @@ test("REVIEW_QUEUE_16 keeps the deep link while the URL profile is being validat
   expect(currentLocation()).toMatch(/^\/workflows\/tagging\?profile=main&item=g1/);
 });
 
+test("REVIEW_QUEUE_16 a deep link to an item newer than the cached queue opens its workflow", async () => {
+  // The app shell loaded the queue before the item existed (B-179).
+  let queue: S["QueueItem"][] = [];
+  setup({ queue: () => queue, extra: WORKFLOWS });
+  const { router } = renderApp("/workflows/older?profile=main");
+  expect(await screen.findByRole("heading", { name: "older" })).toBeInTheDocument();
+  queue = [gateItem()];
+  await act(() => router.navigate("/review?profile=main&item=g1"));
+  await waitFor(() => {
+    expect(currentLocation()).toMatch(/^\/workflows\/tagging\?profile=main&item=g1/);
+  });
+});
+
 test("REVIEW_QUEUE_16 mounts one page of cards and opens the deep-linked page", async () => {
   const queue = Array.from({ length: 16 }, (_, i) => ({
     ...csItem(`cs-${String(i + 1).padStart(2, "0")}`, i === 15 ? NEW_RUN : OLD_RUN),

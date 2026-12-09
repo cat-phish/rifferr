@@ -19,7 +19,7 @@ test("UI_SHELL_13 two-step workflow: sign in, review, trust, start, watch the lo
     .first()
     .click();
   await page.getByRole("main").getByRole("link", { name: "Edit workflows" }).click();
-  await page.getByRole("link", { name: "two-step" }).click();
+  await page.getByRole("main").getByRole("link", { name: "two-step" }).click();
 
   // Import review: YAML, hash, safety report, then Trust.
   const review = page.getByTestId("review");

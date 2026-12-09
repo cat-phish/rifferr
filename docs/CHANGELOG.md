@@ -9,3 +9,4 @@
 - The library tag grid and album review reuse a single field editor per grid. The run page updates bursts of log lines together, and the workflow editor loads when opened.
 - Library actions and bulk edits preserve Unicode in beets queries. Cover and cleanup views show file sizes in decimal units, and cleanup notes are under Add note.
 - Runs that were paused for review by a version without per-album lanes show up in the review queue again after upgrading, and resume once everything in them is decided.
+- Links to a review item from a run page or notification open that item's workflow again, even when the item appeared seconds earlier.
