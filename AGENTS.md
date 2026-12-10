@@ -1,4 +1,6 @@
-# CLAUDE.md — Rifferr
+# Rifferr — Agent Instructions
+
+`CLAUDE.md` is a symlink to this file. Keep it under 150 lines; put detail in `docs/`.
 
 Rifferr is a local web app for building and running **user-defined music-import workflows**, with beets as its primary library backend. The project is named Rifferr; its CLI command is `rifferr`. A workflow chains these step types:
 
@@ -11,7 +13,10 @@ Rifferr is a local web app for building and running **user-defined music-import 
 
 It is a general, extensible tool. One person's workflow is an *example*, never the design.
 
+- **Stack:** Python (`backend/`, uv, FastAPI) and React + TS + Vite (`frontend/`, pnpm).
 - **Architecture:** `docs/architecture.md`. Read it before starting any non-trivial task.
+- **API:** read `docs/api/README.md` first. Terms and decisions: `docs/glossary.md`, `docs/adr/`.
+- **Specs and backlog:** `docs/specs/` (index in `000-overview.md`), `BACKLOG.md`, `docs/roadmap.md`.
 - **Reference workflow:** `docs/original-checklist.md`, the author's beets + foobar2000 process. It must eventually be expressible as `examples/workflows/main.yaml`, which serves as the end-to-end acceptance test. `main` and `examples/workflows/listen.yaml` (unattended trial imports) are the author's real Unraid profiles, kept in `examples/profiles/{main,listen}/`: they are the primary test workflows, and examples only, never defaults.
 
 ## Non-negotiables
@@ -31,6 +36,23 @@ It is a general, extensible tool. One person's workflow is an *example*, never t
    - Secrets live only in the keyring or environment. Never log them.
 6. **Unattended first.** The main use is periodic, trigger-started imports on a self-hosted server. No step may require someone to be watching. Anything that needs a human goes to the review queue, pauses only that album's lane, and sends a notification.
 7. **Built-ins use the public plugin APIs** (step types, cover providers, AI providers, template functions via entry points). If a built-in needs a private hook, the plugin API is missing something. Fix the API.
+
+Also always:
+- Never commit `.env` files or credentials. Never skip pre-commit/gitleaks with `--no-verify`.
+- Never edit root `README.md` or `CHANGELOG.md` unless asked. Update `docs/README.md` and `docs/CHANGELOG.md` instead.
+- Write docs, specs and comments in plain language a junior developer can follow.
+
+## Entry lanes (choose by scope)
+- **Hotfix (S, under 1 hour):** `quick-fix` skill: failing test first, minimal fix.
+- **Feature (M, 1–3 PRs):** `grill` (if ambiguous) → `spec-author` (human approves) → implement.
+- **Cycle epic (L, 4–8 PRs):** `grill` → `spec-author` (human approves) → `cycle-plan` → `pr-implement`, one fresh chat per PR → cooldown (`slop-audit`, `retro`, `release-promote`). Start a cycle only when the user asks.
+
+A "PR" here is one small unit of work merged locally, not a GitHub pull request.
+
+## Branching and release
+- Branch off `dev` (`feat/`, `fix/`, …), or commit straight to `dev` for a trivial one-commit fix. Once checks pass, merge locally into `dev` and delete the branch. Open a GitHub PR into `dev` only when asked.
+- `dev` → `testing`: all checks green, and user-visible changes listed in `docs/testing-checklist.md` (`.githooks/pre-push` enforces this for app changes).
+- `testing` → `main`: only when the user asks, through a GitHub PR. Release only verified commits; never cherry-pick past unticked checklist items. Never push `main` directly.
 
 ## License
 AGPL-3.0-or-later. Before adding a dependency, confirm its license is AGPL-compatible (MIT/BSD/Apache-2.0/LGPL, or GPL *or-later*). Ask if unsure.
@@ -53,6 +75,7 @@ docs/  (specs in docs/specs/)
 ```bash
 # repo (from root)
 pre-commit install                             # once: gitleaks + spec lint on commit
+git config core.hooksPath .githooks            # once: pre-push check for `testing`
 pre-commit run --all-files
 python3 scripts/spec.py list [--status Approved] [--milestone M1]
 python3 scripts/spec.py show S-TAGSCRIPT -s Behavior   # one section, not the whole file
@@ -60,6 +83,7 @@ python3 scripts/spec.py behavior TAGSCRIPT-4           # one behavior line
 python3 scripts/spec.py tests S-TAGSCRIPT              # behaviors with no test naming them
 python3 scripts/spec.py backlog [--tag question]     # deferred ideas/issues
 python3 scripts/spec.py lint                           # specs + BACKLOG.md
+python3 scripts/loc_ratchet.py                         # file-size limit
 
 # backend (from backend/)
 uv sync
@@ -91,31 +115,7 @@ uv run rifferr serve --dev                    # backend + Vite proxy
 
 ## Spec-driven workflow
 
-```
-docs/specs/
-  _template.md
-  000-overview.md            # derived from docs/architecture.md
-  core/C-<NAME>.md           # data model, ChangeSet, journal, workflow schema
-  steps/S-<NAME>.md          # one per step type
-  features/F-<NAME>.md       # UI screens, API, CLI, security, packaging
-docs/coverage.md             # reference-checklist line → how the example workflow does it
-```
-
-**Spec template:**
-```markdown
-# <ID>: Title
-Status: Draft | Approved | Implemented | Verified
-Milestone: M0–M5
-## Context            (why; link architecture section)
-## Behavior           (numbered, testable: "<ID>-1: The engine MUST …")
-## Interfaces         (Pydantic models / API routes / YAML shape / UI states)
-## Examples           (input → expected output; YAML snippets)
-## Extensibility      (what a plugin author can override; what stays fixed)
-## Security & safety
-## Non-goals
-## Open questions     (agent appends here instead of guessing)
-## Tasks              (- [ ] items, ticked as work proceeds)
-```
+Specs live in `docs/specs/{core,steps,features}/` as `C-`, `S-` and `F-<NAME>.md`. New specs start from `docs/specs/_template.md`. `docs/coverage.md` maps each reference-checklist line to how the example workflow does it.
 
 **Agent loop:**
 1. Only humans move specs to **Approved**. You may draft specs and propose edits. Implement only Approved specs, in milestone order (architecture §11).

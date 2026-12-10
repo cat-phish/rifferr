@@ -1,0 +1,31 @@
+# API Documentation
+
+Human-readable guide to the HTTP API, organized by area so you only need to read
+the spec for the area you are changing. Exact request and response shapes are in
+[`schemas/openapi.json`](../../schemas/openapi.json). That file is generated: do
+not edit it by hand. After changing a model or route, run `pnpm gen:api` in
+`frontend/` to regenerate it and the TypeScript client. The specs below describe
+intent, permissions, rules and error behavior.
+
+## Conventions
+- Base path: `/api`. Outside it: `/healthz`, `/auth/*`, `/hooks/{profile}/{name}` (webhooks) and `/openapi.json`.
+- Auth: a session cookie or `Authorization: Bearer <token>`. Host, Origin and JSON-only checks are always on, even with `--no-auth`. See [F-SECURITY](../specs/features/F-SECURITY.md).
+- Errors: every error is `{"error": {"code", "message", "details"?}}` with a stable `code` string, for example `404 not_found` or `409 hash_mismatch`. See API-11 in [F-API](../specs/features/F-API.md).
+- Progress is sent over SSE (`GET /api/events`, `GET /api/runs/{id}/events`). Clients do not poll.
+
+## Areas
+
+Route code is in `backend/src/rifferr/api/routes/`.
+
+| Route file | Spec | Covers |
+|---|---|---|
+| `profiles.py`, `workflows.py`, `runs.py` | [F-API](../specs/features/F-API.md) | Profiles, workflow files and trust, runs and events |
+| `scripts.py` | [S-TAGSCRIPT](../specs/steps/S-TAGSCRIPT.md) | Tag script files |
+| `review.py` | [F-REVIEW-QUEUE](../specs/features/F-REVIEW-QUEUE.md) | Review queue and decisions |
+| `library.py` | [F-LIBRARY-HUB](../specs/features/F-LIBRARY-HUB.md), [F-TAG-GRID](../specs/features/F-TAG-GRID.md) | Library browsing and edits |
+| `covers.py` | [F-COVER-PICKER](../specs/features/F-COVER-PICKER.md) | Cover search and selection |
+| `ai.py` | [F-AI-SUGGEST](../specs/features/F-AI-SUGGEST.md) | AI suggestions |
+| `triggers.py`, `hooks.py` | [F-TRIGGERS](../specs/features/F-TRIGGERS.md) | Folder watch, schedule and webhook triggers |
+| `dashboard.py` | [F-DASHBOARD](../specs/features/F-DASHBOARD.md) | Dashboard data |
+| `settings.py`, `rules.py` | [F-SETTINGS](../specs/features/F-SETTINGS.md) | Settings and rules files |
+| `undo.py` | [C-JOURNAL](../specs/core/C-JOURNAL.md), [F-UNDO-STEP](../specs/features/F-UNDO-STEP.md) | Undo |
