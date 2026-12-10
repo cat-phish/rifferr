@@ -4,7 +4,7 @@ A local web app for building and running user-defined music-import workflows, wi
 
 - Agent and contributor instructions: [AGENTS.md](AGENTS.md) (`CLAUDE.md` is a symlink to it)
 - Architecture: [docs/architecture.md](docs/architecture.md)
-- Specs: [specs/](specs/), index in [specs/000-overview.md](specs/000-overview.md)
+- Specs: [docs/specs/](docs/specs/), index in [docs/specs/000-overview.md](docs/specs/000-overview.md)
 
 ## Try it
 

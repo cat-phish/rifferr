@@ -4,7 +4,7 @@ Living plan for building Rifferr. Update it when a milestone starts, when the
 spec order changes, and when a milestone is done. Architecture lives in
 [architecture.md](architecture.md); working rules live in
 [AGENTS.md](../AGENTS.md); the spec index lives in
-[specs/000-overview.md](../specs/000-overview.md); deferred ideas and issues
+[docs/specs/000-overview.md](specs/000-overview.md); deferred ideas and issues
 live in [BACKLOG.md](../BACKLOG.md).
 
 ## How we build
@@ -82,18 +82,18 @@ Implementation order (each depends on the ones above it):
 
 | # | Spec | What it delivers |
 |---|---|---|
-| 1 ✓ | [F-DEV-TOOLING](../specs/features/F-DEV-TOOLING.md) | backend and frontend project skeletons, checks, CI, audio fixtures |
-| 2 ✓ | [C-WORKFLOW](../specs/core/C-WORKFLOW.md) | workflow YAML models, validation, `{{ }}` interpolation, schema export |
-| 3 ✓ | [C-BACKEND](../specs/core/C-BACKEND.md) | `LibraryBackend` protocol, snapshots, capabilities, `FakeBackend` |
-| 4 ✓ | [C-PROFILE](../specs/core/C-PROFILE.md) | profile files, variables, credential references |
-| 5 ✓ | [C-RUN](../specs/core/C-RUN.md) | run state machine, step registry, events, cancellation |
-| 6 ✓ | [S-SHELL](../specs/steps/S-SHELL.md) | `shell` step (`emits: none` only) |
-| 7 ✓ | [F-WORKER](../specs/features/F-WORKER.md) | worker process per profile, server ↔ worker channel |
-| 8 ✓ | [S-BEETS-IMPORT](../specs/steps/S-BEETS-IMPORT.md) | `BeetsBackend` (first slice) and `beets.import` quiet mode, contract tests |
-| 9 ✓ | [F-SECURITY](../specs/features/F-SECURITY.md) | Host/Origin/JSON checks, local token, non-localhost refusal |
-| 10 ✓ | [F-API](../specs/features/F-API.md) | HTTP routes, SSE event stream, app DB |
-| 11 ✓ | [F-CLI](../specs/features/F-CLI.md) | `rifferr serve`, `run`, `validate` |
-| 12 ✓ | [F-UI-SHELL](../specs/features/F-UI-SHELL.md) | app shell, workflow list, start a run, live run log |
+| 1 ✓ | [F-DEV-TOOLING](specs/features/F-DEV-TOOLING.md) | backend and frontend project skeletons, checks, CI, audio fixtures |
+| 2 ✓ | [C-WORKFLOW](specs/core/C-WORKFLOW.md) | workflow YAML models, validation, `{{ }}` interpolation, schema export |
+| 3 ✓ | [C-BACKEND](specs/core/C-BACKEND.md) | `LibraryBackend` protocol, snapshots, capabilities, `FakeBackend` |
+| 4 ✓ | [C-PROFILE](specs/core/C-PROFILE.md) | profile files, variables, credential references |
+| 5 ✓ | [C-RUN](specs/core/C-RUN.md) | run state machine, step registry, events, cancellation |
+| 6 ✓ | [S-SHELL](specs/steps/S-SHELL.md) | `shell` step (`emits: none` only) |
+| 7 ✓ | [F-WORKER](specs/features/F-WORKER.md) | worker process per profile, server ↔ worker channel |
+| 8 ✓ | [S-BEETS-IMPORT](specs/steps/S-BEETS-IMPORT.md) | `BeetsBackend` (first slice) and `beets.import` quiet mode, contract tests |
+| 9 ✓ | [F-SECURITY](specs/features/F-SECURITY.md) | Host/Origin/JSON checks, local token, non-localhost refusal |
+| 10 ✓ | [F-API](specs/features/F-API.md) | HTTP routes, SSE event stream, app DB |
+| 11 ✓ | [F-CLI](specs/features/F-CLI.md) | `rifferr serve`, `run`, `validate` |
+| 12 ✓ | [F-UI-SHELL](specs/features/F-UI-SHELL.md) | app shell, workflow list, start a run, live run log |
 
 **Main risks:**
 - beets in-process configuration and plugin loading uses semi-internal APIs.

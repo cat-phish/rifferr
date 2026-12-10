@@ -158,7 +158,7 @@ def create_profile(root: Path, name: str, beetsdir: Path | None = None) -> Path:
         )
     )
     text = (
-        f"# Rifferr profile '{name}'. See docs: specs/core/C-PROFILE.md\n"
+        f"# Rifferr profile '{name}'. See docs: docs/specs/core/C-PROFILE.md\n"
         "backend: beets\n"
         f"{beets_line}"
         "vars: {}\n"

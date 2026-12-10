@@ -8,7 +8,7 @@ Where to find things:
 - `docs/architecture.md` — system components, boundaries, and data flow.
 - `docs/glossary.md` — definitions of domain terms used in code and UI.
 - `docs/adr/` — short records explaining major architectural decisions.
-- `specs/` — behavioral specifications (index in `specs/000-overview.md`).
+- `docs/specs/` — behavioral specifications (index in `docs/specs/000-overview.md`).
 - `schemas/openapi.json` — the generated HTTP API description (never edit by hand).
 - `BACKLOG.md` — planned ideas, bugs, tech debt, and open questions.
 

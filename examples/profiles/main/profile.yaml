@@ -1,4 +1,4 @@
-# Rifferr profile 'main' (Unraid; container paths). See docs: specs/core/C-PROFILE.md
+# Rifferr profile 'main' (Unraid; container paths). See docs: docs/specs/core/C-PROFILE.md
 # The author's own profile, kept as a reference example: nothing installs it.
 backend: beets
 beets:

@@ -1,6 +1,6 @@
-# Rifferr — Architecture (seed for specs/000-overview)
+# Rifferr — Architecture (seed for docs/specs/000-overview)
 
-> Status: Draft. Every section here becomes, or is refined by, a spec in `specs/`.
+> Status: Draft. Every section here becomes, or is refined by, a spec in `docs/specs/`.
 ## 1. What it is
 
 Rifferr is a **local web app for building and running music-import workflows**, with beets as its primary library backend. Project name: Rifferr. CLI command, Python package, Docker image: `rifferr`. A workflow is an ordered chain of steps that the user defines:
@@ -272,7 +272,7 @@ frontend/
 schemas/            # generated JSON Schemas (workflow, ChangeSet, snapshot)
 examples/workflows/ # incl. main.yaml (reference workflow)
 examples/rules/     # sample genre rules + vocabularies
-specs/  docs/
+docs/               # specs in docs/specs/
 ```
 
 ## 10. Tooling

@@ -106,7 +106,7 @@ Frontend dependencies, all MIT: `@codemirror/state`, `@codemirror/view`,
 The starter for a new workflow:
 ```yaml
 # A new workflow. Steps run in order for each album.
-# Step types: docs/architecture.md §5 and specs/steps/.
+# Step types: docs/architecture.md §5 and docs/specs/steps/.
 name: my-workflow
 steps:
   - id: import

@@ -43,7 +43,7 @@ frontend/            React + TS + Vite
 docker/              Dockerfile, compose example, entrypoint (PUID/PGID)
 schemas/             generated JSON Schemas — never hand-edit
 examples/            workflows, rules, scripts
-specs/  docs/
+docs/  (specs in docs/specs/)
 ```
 - `core`, `engine`, `tagscript`, `steps`, `covers` and `ai` never import a backend implementation, only `backends.base`. `core`, `engine` and `tagscript` are pure: no beets, no network, no filesystem except through injected interfaces. Run pyright in strict mode on them.
 - beets runs in a **worker process per profile**, because beets' config is a process-wide singleton. The API server never touches beets directly.
@@ -92,7 +92,7 @@ uv run rifferr serve --dev                    # backend + Vite proxy
 ## Spec-driven workflow
 
 ```
-specs/
+docs/specs/
   _template.md
   000-overview.md            # derived from docs/architecture.md
   core/C-<NAME>.md           # data model, ChangeSet, journal, workflow schema
@@ -120,7 +120,7 @@ Milestone: M0–M5
 **Agent loop:**
 1. Only humans move specs to **Approved**. You may draft specs and propose edits. Implement only Approved specs, in milestone order (architecture §11).
 2. Read the spec (prefer `scripts/spec.py show <ID> -s <section>` over reading whole files), the architecture sections it links, and any neighboring specs it touches. If something is ambiguous, append it under *Open questions* and stop. Don't guess at user-facing behavior or music-domain conventions.
-3. Tests first. Each behavior ID gets at least one test whose name includes the ID (`test_TAGSCRIPT_4_replace_regex_multivalue`). Behavior IDs drop the spec's category prefix: spec `S-TAGSCRIPT` has `TAGSCRIPT-1`, `TAGSCRIPT-2`, … (see `specs/000-overview.md`).
+3. Tests first. Each behavior ID gets at least one test whose name includes the ID (`test_TAGSCRIPT_4_replace_regex_multivalue`). Behavior IDs drop the spec's category prefix: spec `S-TAGSCRIPT` has `TAGSCRIPT-1`, `TAGSCRIPT-2`, … (see `docs/specs/000-overview.md`).
 4. Implement the minimum code to pass, keeping to the layering rules above.
 5. If public models changed, regenerate schemas and the TS client. Run every check for both backend and frontend.
 6. Tick the *Tasks* items, set Status to Implemented, and update `docs/coverage.md` if the reference workflow gained a capability.

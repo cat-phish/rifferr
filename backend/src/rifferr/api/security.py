@@ -69,7 +69,7 @@ SECURITY_HEADERS: tuple[tuple[bytes, bytes], ...] = (
     (b"x-content-type-options", b"nosniff"),
     (b"referrer-policy", b"no-referrer"),
 )
-DOCS_HINT = "see specs/features/F-SECURITY.md"
+DOCS_HINT = "see docs/specs/features/F-SECURITY.md"
 AWAIT_PASSWORD_MESSAGE = (
     "no password is set; set one with `rifferr passwd` "
     "(in Docker: `docker exec -it rifferr rifferr passwd`)"

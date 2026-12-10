@@ -18,7 +18,7 @@ export const CHECK_DELAY_MS = 400;
 /** WORKFLOW-EDIT-14: the starter a new workflow opens on; written at the first save. */
 export function starter(name: string): string {
   return `# A new workflow. Steps run in order for each album.
-# Step types: docs/architecture.md §5 and specs/steps/.
+# Step types: docs/architecture.md §5 and docs/specs/steps/.
 name: ${name}
 steps:
   - id: import

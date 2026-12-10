@@ -4,7 +4,7 @@ stack = "python-react"
 managed_by = "dev-workflow"
 
 [specs]
-dir = "specs"
+dir = "docs/specs"
 backlog = "BACKLOG.md"
 check_overview = true
 

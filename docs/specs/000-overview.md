@@ -3,14 +3,14 @@ Status: Draft
 Milestone: M0
 
 ## Context
-Derived from [docs/architecture.md](../docs/architecture.md). The architecture
+Derived from [docs/architecture.md](../architecture.md). The architecture
 doc is the seed; each section becomes, or is refined by, a spec below. When a
 spec and the architecture doc disagree, the Approved spec wins and the
 architecture doc is updated to match.
 
 ## Conventions
-- Spec files: `specs/core/C-<NAME>.md`, `specs/steps/S-<NAME>.md`,
-  `specs/features/F-<NAME>.md`. The first line is `# <ID>: Title`, where `<ID>`
+- Spec files: `docs/specs/core/C-<NAME>.md`, `docs/specs/steps/S-<NAME>.md`,
+  `docs/specs/features/F-<NAME>.md`. The first line is `# <ID>: Title`, where `<ID>`
   equals the filename stem.
 - Behavior IDs drop the category prefix: spec `S-TAGSCRIPT` has behaviors
   `TAGSCRIPT-1`, `TAGSCRIPT-2`, … Each is written at the start of a list item
@@ -21,7 +21,7 @@ architecture doc is updated to match.
 - Lookup and checks: `python3 scripts/spec.py --help`.
 
 ## Spec index
-A row gets a link once its spec file exists. Build order: [docs/roadmap.md](../docs/roadmap.md).
+A row gets a link once its spec file exists. Build order: [docs/roadmap.md](../roadmap.md).
 
 | ID | Title | Arch § | Milestone | Status |
 |---|---|---|---|---|
