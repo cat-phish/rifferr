@@ -40,3 +40,7 @@ What is on `testing` and still needs trying on the test server before it goes to
 - [ ] Retried album: retry a failed album. The run page should follow the retry and show its result. (62424c8, 2026-12-09)
 
 <!-- Sections go below, oldest first. -->
+
+## 2026-12-09 — dev 8d8e4fc..6f31404
+
+- [ ] New workflow: create one. The starter comment should point to `docs/specs/steps/`. (8d8e4fc, 2026-12-09)
