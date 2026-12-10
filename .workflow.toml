@@ -7,9 +7,12 @@ managed_by = "dev-workflow"
 dir = "docs/specs"
 backlog = "BACKLOG.md"
 check_overview = true
+strict = true
+milestones = ["M0", "M1", "M2", "M3", "M4", "M5"]
 
 [ratchet]
 max_lines = 600
+generated = ["frontend/src/api/schema.d.ts"]
 
 [release]
 manual_test_target = "testing-branch"

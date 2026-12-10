@@ -155,6 +155,7 @@ def test_DEV_TOOLING_11_spec_lint_rejects_overview_drift(
     script = tmp_path / "scripts" / "spec.py"
     script.parent.mkdir()
     shutil.copyfile(REPO / "scripts" / "spec.py", script)
+    shutil.copyfile(REPO / ".workflow.toml", tmp_path / ".workflow.toml")
     specs = tmp_path / "docs" / "specs"
     features = specs / "features"
     features.mkdir(parents=True)
@@ -202,6 +203,7 @@ def run_spec_py(root: Path, specs: dict[str, str], *args: str) -> subprocess.Com
     script = root / "scripts" / "spec.py"
     script.parent.mkdir(exist_ok=True)
     shutil.copyfile(REPO / "scripts" / "spec.py", script)
+    shutil.copyfile(REPO / ".workflow.toml", root / ".workflow.toml")
     for rel, text in specs.items():
         path = root / "docs" / "specs" / rel
         path.parent.mkdir(parents=True, exist_ok=True)

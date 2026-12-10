@@ -46,7 +46,6 @@ DEFAULT_TEST_DIRS = (
     "tests",
 )
 DEFAULT_STATUSES = ("Draft", "Approved", "Implemented", "Verified")
-DEFAULT_MILESTONES = tuple(f"M{i}" for i in range(6))
 BACKLOG_TAGS = ("idea", "bug", "debt", "question")
 BACKLOG_SECTIONS = ("Ideas", "Issues", "Tech debt", "Questions", "Done")
 
@@ -78,6 +77,7 @@ class Config:
     milestones: tuple[str, ...]
     overview_file: str = "000-overview.md"
     check_overview: bool = True
+    strict: bool = False
 
 
 def load_config() -> Config:
@@ -88,12 +88,12 @@ def load_config() -> Config:
             raw = tomllib.load(f)
     spec_cfg = raw.get("specs", {})
     specs_rel = spec_cfg.get("dir", "docs/specs")
-    backlog_rel = spec_cfg.get("backlog", "docs/backlog.md")
+    backlog_rel = spec_cfg.get("backlog", "BACKLOG.md")
     test_rels = spec_cfg.get("test_dirs", list(DEFAULT_TEST_DIRS))
     categories = spec_cfg.get("categories", DEFAULT_CATEGORIES)
     sections = tuple(spec_cfg.get("sections", DEFAULT_SECTIONS))
     statuses = tuple(spec_cfg.get("statuses", DEFAULT_STATUSES))
-    milestones = tuple(spec_cfg.get("milestones", DEFAULT_MILESTONES))
+    milestones = tuple(spec_cfg.get("milestones", ()))
     check_overview = bool(spec_cfg.get("check_overview", True))
     return Config(
         specs_dir=ROOT / specs_rel,
@@ -104,6 +104,7 @@ def load_config() -> Config:
         statuses=statuses,
         milestones=milestones,
         check_overview=check_overview,
+        strict=bool(spec_cfg.get("strict", False)),
     )
 
 
@@ -298,7 +299,7 @@ def lint_spec(cfg: Config, s: Spec, errors: list[str]) -> None:
         return
     if s.status not in cfg.statuses:
         err(f"Status {s.status!r} not in {cfg.statuses}")
-    if s.milestone not in cfg.milestones:
+    if cfg.milestones and s.milestone not in cfg.milestones:
         err(f"Milestone {s.milestone!r} not in {cfg.milestones}")
     if s.path.name == cfg.overview_file:
         return
@@ -317,9 +318,10 @@ def lint_spec(cfg: Config, s: Spec, errors: list[str]) -> None:
     if missing:
         err(f"missing required sections: {missing}")
     known = [sec for sec in s.section_order if sec in cfg.sections]
-    if known != [sec for sec in cfg.sections if sec in known]:
+    if cfg.strict and known != [sec for sec in cfg.sections if sec in known]:
         err(f"sections out of order: {known}")
-    if unknown := [sec for sec in s.section_order if sec not in cfg.sections]:
+    unknown = [sec for sec in s.section_order if sec not in cfg.sections]
+    if cfg.strict and unknown:
         err(f"unknown sections: {unknown} (allowed: {list(cfg.sections)})")
 
     seen_behaviors: set[str] = set()
@@ -331,9 +333,9 @@ def lint_spec(cfg: Config, s: Spec, errors: list[str]) -> None:
         if not bid.startswith(prefix):
             err(f"line {lineno}: behavior ID {bid} should start with {prefix}")
 
-    if s.status in ("Approved", "Implemented", "Verified") and not s.behavior_lines:
+    if cfg.strict and s.status in ("Approved", "Implemented", "Verified") and not s.behavior_lines:
         err(f"Status {s.status} requires at least one behavior")
-    if s.status in ("Implemented", "Verified"):
+    if cfg.strict and s.status in ("Implemented", "Verified"):
         open_tasks = [ln for ln in s.sections.get("Tasks", []) if ln.lstrip().startswith("- [ ]")]
         if open_tasks:
             err(f"Status {s.status} but {len(open_tasks)} unticked task(s)")
@@ -387,7 +389,7 @@ def lint_overview(cfg: Config, specs: list[Spec], errors: list[str]) -> None:
                 f"{rel}:{lineno}: status mismatch for {sid} "
                 f"(overview={row_status!r}, spec={s.status!r})"
             )
-        if row_milestone != s.milestone:
+        if s.milestone and row_milestone != s.milestone:
             errors.append(
                 f"{rel}:{lineno}: milestone mismatch for {sid} "
                 f"(overview={row_milestone!r}, spec={s.milestone!r})"

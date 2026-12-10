@@ -6,7 +6,8 @@ in an optional allowlist (grandfathered debt) are allowed up to their recorded
 line count and fail if they grow further.
 
 The cap comes from `[ratchet].max_lines` in `.workflow.toml` unless
-`--max-lines` is given.
+`--max-lines` is given. `[ratchet].generated` lists generated files to skip,
+as paths relative to the root.
 
 Usage:
     python3 scripts/loc_ratchet.py [--max-lines 600] [--baseline .loc-baseline.json] [--update]
@@ -35,10 +36,9 @@ SKIP_DIRS = {
     "drizzle",
     "migrations",
 }
-GENERATED = {"frontend/src/api/schema.d.ts"}  # `pnpm gen:api` output
 
 
-def iter_sources(root: Path) -> list[Path]:
+def iter_sources(root: Path, generated: set[str]) -> list[Path]:
     files: list[Path] = []
     for path in root.rglob("*"):
         if not path.is_file() or path.suffix not in SOURCE_EXTS:
@@ -46,7 +46,7 @@ def iter_sources(root: Path) -> list[Path]:
         if any(part in SKIP_DIRS for part in path.relative_to(root).parts):
             continue
         name = path.name.lower()
-        if path.relative_to(root).as_posix() in GENERATED:
+        if path.relative_to(root).as_posix() in generated:
             continue
         if ".test." in name or ".spec." in name or name.startswith("test_"):
             continue
@@ -60,12 +60,12 @@ def line_count(path: Path) -> int:
     return len(path.read_text(encoding="utf-8", errors="replace").splitlines())
 
 
-def configured_cap(root: Path) -> int:
+def ratchet_config(root: Path) -> dict:
     config = root / ".workflow.toml"
     if not config.is_file():
-        return 600
+        return {}
     with config.open("rb") as f:
-        return tomllib.load(f).get("ratchet", {}).get("max_lines", 600)
+        return tomllib.load(f).get("ratchet", {})
 
 
 def main() -> int:
@@ -80,11 +80,12 @@ def main() -> int:
 
     root = args.root.resolve()
     baseline_path = args.baseline or (root / ".loc-baseline.json")
+    config = ratchet_config(root)
     if args.max_lines is None:
-        args.max_lines = configured_cap(root)
+        args.max_lines = config.get("max_lines", 600)
 
     over: dict[str, int] = {}
-    for p in iter_sources(root):
+    for p in iter_sources(root, set(config.get("generated", []))):
         n = line_count(p)
         if n > args.max_lines:
             over[str(p.relative_to(root))] = n
