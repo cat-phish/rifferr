@@ -352,13 +352,15 @@ async def test_API_8_stream_goes_past_a_run_finished_that_a_retry_superseded(api
     assert [m.split("\n")[0] for m in messages] == ["id: 1", "id: 3", "id: 4", "id: 5"]
 
 
-async def test_API_8_stream_stays_open_while_a_reopened_run_is_queued(
-    api: Api, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("job_state", ["queued", "running"])
+async def test_API_8_stream_stays_open_before_a_reopened_run_says_it_resumed(
+    api: Api, monkeypatch: pytest.MonkeyPatch, job_state: str
 ) -> None:
-    """B-182: a reopen (UNDO-STEP-1) queues the run before any event says it resumed."""
+    """B-182: a reopen (UNDO-STEP-1) queues the run, and a worker claims it, before any
+    event says it resumed."""
     api.state.db.append_event(_event("reopened", 1, "run.finished"))
     api.state.db.append_event(_event("reopened", 2, "run.step.log"))
-    monkeypatch.setattr(api.state.db, "job_for_run", lambda _: SimpleNamespace(state="queued"))
+    monkeypatch.setattr(api.state.db, "job_for_run", lambda _: SimpleNamespace(state=job_state))
     stream = sse.run_events(api.state, "reopened", 0)
     assert (await anext(stream)).startswith("id: 2\n")
     assert await asyncio.wait_for(anext(stream), 5) == ": keepalive\n\n"

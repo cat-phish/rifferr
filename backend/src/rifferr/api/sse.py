@@ -22,8 +22,9 @@ def _superseded(state: ServerState, run_id: str, seq: int) -> bool:
     if state.db.events_since(run_id, seq, restarted, limit=1):
         return True
     job = state.db.job_for_run(run_id)
-    # A reopen queues the job before any event says so. A finished run is never "queued".
-    return job is not None and job.state == "queued"
+    # A reopened job is queued, then running, before any event says so. A finished run is
+    # neither: the job row is updated before its run.finished is stored.
+    return job is not None and job.state in ("queued", "running")
 
 
 async def run_events(state: ServerState, run_id: str, after: int) -> AsyncGenerator[str]:
