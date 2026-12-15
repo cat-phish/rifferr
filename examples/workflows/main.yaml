@@ -353,12 +353,17 @@ steps:
       show: [genres, subgenres]
       show_tracks: { facts: [christmas_hits, halloween_hits] }
       options:
+        # Suggest a holiday only when at least half the tracks match; otherwise
+        # preselect "Not a holiday album" (F-CHOICE-SCOPE CHOICE-SCOPE-8).
         - label: Christmas
-          suggest: { when: "rf_christmas_hits:1.." }
+          suggest: { when: "rf_share_christmas_hits:50.." }
           actions: [{ set: { genres: [Christmas] } }]
         - label: Halloween
-          suggest: { when: "rf_halloween_hits:1.." }
+          suggest: { when: "rf_share_halloween_hits:50.." }
           actions: [{ set: { genres: [Halloween] } }]
+        - label: Not a holiday album
+          suggest: { when: "rf_christmas_hits:1.. , rf_halloween_hits:1.." }
+          actions: []
       custom: [genres]
   - id: vinyl
     uses: tags.choose

@@ -2018,6 +2018,12 @@
             "title": "Actions",
             "type": "array"
           },
+          "album_scope": {
+            "default": false,
+            "description": "Changes at least one album field, so it covers every track (CHOICE-SCOPE-7); derived from preview",
+            "title": "Album Scope",
+            "type": "boolean"
+          },
           "current": {
             "default": false,
             "description": "Changes nothing: the album already has it (offer_unchanged, CHOICE-MEMORY-1)",
@@ -2056,6 +2062,12 @@
             "description": "How many rank_by values the rule matches",
             "title": "Matched",
             "type": "integer"
+          },
+          "no_change": {
+            "default": false,
+            "description": "A listed option with no actions: always offered, changes nothing (CHOICE-SCOPE-1)",
+            "title": "No Change",
+            "type": "boolean"
           },
           "preview": {
             "items": {
@@ -2588,6 +2600,12 @@
             ],
             "description": "Key of the suggested option",
             "title": "Suggested"
+          },
+          "tracks": {
+            "default": 0,
+            "description": "The album's track count (CHOICE-SCOPE-5)",
+            "title": "Tracks",
+            "type": "integer"
           },
           "variant_carry_files": {
             "description": "remember files keyed by that field, carried on a spelling change (ARTIST-VARIANTS-12e)",

@@ -2,7 +2,8 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { beforeEach, expect, test } from "vitest";
 import type { components } from "../api/schema";
 import { type Call, FakeEventSource, mockApi, renderApp } from "../test-utils";
-import { disagreement, groupChoices, groupLinks, groupOptions } from "./ChoiceGroupView";
+import { groupOptions } from "../lib/groupOptions";
+import { disagreement, groupChoices, groupLinks } from "./ChoiceGroupView";
 
 type S = components["schemas"];
 const PROFILES = [{ name: "main", backend: "beets", vars: [], secrets: [], error: null }];
@@ -19,6 +20,8 @@ function offer(key: string, label: string): S["ChoiceOffer"] {
     from_ai: false,
     matched: 1,
     current: false,
+    no_change: false,
+    album_scope: true,
     remembered: 0,
   };
 }
@@ -50,6 +53,7 @@ function review(
     matched_all: false,
     grouped: true,
     matched_more: 0,
+    tracks: 10,
     state: "pending",
     created_at: `2026-11-28T12:00:0${id.slice(1)}Z`,
     decided_by: null,
@@ -585,4 +589,49 @@ test("ARTIST_VARIANTS_12g ARTIST_VARIANTS_12h grouped variant card shows rename 
     decision: "choose",
     option: "Keep A and B, rename 6 album(s)",
   });
+});
+
+const keep = (key: string): S["ChoiceOffer"] => ({
+  ...offer(key, "Not a holiday album"),
+  actions: [],
+  preview: [],
+  rule: false,
+  no_change: true,
+  album_scope: false,
+});
+
+test("CHOICE_SCOPE_4 a no-change option sorts first and wins the preselection", () => {
+  const xmas = (id: string, suggested: string) =>
+    review(id, "A", [offer("o0", "Christmas"), keep("o1")], { suggested });
+  const { options, suggested } = groupOptions([
+    xmas("a1", "o0"),
+    xmas("a2", "o1"),
+    xmas("a3", "o1"),
+  ]);
+  expect(options.map((o) => [o.label, o.offered, o.noChange])).toEqual([
+    ["Christmas", 3, false],
+    ["Not a holiday album", 3, true],
+  ]);
+  expect(suggested).toBe("Not a holiday album");
+});
+
+test("CHOICE_SCOPE_4 on a tie the earlier option wins", () => {
+  const xmas = (id: string, suggested: string) =>
+    review(id, "A", [offer("o0", "Christmas"), keep("o1")], { suggested });
+  expect(groupOptions([xmas("a1", "o1"), xmas("a2", "o0")]).suggested).toBe("Christmas");
+});
+
+test("CHOICE_SCOPE_1 and CHOICE_SCOPE_7 the group card says what each option covers", async () => {
+  const xmas = (id: string) =>
+    review(id, "A", [offer("o0", "Christmas"), keep("o1")], { suggested: "o1" });
+  grouped();
+  setup([xmas("c1"), xmas("c2")]);
+  renderApp("/review?profile=main");
+  const [christmas, none] = (await screen.findAllByTestId("choice-group-option")) as [
+    HTMLElement,
+    HTMLElement,
+  ];
+  expect(christmas).toHaveTextContent("Applies to the whole album");
+  expect(none).toHaveTextContent("Changes nothing");
+  expect(none).not.toHaveTextContent("changes 2 of 2");
 });

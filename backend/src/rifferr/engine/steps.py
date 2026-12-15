@@ -283,6 +283,7 @@ class ChoiceRequest:
     matched_more: int = 0  # CHOICE-GROUPS-12
     matched_all: bool = False
     matched_facts: list[str] = field(default_factory=list[str])
+    tracks: int = 0  # CHOICE-SCOPE-5
     artist: str | None = None
     link_list: str | None = None
     remember: RememberSettings | None = None  # F-CHOICE-MEMORY CHOICE-MEMORY-3
@@ -487,9 +488,7 @@ class StepContext:
         self.profile_dir = profile_dir
         """The profile's folder (``scripts/``, ``rules/`` ... live under it), if known."""
         self._interpolate: Callable[[str], str] = interpolate or _unchanged
-        self._interpolate_template: Callable[[str], str] = (
-            interpolate_template or interpolate or _unchanged
-        )
+        self._interpolate_template = interpolate_template or interpolate or _unchanged
         self.trusted = trusted
         """Whether this run's workflow is trusted to run shell/python steps (F-SECURITY)."""
         self._secrets = secrets

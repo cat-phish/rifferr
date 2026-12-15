@@ -3104,6 +3104,12 @@ export interface components {
                 [key: string]: unknown;
             }[];
             /**
+             * Album Scope
+             * @description Changes at least one album field, so it covers every track (CHOICE-SCOPE-7); derived from preview
+             * @default false
+             */
+            album_scope: boolean;
+            /**
              * Current
              * @description Changes nothing: the album already has it (offer_unchanged, CHOICE-MEMORY-1)
              * @default false
@@ -3133,6 +3139,12 @@ export interface components {
              * @default 0
              */
             matched: number;
+            /**
+             * No Change
+             * @description A listed option with no actions: always offered, changes nothing (CHOICE-SCOPE-1)
+             * @default false
+             */
+            no_change: boolean;
             /** Preview */
             preview?: components["schemas"]["ChoicePreview"][];
             /**
@@ -3341,6 +3353,12 @@ export interface components {
              * @description Key of the suggested option
              */
             suggested?: string | null;
+            /**
+             * Tracks
+             * @description The album's track count (CHOICE-SCOPE-5)
+             * @default 0
+             */
+            tracks: number;
             /**
              * Variant Carry Files
              * @description remember files keyed by that field, carried on a spelling change (ARTIST-VARIANTS-12e)

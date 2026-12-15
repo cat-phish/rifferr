@@ -770,11 +770,10 @@ class Engine:
 
     def _request_choice(self, state: _RunState, spec: StepSpec, request: ChoiceRequest) -> str:
         """TAGS-CHOOSE-3: store the review and hold only that album's lane."""
-        run = state.run
         review = ChoiceReview(
             id=new_ulid(),
-            profile=run.profile,
-            run_id=run.id,
+            profile=state.run.profile,
+            run_id=state.run.id,
             step_id=spec.id,
             album_id=request.album_id,
             label=request.label,
@@ -799,6 +798,7 @@ class Engine:
             matched_more=request.matched_more,
             matched_all=request.matched_all,
             matched_facts=list(request.matched_facts),
+            tracks=request.tracks,
             artist=request.artist,
             link_list=request.link_list,
             remember=request.remember,
@@ -822,7 +822,7 @@ class Engine:
             "ai_suggestions": len(review.ai.suggestions) if review.ai else 0,
             "group_value": review.group_value,  # CHOICE-GROUPS-9
         }
-        self._emit(run, "choice.requested", spec.id, data)
+        self._emit(state.run, "choice.requested", spec.id, data)
         return review.id
 
     def _request_move_conflict(

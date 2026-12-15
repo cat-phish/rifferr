@@ -88,7 +88,7 @@ class ChoiceOption(BaseModel):
         default=None, description="Preselect this option when its query matches (TAGS-CHOOSE-2)"
     )
     actions: list[Action] = Field(
-        description="Tag-script actions; empty only for the known_name_option (TAGS-CHOOSE-13)"
+        description="Tag-script actions; empty: changes nothing (CHOICE-SCOPE-1, TAGS-CHOOSE-13)"
     )
 
 
@@ -299,9 +299,6 @@ class TagsChooseParams(BaseModel):
             raise ValueError("option labels must be unique")
         if self.known_name_option is not None and self.known_name is None:
             raise ValueError("known_name_option needs known_name")
-        empty = [o.label for o in self.options if not o.actions]
-        if any(label != self.known_name_option for label in empty):
-            raise ValueError("only the known_name_option may have no actions")
         if self.ai is not None and self.when_single == "auto":  # AI-SUGGEST-15
             raise ValueError(
                 "ai can't be combined with when_single: auto; AI suggestions always wait "
@@ -714,7 +711,7 @@ class TagsChooseStep:
         for index, option in enumerate(params.options):  # TAGS-CHOOSE-1
             changes = False
             preview: list[ChoicePreview] = []
-            if option.actions:  # empty only for the known_name_option
+            if option.actions:
                 result = _run(list(option.actions), album, backend)
                 if result.error is not None:
                     ctx.log(
@@ -728,7 +725,8 @@ class TagsChooseStep:
             if option.label == params.known_name_option:
                 known_actions = _dump(list(option.actions))
                 remembers = known_name_value(params, album)
-            if not changes and remembers is None and not keep(option.label):
+            no_change = not option.actions and remembers is None  # CHOICE-SCOPE-1
+            if not changes and remembers is None and not no_change and not keep(option.label):
                 continue
             offers.add(
                 ChoiceOffer(
@@ -737,7 +735,8 @@ class TagsChooseStep:
                     actions=_dump(list(option.actions)),
                     preview=preview,
                     remembers=remembers,
-                    current=not changes and remembers is None,
+                    current=not changes and remembers is None and not no_change,
+                    no_change=no_change,
                 )
             )
             if (
@@ -766,7 +765,7 @@ class TagsChooseStep:
             best = favourite(counts)
             suggested = next((o.key for o in offers.offers if o.label == best), suggested)
         album_label = label(album)
-        changing = [o for o in offers.offers if not o.current]
+        changing = [o for o in offers.offers if not o.current and not o.no_change]
         if (not offers.offers and not params.custom) or (
             not changing and params.when_none == "skip"  # CHOICE-MEMORY-2
         ):
@@ -781,7 +780,7 @@ class TagsChooseStep:
             params.when_single == "auto"
             and len(offers.offers) == 1
             and not params.custom
-            and not offers.offers[0].current
+            and offers.offers[0] in changing  # not current or no-change (CHOICE-SCOPE-3)
             and offers.offers[0].remembers is None  # remembering a name is the person's call
         ):
             only = offers.offers[0]  # TAGS-CHOOSE-7
@@ -867,6 +866,7 @@ class TagsChooseStep:
                     matched_more=matched.more,
                     matched_all=matched.all,
                     matched_facts=matched.facts,
+                    tracks=len(album.items),
                     remember=remember,
                     group_default=params.group_default,
                     variant_field=params.options_from_variants,

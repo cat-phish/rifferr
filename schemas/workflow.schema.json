@@ -3190,7 +3190,7 @@
       "description": "One outcome a person can choose (TAGS-CHOOSE-1).",
       "properties": {
         "actions": {
-          "description": "Tag-script actions; empty only for the known_name_option (TAGS-CHOOSE-13)",
+          "description": "Tag-script actions; empty: changes nothing (CHOICE-SCOPE-1, TAGS-CHOOSE-13)",
           "items": {
             "oneOf": [
               {

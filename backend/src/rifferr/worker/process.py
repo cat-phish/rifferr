@@ -1347,7 +1347,7 @@ class Worker:
             emit("run.step.log", {"stream": "error", "line": f"{review.label}: choice: {message}"})
             self._finish_job(job, "failed", message)
             return
-        if review.remember is not None:  # CHOICE-MEMORY-4
+        if review.remember is not None and not (offer and offer.no_change):  # CHOICE-SCOPE-2
             remembered = _remember_label(review, label, option, values)
             line = self._remember(review, remembered, +1)
             if line is not None:

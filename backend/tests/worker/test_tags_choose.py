@@ -567,7 +567,6 @@ async def test_TAGS_CHOOSE_13_other_options_remember_nothing(h: ChooseHarness) -
         ({"custom": ["a"], "rank_by": "genres"}, "rank_by ranks"),
         ({"custom": ["a"], "learn": True}, "learn needs"),
         ({"custom": ["a"], "known_name_option": "X"}, "needs known_name"),
-        ({"options": [{"label": "A", "actions": []}]}, "only the known_name_option"),
         ({"options_from": "../x.yaml", "custom": ["a"]}, "rules/ folder"),
         (
             {

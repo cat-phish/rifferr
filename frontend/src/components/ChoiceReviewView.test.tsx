@@ -14,6 +14,7 @@ function review(over: Partial<S["ChoiceReview"]> = {}): S["ChoiceReview"] {
     matched_all: false,
     grouped: true,
     matched_more: 0,
+    tracks: 12,
     id: "c1",
     profile: "main",
     run_id: RUN,
@@ -40,6 +41,8 @@ function review(over: Partial<S["ChoiceReview"]> = {}): S["ChoiceReview"] {
         from_ai: false,
         matched: 0,
         current: false,
+        no_change: false,
+        album_scope: true,
         remembered: 0,
       },
       {
@@ -53,6 +56,8 @@ function review(over: Partial<S["ChoiceReview"]> = {}): S["ChoiceReview"] {
         from_ai: false,
         matched: 0,
         current: false,
+        no_change: false,
+        album_scope: true,
         remembered: 0,
       },
     ],
@@ -183,6 +188,8 @@ test("TAGS_CHOOSE_13 the remembering option says so and is chosen like any other
           from_ai: false,
           matched: 0,
           current: false,
+          no_change: false,
+          album_scope: false,
           remembered: 0,
         },
       ],
@@ -275,6 +282,8 @@ const VARIANT = {
   from_ai: false,
   matched: 0,
   current: false,
+  no_change: false,
+  album_scope: false,
   remembered: 0,
 };
 
@@ -491,4 +500,33 @@ test("ARTIST_VARIANTS_12g ARTIST_VARIANTS_12h rename shows warning badge, queue 
     expect(bodies(calls)).toHaveLength(1);
   });
   expect(bodies(calls)[0]).toMatchObject({ decision: "choose", option: "v1" });
+});
+
+test("CHOICE_SCOPE_1 and CHOICE_SCOPE_7 previews say what an option covers", async () => {
+  const [collab, split] = review().options as [S["ChoiceOffer"], S["ChoiceOffer"]];
+  const item = { scope: "item" as const, id: "item:1" };
+  setup(
+    review({
+      options: [
+        collab,
+        {
+          ...split,
+          album_scope: false,
+          preview: [{ target: item, field: "comments", before: null, after: "x", deleted: false }],
+        },
+        { ...split, key: "o2", label: "Keep", no_change: true, album_scope: false, preview: [] },
+      ],
+    }),
+  );
+  renderApp("/review?profile=main");
+  const card = await screen.findByTestId("choice-review");
+  const [album, tracks, keep] = within(card).getAllByTestId("choice-preview") as [
+    HTMLElement,
+    HTMLElement,
+    HTMLElement,
+  ];
+  expect(album).toHaveTextContent("Applies to the whole album (12 tracks)");
+  expect(tracks).not.toHaveTextContent("whole album");
+  expect(keep).toHaveTextContent("Changes nothing");
+  expect(keep).not.toHaveTextContent("whole album");
 });

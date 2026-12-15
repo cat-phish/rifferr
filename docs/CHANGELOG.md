@@ -4,6 +4,7 @@
 > the author can write the public root `CHANGELOG.md` in their own voice.
 
 ## Unreleased
+- A `tags.choose` option may have `actions: []`. It is always offered, says "Changes nothing", and choosing it leaves the album as is. It is never remembered, and with `when_single: auto` it sends the album to review. Options that change an album field now say they apply to the whole album and give the track count. In the example `main.yaml`, `holiday-check` preselects Christmas or Halloween only when at least half the tracks match, and "Not a holiday album" otherwise.
 - After you retry a failed album, the run page follows the retry and shows its result. Before, it could keep showing the album as `failed`.
 - AI provider addresses that write a cloud metadata IP in another form (`[::ffff:169.254.169.254]`, `2852039166`, `0xa9fea9fe`) are now blocked.
 - Review stages load 15 cards at a time. Cover previews use thumbnails, and opening a profile or workflow starts with fewer requests.

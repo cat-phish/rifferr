@@ -150,15 +150,18 @@ card says "all 15 tracks (christmas_hits)", and Christmas is preselected.
 2. Resolved (author, 2026-12-15): highlighting covers regex and substring terms on
    `title` only; other query types highlight nothing (-6, BACKEND amendment).
 3. Resolved (author, 2026-12-15): no-change choices are not remembered (-2).
+4. Resolved (author, 2026-12-15): with `when_single: auto`, an album offered one changing
+   option plus a no-change option goes to review; it is not auto-applied (-3). Offering
+   "no change" means a person decides, the same as a "current" option.
 
 ## Tasks
-- [ ] Tag-choose: allow and always offer `actions: []` options; outputs; `when_single` and
+- [x] Tag-choose: allow and always offer `actions: []` options; outputs; `when_single` and
   `when_none` counting; group decisions (-1 to -4).
 - [ ] Store `tracks` on choice reviews; count header (-5).
 - [ ] `match_spans` on the protocol, `BeetsBackend` and `FakeBackend`, with beets contract
   tests for regex and substring terms; store spans; `<mark>` in the card (-6).
-- [ ] "Applies to the whole album (N tracks)" in option previews (-7).
-- [ ] `main.yaml` `holiday-check` options; `rifferr validate ../examples/workflows/*.yaml`
+- [x] "Applies to the whole album (N tracks)" in option previews (-7).
+- [x] `main.yaml` `holiday-check` options; `rifferr validate ../examples/workflows/*.yaml`
   (-8).
 - [ ] Regenerate schemas and the TS client.
 - [ ] Playwright: a 12-track album with one matching title preselects "Not a holiday

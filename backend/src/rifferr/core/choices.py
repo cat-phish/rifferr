@@ -9,9 +9,9 @@ run them again on the album's current values (TAGS-CHOOSE-5).
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated, Any, Final, Literal
+from typing import Annotated, Any, Final, Literal, Self
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, JsonValue
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 from rifferr.core.artist_variants import (
     CarryKind as CarryKind,
@@ -199,6 +199,16 @@ class ChoiceOffer(BaseModel):
         default=False,
         description="Changes nothing: the album already has it (offer_unchanged, CHOICE-MEMORY-1)",
     )
+    no_change: bool = Field(
+        default=False,
+        description="A listed option with no actions: always offered, changes nothing "
+        "(CHOICE-SCOPE-1)",
+    )
+    album_scope: bool = Field(
+        default=False,
+        description="Changes at least one album field, so it covers every track "
+        "(CHOICE-SCOPE-7); derived from preview",
+    )
     remembered: int = Field(
         default=0,
         description="How often this was chosen for the album's remember value (CHOICE-MEMORY-5)",
@@ -206,6 +216,14 @@ class ChoiceOffer(BaseModel):
     variant: VariantChoice | None = Field(
         default=None, description="An artist-variant option (F-ARTIST-VARIANTS)"
     )
+
+    @model_validator(mode="after")
+    def _album_scope(self) -> Self:
+        # derived here so every place that builds an offer gets it right (CHOICE-SCOPE-7)
+        scope = any(p.target.scope == "album" for p in self.preview)
+        if scope != self.album_scope:
+            object.__setattr__(self, "album_scope", scope)
+        return self
 
 
 class CustomField(BaseModel):
@@ -318,6 +336,7 @@ class ChoiceReview(BaseModel):
     matched_facts: list[str] = Field(
         default_factory=list[str], description="Facts any track matched, in show_tracks order"
     )
+    tracks: int = Field(default=0, description="The album's track count (CHOICE-SCOPE-5)")
     artist: str | None = Field(
         default=None, description="albumartist, else artist: fills {artist} (SEARCH-LINKS-4)"
     )

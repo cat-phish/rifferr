@@ -217,6 +217,7 @@ export function ChoiceReviewView({ review }: { review: ChoiceReview }) {
                 {o.variant && (
                   <VariantDetails variant={o.variant} unpicked={unpicked} onToggle={toggle} />
                 )}
+                <OptionScope offer={o} tracks={review.tracks} />
                 {(o.preview ?? []).map((p) => (
                   <Text key={`${p.target.id}:${p.field}`} size="xs" c="dimmed" ff="monospace">
                     {p.target.scope === "item" ? `${p.target.id} ` : ""}
@@ -380,6 +381,32 @@ export function OptionMarks({
         </Text>
       )}
     </>
+  );
+}
+
+/** What an option covers (F-CHOICE-SCOPE): "Changes nothing" for a no-change option
+ * (CHOICE-SCOPE-1), the whole album when it changes an album field (CHOICE-SCOPE-7). */
+export function OptionScope({
+  offer,
+  tracks,
+}: {
+  offer: { no_change: boolean; album_scope: boolean };
+  tracks?: number;
+}) {
+  if (offer.no_change) {
+    return (
+      <Text size="xs" c="dimmed" data-testid="choice-no-change">
+        Changes nothing
+      </Text>
+    );
+  }
+  if (!offer.album_scope) return null;
+  return (
+    <Text size="xs" c="dimmed" data-testid="choice-album-scope">
+      {tracks
+        ? `Applies to the whole album (${String(tracks)} tracks)`
+        : "Applies to the whole album"}
+    </Text>
   );
 }
 
