@@ -74,8 +74,10 @@ A row gets a link once its spec file exists. Build order: [docs/roadmap.md](../r
 | [F-WORKFLOW-EDIT](features/F-WORKFLOW-EDIT.md) | Edit workflow YAML in the browser | 1, 8 | M4 | Implemented |
 | F-AI-CHAT | Chat panel and tools | 7 | M4 | Planned |
 | [F-ARTIST-VARIANTS](features/F-ARTIST-VARIANTS.md) | Catch variant spellings of an artist | 4, 8 | M5 | Implemented |
+| [F-BATCH-STEPS](features/F-BATCH-STEPS.md) | Batch steps across runs; earliest-step-first job order | 2, 2a | M5 | Approved |
 | [F-CHOICE-GROUPS](features/F-CHOICE-GROUPS.md) | Decide choice reviews by album artist; matching tracks on a card | 2a, 4 | M5 | Implemented |
 | [F-CHOICE-MEMORY](features/F-CHOICE-MEMORY.md) | Remembered choices, current values and AI on group cards | 2a, 4, 7 | M5 | Implemented |
+| [F-CHOICE-SCOPE](features/F-CHOICE-SCOPE.md) | "No change" choice options; match counts and highlights on choice cards | 2a, 4 | M5 | Approved |
 | [F-EDITION-COMPARE](features/F-EDITION-COMPARE.md) | Tell duplicate copies apart and propose album titles | 6, 7, 8 | M5 | Approved |
 | [F-GENRE-FETCH](features/F-GENRE-FETCH.md) | Fetch genres for a choice review without AI | 4 | M5 | Draft |
 | [F-IMPORT-EXTRAS](features/F-IMPORT-EXTRAS.md) | Import matches with files the release doesn't list | 2a, 8 | M5 | Implemented |
@@ -83,6 +85,7 @@ A row gets a link once its spec file exists. Build order: [docs/roadmap.md](../r
 | [F-LANE-RETRY](features/F-LANE-RETRY.md) | Show where a failed album is and retry it from the failed step | 2, 2a | M5 | Implemented |
 | [F-LIBRARY-HUB](features/F-LIBRARY-HUB.md) | Library hub, fast browsing, read-only DB resilience and library actions | 4, 8 | M5 | Implemented |
 | [F-PACKAGING](features/F-PACKAGING.md) | PyPI package with the frontend, Docker image | 8, 10 | M5 | Approved |
+| [F-REVIEW-AUDIO](features/F-REVIEW-AUDIO.md) | Play an album's tracks on its review card | 2a, 8 | M5 | Approved |
 | [F-REVIEW-CONTEXT](features/F-REVIEW-CONTEXT.md) | Show why a ChangeSet was proposed and which album it affects | 2, 4 | M5 | Implemented |
 | [F-SEARCH-LINKS](features/F-SEARCH-LINKS.md) | Search links on review fields and settings to manage them | 2, 6 | M5 | Implemented |
 | [F-UNDO-STEP](features/F-UNDO-STEP.md) | Undo a review decision or send an album back to an earlier step | 2, 2a | M5 | Implemented |

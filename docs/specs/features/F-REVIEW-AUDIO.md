@@ -1,0 +1,133 @@
+# F-REVIEW-AUDIO: Play an album's tracks on its review card
+Status: Approved
+Milestone: M5
+
+## Context
+Builds on F-REVIEW-QUEUE (review cards), S-TAGS-CHOOSE (choice reviews), S-REVIEW (gates),
+S-LIBRARY-MOVE (move review), F-LIBRARY-HUB (`GET /api/library`), F-WORKER WORKER-11
+(read-only worker) and F-SECURITY. Architecture §2a, §8.
+
+Deciding a genre bucket, and many other reviews, often needs a quick listen. Today the
+reviewer leaves Rifferr and plays the album somewhere else. This spec adds a small player to
+each album review card, served by one read-only endpoint that streams a library item's audio
+file.
+
+The server finds the file by beets item id through the profile's read-only worker, the same
+way `albums.art` finds a cover (`api/routes/covers.py`). The client never sends a path.
+
+## Behavior
+### Where
+- REVIEW-AUDIO-1: Every album review card MUST have a player: choice reviews (`tags.choose`,
+  single and group cards' album rows), review gates (`review`), and the move review
+  (`library.move`). There is no workflow option. Import decisions (F-IMPORT-UI) MUST NOT have
+  one: their files aren't in the library yet and have no item ids.
+- REVIEW-AUDIO-2: The player MUST load the album's track list only when it is first started:
+  `GET /api/library?profile=<p>&album=<album_id>&include_items=true&include_art_hash=false`
+  (F-LIBRARY-HUB). It plays the tracks in disc and track order, labeled "3. Title"
+  (REVIEW-4). Opening a card MUST NOT load tracks or audio.
+
+### Player
+- REVIEW-AUDIO-3: The player MUST be one compact row: play/pause, previous track, next
+  track, a seek bar with the time, "+30 s", and the current track's label. It starts at
+  track 1, 0:00, and moves to the next track when one ends. After the last track it stops.
+- REVIEW-AUDIO-4: Only one player plays at a time on the page. Starting a player MUST pause
+  any other.
+- REVIEW-AUDIO-5: The player MUST keep the track list it loaded. When a track's request fails
+  with `404` (file gone, or item removed), the row shows "missing" for that track and the
+  player skips to the next one.
+
+### Endpoint
+- REVIEW-AUDIO-6: `GET /api/items/{item_id}/audio?profile=<name>` MUST ask the profile's
+  read-only worker for the item's path (new request `items.audio`, which returns the path
+  beets stores for that item id, its size and modification time). It then MUST stream the
+  file with its media type from the extension (`audio/flac`, `audio/mpeg`, `audio/mp4`,
+  `audio/ogg`, `audio/wav`, …; otherwise `application/octet-stream`) and support HTTP
+  `Range` (`206` with `Content-Range`; `416` for a range outside the file), so seeking works.
+  An unknown item id or a path that isn't a regular file on disk MUST be `404`. A read-only
+  worker that is unavailable MUST be `503 preview_unavailable` (WORKER-11).
+- REVIEW-AUDIO-7: The response MUST be `Cache-Control: private, no-store` and MUST NOT carry
+  the file path in any header or error message.
+
+### Formats the browser can't play
+- REVIEW-AUDIO-8: The player MUST first play the original file. If the `<audio>` element
+  reports a decode or "format not supported" error, the player MUST retry that track once with
+  `?transcode=1`.
+- REVIEW-AUDIO-9: With `transcode=1`, the server MUST run `ffmpeg` and stream MP3
+  (`audio/mpeg`, 192 kbit/s CBR, `libmp3lame`). The argument list is fixed, with no shell:
+  `ffmpeg -nostdin -hide_banner -loglevel error [-ss <start>] -i <path> -map 0:a:0 -vn
+  -c:a libmp3lame -b:a 192k -f mp3 pipe:1`. The item path is only ever the `-i` value.
+  A transcoded stream has no `Range` support. Seeking adds `&start=<seconds>` (a
+  non-negative number, at most the track's length), which restarts ffmpeg with `-ss`.
+- REVIEW-AUDIO-10: The server MUST kill the ffmpeg process (SIGTERM, then SIGKILL after 2
+  seconds) when the client disconnects or the response ends. At most 2 ffmpeg processes may
+  run per profile; a request beyond that MUST be `429` with `Retry-After: 2`, and the player
+  retries once after that time.
+- REVIEW-AUDIO-11: Without `ffmpeg` on `PATH`, `transcode=1` MUST be `501` (`no_transcoder`).
+  The player then shows "can't play in this browser" for that track and skips it. ffmpeg is
+  already in the Docker image (`docker/Dockerfile`).
+
+## Interfaces
+```
+GET /api/items/{item_id}/audio?profile=<name>[&transcode=1[&start=<seconds>]]
+  200 / 206 audio bytes (Range supported unless transcode=1)
+  404 not_found        unknown item, file missing
+  416                  range outside the file
+  429 too_many_transcodes   (Retry-After: 2)
+  501 no_transcoder    no ffmpeg on PATH
+  503 preview_unavailable   read-only worker unavailable
+
+Read-only worker request: items.audio {item_id} -> {path, size, mtime}
+```
+UI: a `ReviewPlayer` component used by the choice card, group card rows, gate card and move
+card in `pages/ReviewPage.tsx`; one page-level "now playing" state for REVIEW-AUDIO-4.
+
+## Examples
+A genre-bucket card for "GBH - City Baby Attacked by Rats". The reviewer presses play. The
+player loads the album's 14 tracks and plays "1. Sick Boy" (FLAC, streamed as is). They
+press "+30 s" twice, then next. They open another card's player; the first pauses.
+
+On an iPhone over Tailscale, a `.wma` track fails to decode. The player asks for
+`?transcode=1` and plays MP3. Seeking to 2:00 requests `&start=120`.
+
+## Extensibility
+- Another backend serves audio by answering `items.audio` with a local path for its item ids.
+- Fixed: the transcode format and ffmpeg arguments; the 2-process limit.
+
+## Security & safety
+- A read-only GET under the same auth, Host and Origin rules as other GETs (F-SECURITY).
+- It serves only the path the library stores for that item id; the client never sends a
+  path, so there is no path traversal. The path is not sent back to the client.
+- ffmpeg runs with an argument list (no shell); the item path is only the `-i` input, and
+  `start` is parsed as a number before use. `-nostdin` keeps it from reading the request.
+- The ffmpeg process is killed on disconnect (-10), and the per-profile cap limits CPU use.
+- The audio file is read with the server's own permissions; this exposes nothing a library
+  browser of the same profile can't already reach.
+
+## Non-goals
+- Waveforms, playlists, volume normalisation from ReplayGain tags, or a global player that
+  survives page changes.
+- Playback on import decisions or in the Library tab (they could reuse the endpoint later).
+- A sample mode (start partway, auto-advance after N seconds).
+
+## Open questions
+1. Resolved (author, 2026-12-15): transcode to MP3 192 kbit/s, not Opus. Why: MP3
+   plays in every browser, including older Safari, and the stream is only for a quick listen.
+2. (Answered from the code.) The read-only worker has no request that returns an item's path
+   today; this spec adds `items.audio` (-6).
+3. (Answered from the code.) Choice reviews don't carry the album's item ids (only matched
+   tracks); gates do (`GateAlbum.items`). The player loads the track list on first play from
+   `GET /api/library?album=` (-2), the same for every card type, so no review model changes.
+4. Resolved (author, 2026-12-15): the cap stays fixed at 2 per profile (-10).
+
+## Tasks
+- [ ] Read-only worker `items.audio` (beets backend, `FakeBackend`), with a test that an
+  unknown id is not found.
+- [ ] `GET /api/items/{item_id}/audio`: Range, media types, `no-store`, 404/416/503 (-6, -7).
+- [ ] Transcoding: fixed ffmpeg argv, `start`, kill on disconnect, cap and `429`, `501`
+  without ffmpeg (-9 to -11). Tests use a fake `ffmpeg` script on `PATH`; no real audio
+  decode in tests beyond the fixtures.
+- [ ] `ReviewPlayer` component; one-player-at-a-time; skip on `404`/`501`; retry with
+  transcode on decode error (-1 to -5, -8).
+- [ ] Regenerate the TS client.
+- [ ] Playwright: play on a choice card, next track, start a second card's player and see
+  the first pause.

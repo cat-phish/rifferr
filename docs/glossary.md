@@ -11,6 +11,8 @@ Keep code identifiers and user-facing labels aligned with these names.
 | Run | One execution of a workflow against a profile. It can be resumed and undone. | | Not the workflow file. |
 | Trigger | What starts a run: folder watch, schedule, webhook or a person. Declared under `on:`. | `triggers/` | Not a step. |
 | Lane | One album's path through a run. A lane waiting for review does not stop the others. | | Not a thread or process. |
+| Batch step | A step with `batch:`. Albums that reach it wait (are parked) and the step later runs once for all parked albums, also from different runs, so slow tools like ReplayGain can use several CPU cores. | `batch:` in workflow YAML | ADR-001, spec F-BATCH-STEPS (approved); not built yet. Not a run-level step. |
+| Parked lane | A lane waiting at a batch step for the batch to run. Its run is `waiting_batch` unless another of its lanes waits for review. | hold kind `batch` | Needs no person; never in the review queue. |
 | ChangeSet | A proposed list of field changes (old value, new value) and file operations. All edits go through one. | `ChangeSet` in `core/changeset.py` | Not applied yet when proposed. |
 | Journal | The append-only record of applied changes with their old values. Undo reads it. | `JournalEntry` in `core/changeset.py` | Not the run log. |
 | Review queue | Changes and decisions waiting for a person. | | Not an error list. |
