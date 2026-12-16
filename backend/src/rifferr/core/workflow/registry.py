@@ -29,6 +29,9 @@ class StepTypeInfo:
     auto_problem: Callable[[Mapping[str, Any]], str | None] | None = None
     """Given the raw ``with:``, why ``apply: auto`` is invalid here, or None
     (S-LIBRARY-EDITIONS LIBRARY-EDITIONS-4: not with AI)."""
+    batchable: Callable[[Mapping[str, Any]], bool] | None = None
+    """Given the raw ``with:``, whether the step may set ``batch:`` (F-BATCH-STEPS
+    BATCH-STEPS-2). None: never."""
 
 
 class StepRegistry(Protocol):

@@ -311,7 +311,22 @@ class SeenStep:
         return StepResult(outputs={"seen": len(names)})
 
 
+class BatchSeenStep:
+    """A batchable per-album step that logs its albums (F-BATCH-STEPS)."""
+
+    name = "test.batch"
+    batchable = True
+    params_model = _P
+    requires = BackendCapabilities(query=True)
+
+    async def run(self, ctx: StepContext) -> StepResult:
+        names = sorted(str(a.fields.get("album")) for a in ctx.albums())
+        ctx.log("batch: " + ",".join(names))
+        return StepResult()
+
+
 ALL = [
+    BatchSeenStep(),
     GatedStep(),
     HoldStep(),
     HoldPassStep(),

@@ -316,7 +316,7 @@ class WorkerSupervisor:
         job = self.db.job_for_run(run_id)
         if job is None:
             raise KeyError(run_id)
-        if job.state not in ("waiting_review", "succeeded", "failed"):
+        if job.state not in ("waiting_review", "waiting_batch", "succeeded", "failed"):
             raise ValueError(f"run {run_id} is {job.state}; reopen once it waits or has finished")
         payload: dict[str, JsonValue] = {
             "run_id": run_id,
@@ -609,7 +609,7 @@ class WorkerSupervisor:
         job = self.db.job_for_run(run_id)
         if job is None:
             raise KeyError(run_id)
-        if job.state != "waiting_review":
+        if job.state not in ("waiting_review", "waiting_batch"):  # BATCH-STEPS-16
             raise ValueError(f"run {run_id} is {job.state}, not waiting for review")
         settled = send_lane_back(
             self.db, run_id, key, to_step, lambda t, step, d: self._emit_run(run_id, t, step, d)
@@ -1091,7 +1091,7 @@ class WorkerSupervisor:
         still busy the decision is accepted and queued: the worker runs one job at a time,
         so it applies once the run pauses (TAGS-CHOOSE-3a)."""
         job = self.db.job_for_run(review.run_id)
-        live = ("queued", "running", "waiting_review")
+        live = ("queued", "running", "waiting_review", "waiting_batch")
         if review.state == "pending" and (job is None or job.state not in live):
             state = job.state if job is not None else "missing"
             raise ValueError(f"run {review.run_id} is {state}; the choice can't be decided yet")

@@ -187,6 +187,16 @@ def _check_steps(
         )
         if problem:
             errors.append(d.error(("steps", i, "apply"), problem))
+        if step.batch is not None and not (info.batchable and info.batchable(step.with_)):
+            errors.append(  # F-BATCH-STEPS BATCH-STEPS-2
+                d.error(
+                    ("steps", i, "batch"),
+                    f"step '{step.id}' can't be a batch step: step type '{step.uses}' "
+                    "doesn't run per album in a way that can be shared across runs "
+                    "with these settings",
+                    "key",
+                )
+            )
         if caps is not None:
             for cap in caps.missing(info.requires):
                 errors.append(

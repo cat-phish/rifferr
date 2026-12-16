@@ -29,6 +29,7 @@ RUN_LEVEL_EVENTS = frozenset({"run.started", "run.interrupted", "run.finished"})
 REVIEW_EVENTS = frozenset(
     {
         "run.waiting_review",
+        "run.waiting_batch",  # F-BATCH-STEPS: the run's state shows without polling
         "run.resumed",
         "review.requested",
         "review.resolved",

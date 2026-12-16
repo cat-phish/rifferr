@@ -15,6 +15,8 @@ class RunState(StrEnum):
     queued = "queued"
     running = "running"
     waiting_review = "waiting_review"
+    waiting_batch = "waiting_batch"
+    """Only lanes parked at batch steps wait; no person needed (F-BATCH-STEPS -4)."""
     succeeded = "succeeded"
     failed = "failed"
     cancelled = "cancelled"
@@ -29,11 +31,13 @@ _ALLOWED: dict[RunState, frozenset[RunState]] = {
             RunState.failed,
             RunState.cancelled,
             RunState.waiting_review,
+            RunState.waiting_batch,
             RunState.queued,
         }
     ),
     # RUN-14: suspended on holds (pending ChangeSets, review gates), no worker held.
     RunState.waiting_review: frozenset({RunState.queued, RunState.cancelled}),
+    RunState.waiting_batch: frozenset({RunState.queued, RunState.cancelled}),
     RunState.succeeded: frozenset(),
     RunState.failed: frozenset(),
     RunState.cancelled: frozenset(),

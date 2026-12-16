@@ -29,6 +29,7 @@ from rifferr.appdb import (
 )
 from rifferr.core.choices import ChoiceReview
 from rifferr.core.review import REJECTED_AT_REVIEW, ReviewGate
+from rifferr.engine.batch import only_parked, parked_data
 from rifferr.engine.lanes import FINAL_LANE_STATES, Lane, failed_step, lane_json
 from rifferr.trust import workflow_hash
 from rifferr.workflow_calls import called_hashes
@@ -125,7 +126,8 @@ def send_lane_back(db: AppDB, run_id: str, key: str, to_step: str, emit: EmitRun
         raise KeyError(key)
     if lane.state != "waiting":
         raise SendBackError(f"album {lane.label} is {lane.state}, not waiting")
-    other = [h.kind for h in lane.holds if h.kind != "changeset"]
+    # A parked lane (F-BATCH-STEPS BATCH-STEPS-16) leaves its batch like a ChangeSet hold.
+    other = [h.kind for h in lane.holds if h.kind not in ("changeset", "batch")]
     if other:
         raise SendBackError(f"album {lane.label} also waits on a {other[0]}; decide that first")
     changesets = AppChangeSets(db)
@@ -149,7 +151,7 @@ class ReopenError(ValueError):
 
 #: Holds a reopen closes for its album alone; the others (a gate, an import or cleanup
 #: decision) may cover other albums too and are decided first (UNDO-STEP-2).
-REOPEN_HOLDS: Final = frozenset({"changeset", "choice", "cover", "move"})
+REOPEN_HOLDS: Final = frozenset({"changeset", "choice", "cover", "move", "batch"})
 
 
 def use_workflow(
@@ -236,7 +238,7 @@ def reopen_lane(
             raise ReopenError(f"run {run_id} changed state; try again")
     # "queued": an earlier reopen of this run queued it; reopen jobs go first, so it
     # hasn't started and releases this lane with the others when it resumes (LANES-8).
-    elif job is None or job.state not in ("waiting_review", "queued"):
+    elif job is None or job.state not in ("waiting_review", "waiting_batch", "queued"):
         store.save(run_id, [before])
         state = job.state if job else "gone"
         raise ReopenError(f"run {run_id} is {state}; reopen it once it waits or has finished")
@@ -259,7 +261,7 @@ def reopen_lane(
     emit(
         "run.step.log", to_step, {"stream": "info", "line": f"{lane.label}: reopened at {to_step}"}
     )
-    if job.state == "waiting_review":
+    if job.state in ("waiting_review", "waiting_batch"):
         settle(db, run_id, emit)
 
 
@@ -402,6 +404,8 @@ def settle(db: AppDB, run_id: str, emit: EmitRun) -> Settled:
         return "requeued"
     lanes = AppLanes(db).load(run_id)
     if any(lane.state in ("waiting", "active") for lane in lanes.values()):
+        if only_parked(lanes.values()) and db.set_waiting(run_id, "waiting_batch"):
+            emit("run.waiting_batch", None, parked_data(lanes.values()))  # BATCH-STEPS-4
         return "waiting"
     states = {lane.state for lane in lanes.values()}
     assert states <= FINAL_LANE_STATES

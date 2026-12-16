@@ -248,9 +248,9 @@ never sees runs; it sees a selection, as today.
    runs; it takes effect from the next chunk (-10).
 
 ## Tasks
-- [ ] Engine: `batch:` in `StepSpec` and the JSON schema; `batchable` on step types;
+- [x] Engine: `batch:` in `StepSpec` and the JSON schema; `batchable` on step types;
   validate errors (-1, -2).
-- [ ] Engine: park lanes with hold kind `batch`; run state `waiting_batch` and transitions;
+- [x] Engine: park lanes with hold kind `batch`; run state `waiting_batch` and transitions;
   `run.waiting_batch`, no notification (-3 to -5).
 - [ ] Server: last-change time per profile; start rule; `batch` job kind; Run now endpoint
   (-8 to -11).

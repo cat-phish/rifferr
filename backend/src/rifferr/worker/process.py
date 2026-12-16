@@ -526,9 +526,10 @@ class Worker:
             # Normally already done by _record_run_state; this covers anything missed.
             if run.state is RunState.queued:
                 pass  # interrupted: run.interrupted queued the job again (WORKER-14)
-            elif run.state is RunState.waiting_review:
+            elif run.state in (RunState.waiting_review, RunState.waiting_batch):
                 assert run.suspended_after is not None
-                self.db.suspend(job.run, run.suspended_after, run.holds, run.gates)
+                held = (run.holds, run.gates, run.state.value)
+                self.db.suspend(job.run, run.suspended_after, *held)  # type: ignore[arg-type]
             else:
                 self.db.finish(job.run, run.state.value)  # type: ignore[arg-type]
                 cancel_pending_items(self.db, job.run)
@@ -554,13 +555,12 @@ class Worker:
             at = event.data.get("at")
             if isinstance(at, str):
                 self.db.interrupt(event.run_id, at)
-        elif event.type == "run.waiting_review":
+        elif event.type in ("run.waiting_review", "run.waiting_batch"):
             after, holds = event.data.get("after"), event.data.get("changesets")
-            gates = event.data.get("gates") or []
+            gates, state = event.data.get("gates") or [], event.type.removeprefix("run.")
             if isinstance(after, str) and isinstance(holds, list) and isinstance(gates, list):
-                self.db.suspend(
-                    event.run_id, after, [str(h) for h in holds], [str(g) for g in gates]
-                )
+                held = ([str(h) for h in holds], [str(g) for g in gates], state)
+                self.db.suspend(event.run_id, after, *held)  # type: ignore[arg-type]
 
     def _fail_unstarted(self, job: Job, error: str) -> None:
         self.db.finish(job.run, "failed", error)
@@ -2649,7 +2649,7 @@ class Worker:
             )
 
         run_job = self.db.job_for_run(run_id)
-        if run_job is None or run_job.state != "waiting_review":
+        if run_job is None or run_job.state not in ("waiting_review", "waiting_batch"):
             state = run_job.state if run_job is not None else "missing"
             self.db.finish_job(job.id, "failed", f"run {run_id} is {state}, not waiting")
             return

@@ -161,6 +161,12 @@ class ShellStep:
         return with_.get("emits") != "changes"
 
     @staticmethod
+    def batchable(with_: Mapping[str, Any]) -> bool:
+        """``per: album`` with ``emits: none`` (F-BATCH-STEPS BATCH-STEPS-2): each album
+        runs on its own, and nothing it prints needs review."""
+        return with_.get("per", "album") == "album" and with_.get("emits", "none") == "none"
+
+    @staticmethod
     def run_level(with_: Mapping[str, Any]) -> bool:
         """``per: run`` runs once per pass, with or without albums (LANES-6)."""
         return with_.get("per") == "run"

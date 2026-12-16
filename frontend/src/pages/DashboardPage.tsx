@@ -25,7 +25,7 @@ import { count, reviewLink } from "../lib/review";
 
 /** Oldest queue items shown on the dashboard (F-DASHBOARD open question 4). */
 export const OLDEST_SHOWN = 5;
-const IN_PROGRESS = new Set(["queued", "running", "waiting_review"]);
+const IN_PROGRESS = new Set(["queued", "running", "waiting_review", "waiting_batch"]);
 
 const KIND_LABEL: Record<QueueItem["kind"], string> = {
   changeset: "tag changes",

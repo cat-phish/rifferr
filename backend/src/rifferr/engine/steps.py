@@ -44,6 +44,7 @@ from rifferr.core.review import GateDecision, GateRequest, OnReject
 from rifferr.core.selection import Scope, Selection
 from rifferr.core.snapshot import AlbumSnapshot, FieldValue
 from rifferr.core.workflow import StepSpec, StepTypeInfo
+from rifferr.engine.batch import is_batchable
 from rifferr.engine.changesets import SnapshotIndex
 from rifferr.engine.events import ENGINE_EVENTS
 from rifferr.engine.prune import InMemoryRemovals, RemovalJournal
@@ -818,17 +819,13 @@ def retries_by_album(step_type: object) -> bool:
 def is_run_level(step_type: object, with_: Mapping[str, Any]) -> bool:
     """Whether a step runs before any lane exists (``run_level``, LANES-6)."""
     flag = getattr(step_type, "run_level", False)
-    if callable(flag):
-        return bool(flag(with_))
-    return bool(flag)
+    return bool(flag(with_)) if callable(flag) else bool(flag)
 
 
 def changes_outside_journal(step_type: object, with_: Mapping[str, Any]) -> bool:
     """Whether undo can't revert what the step does (UNDO-STEP-16)."""
     flag = getattr(step_type, "changes_outside_journal", False)
-    if callable(flag):
-        return bool(flag(with_))
-    return bool(flag)
+    return bool(flag(with_)) if callable(flag) else bool(flag)
 
 
 _REQUIRED = ("name", "params_model", "requires", "run")
@@ -864,6 +861,7 @@ class StepTypeRegistry:
             accepts_when=bool(getattr(t, "accepts_when", True)),
             selects=bool(getattr(t, "selects", False)),
             auto_problem=getattr(t, "auto_problem", None),
+            batchable=lambda with_, t=t: is_batchable(t, with_),
         )
 
     def names(self) -> list[str]:

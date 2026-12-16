@@ -26,7 +26,7 @@ SkipReason = Literal[
 ]
 
 #: Run states that mean "this input is being handled" (TRIGGERS-19).
-ACTIVE_STATES: Final = frozenset({"queued", "running", "waiting_review"})
+ACTIVE_STATES: Final = frozenset({"queued", "running", "waiting_review", "waiting_batch"})
 FAILED_STATES: Final = frozenset({"failed", "cancelled"})
 
 
@@ -137,7 +137,7 @@ def inbox_state(record: DedupRecord | None, current: str | None, *, settling: bo
         return "waiting"
     if record.run_state == "queued":
         return "waiting"
-    if record.run_state == "running":
+    if record.run_state in ("running", "waiting_batch"):  # parked: still in progress
         return "running"
     if record.run_state == "waiting_review":
         return "waiting_review"

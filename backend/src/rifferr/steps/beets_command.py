@@ -77,6 +77,7 @@ class BeetsCommandStep:
     requires = BackendCapabilities(query=True, cli=True)
     default_apply = "auto"  # its only ChangeSets put protected fields back (BEETS-COMMAND-17)
     changes_outside_journal = True  # the beet subcommand changes the library itself
+    batchable = True  # F-BATCH-STEPS BATCH-STEPS-2: one call may cover albums of several runs
 
     def __init__(self, environ: Mapping[str, str] | None = None) -> None:
         self._environ = environ

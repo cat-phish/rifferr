@@ -33,6 +33,7 @@ from rifferr.core.prune import PruneChoice, PruneDecision
 from rifferr.core.review import HeldEdit, ReviewGate
 from rifferr.core.snapshot import FieldValue
 from rifferr.engine.changesets import CurrentTarget
+from rifferr.engine.lanes import HoldKind
 
 
 class _Model(BaseModel):
@@ -273,11 +274,10 @@ LaneStateOut = Literal[
 
 
 class LaneHold(_Model):
-    kind: Literal["changeset", "gate", "import", "cleanup", "cover", "move", "prune", "choice"]
+    kind: HoldKind
     ref: str = Field(
-        description="ChangeSet id, review gate id, import decision id, cleanup decision id,"
-        " prune decision id,"
-        " cover review id or move conflict id"
+        description="The id of the ChangeSet, review gate, import, cleanup, prune or choice"
+        " decision, cover review or move conflict; for batch: <workflow>:<step id>"
     )
 
 

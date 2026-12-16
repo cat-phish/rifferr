@@ -6,10 +6,8 @@ schema migrations). Access goes through the standard library ``sqlite3`` module.
 
 from __future__ import annotations
 
-import importlib.resources
 import json
 import os
-import re
 import sqlite3
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
@@ -20,6 +18,9 @@ from typing import Any, Literal
 from pydantic import BaseModel, JsonValue
 
 from rifferr.api.security import SessionRecord
+from rifferr.appdb_migrate import migrate
+from rifferr.appdb_migrate import migrations as migrations  # re-exported
+from rifferr.appdb_migrate import schema_version as schema_version  # re-exported
 from rifferr.core.changeset import ApplyResult, ChangeSet, ChangeSetState, JournalEntry
 from rifferr.core.choices import ChoiceAI, ChoiceReview, with_ai
 from rifferr.core.covers import CoverReview
@@ -44,9 +45,14 @@ from rifferr.engine.journal import (
     undone,
 )
 from rifferr.engine.lanes import FINAL_LANE_STATES, Hold, Lane
-from rifferr.migrations import legacy_lanes
 
-JobState = Literal["queued", "running", "waiting_review", "succeeded", "failed", "cancelled"]
+JobState = Literal[
+    "queued", "running", "waiting_review", "waiting_batch", "succeeded", "failed", "cancelled"
+]
+#: A run job that waits on lanes and holds no worker (RUN-14, F-BATCH-STEPS BATCH-STEPS-4).
+SUSPENDED = "('waiting_review', 'waiting_batch')"
+#: A run job that isn't finished.
+LIVE = "('queued', 'running', 'waiting_review', 'waiting_batch')"
 #: ``run``: the run record itself (API-6). ``review_decision``: apply or reject a
 #: ChangeSet (CHANGESET-13). ``undo``: undo a journal entry or a run (C-JOURNAL).
 #: ``review_reject``: undo a run rejected at a review gate, then end it (REVIEW-8).
@@ -76,61 +82,6 @@ JobKind = Literal[
 
 #: ChangeSet states that still hold a suspended run (CHANGESET-7).
 HOLDING_CHANGESETS = ("proposed", "conflicted")
-
-_MIGRATION_FILE = re.compile(r"^(\d{3})_([a-z0-9_]+)\.sql$")
-#: Work a migration needs beyond SQL, run after it in the same transaction.
-_PYTHON_MIGRATIONS = {28: legacy_lanes.backfill}
-
-
-def migrations() -> list[tuple[int, str, str]]:
-    """``(version, name, sql)`` for every migration shipped in ``rifferr.migrations``."""
-    found: list[tuple[int, str, str]] = []
-    for entry in importlib.resources.files("rifferr.migrations").iterdir():
-        m = _MIGRATION_FILE.match(entry.name)
-        if m:
-            found.append((int(m[1]), m[2], entry.read_text(encoding="utf-8")))
-    found.sort()
-    versions = [v for v, _, _ in found]
-    if versions != list(range(1, len(found) + 1)):
-        raise RuntimeError(
-            f"app DB migrations must be numbered 001, 002, ... without gaps: {versions}"
-        )
-    return found
-
-
-def schema_version(conn: sqlite3.Connection) -> int:
-    row = conn.execute("SELECT COALESCE(MAX(version), 0) FROM schema_version").fetchone()
-    return int(row[0])
-
-
-def migrate(conn: sqlite3.Connection) -> int:
-    """Apply pending migrations in order (API-1). Safe when several processes start at once:
-    each migration records its version first, so a second process applying the same one
-    fails on the primary key and rolls back. Returns the resulting version."""
-    conn.execute(
-        "CREATE TABLE IF NOT EXISTS schema_version ("
-        " version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)"
-    )
-    for version, name, sql in migrations():
-        if version <= schema_version(conn):
-            continue
-        script = (
-            "BEGIN IMMEDIATE;\n"
-            "INSERT INTO schema_version (version, name, applied_at)"
-            f" VALUES ({version}, '{name}', '{_now()}');\n"
-            f"{sql}\n"
-        )
-        try:
-            conn.executescript(script)
-            if then := _PYTHON_MIGRATIONS.get(version):
-                then(conn)
-            conn.commit()
-        except sqlite3.IntegrityError:
-            conn.rollback()  # applied by another process meanwhile
-        except BaseException:
-            conn.rollback()
-            raise
-    return schema_version(conn)
 
 
 class Job(BaseModel):
@@ -299,16 +250,22 @@ class AppDB:
         return cur.rowcount == 1
 
     def suspend(
-        self, run_id: str, after: str, holds: list[str], gates: list[str] | None = None
+        self,
+        run_id: str,
+        after: str,
+        holds: list[str],
+        gates: list[str] | None = None,
+        state: JobState = "waiting_review",
     ) -> bool:
-        """running -> waiting_review until ``holds`` (ChangeSet ids) and ``gates`` (review
+        """running -> ``state`` (``waiting_review``, or ``waiting_batch`` when only parked
+        lanes wait, BATCH-STEPS-4) until ``holds`` (ChangeSet ids) and ``gates`` (review
         gate ids) are resolved; the run then resumes after step ``after`` (RUN-14)."""
         cur = self._conn.execute(
-            "UPDATE jobs SET state = 'waiting_review', payload = json_set("
+            "UPDATE jobs SET state = ?, payload = json_set("
             "json_remove(payload, '$.resume_at'),"
             " '$.resume_after', ?, '$.holds', json(?), '$.gates', json(?))"
             " WHERE run_id = ? AND kind = 'run' AND state = 'running'",
-            (after, json.dumps(holds), json.dumps(gates or []), run_id),
+            (state, after, json.dumps(holds), json.dumps(gates or []), run_id),
         )
         return cur.rowcount == 1
 
@@ -336,7 +293,7 @@ class AppDB:
             waiting = self._conn.execute(
                 "SELECT holds FROM run_lanes WHERE run_id = ? AND state = 'waiting'"
                 " AND EXISTS (SELECT 1 FROM jobs WHERE run_id = ? AND kind = 'run'"
-                " AND state = 'waiting_review')",
+                f" AND state IN {SUSPENDED})",
                 (run_id, run_id),
             ).fetchall()
             if not any(
@@ -346,7 +303,7 @@ class AppDB:
                 return False
             cur = self._conn.execute(
                 "UPDATE jobs SET state = 'queued', claimed_at = NULL"
-                " WHERE run_id = ? AND kind = 'run' AND state = 'waiting_review'",
+                f" WHERE run_id = ? AND kind = 'run' AND state IN {SUSPENDED}",
                 (run_id,),
             )
             return cur.rowcount == 1
@@ -401,16 +358,17 @@ class AppDB:
         """A waiting or queued run's workflow text becomes ``payload``'s (UNDO-STEP-17)."""
         cur = self._conn.execute(
             "UPDATE jobs SET workflow_hash = ?, payload = ?"
-            " WHERE run_id = ? AND kind = 'run' AND state IN ('waiting_review', 'queued')",
+            " WHERE run_id = ? AND kind = 'run'"
+            " AND state IN ('waiting_review', 'waiting_batch', 'queued')",
             (workflow_hash, json.dumps(payload), run_id),
         )
         return cur.rowcount == 1
 
     def requeue(self, run_id: str) -> bool:
-        """waiting_review -> queued, so a worker resumes the run (RUN-14)."""
+        """waiting_review or waiting_batch -> queued, so a worker resumes the run (RUN-14)."""
         cur = self._conn.execute(
             "UPDATE jobs SET state = 'queued', claimed_at = NULL"
-            " WHERE run_id = ? AND kind = 'run' AND state = 'waiting_review'",
+            f" WHERE run_id = ? AND kind = 'run' AND state IN {SUSPENDED}",
             (run_id,),
         )
         return cur.rowcount == 1
@@ -419,15 +377,25 @@ class AppDB:
         """waiting_review -> a final state, once no lane waits any more (LANES-7, -9)."""
         cur = self._conn.execute(
             "UPDATE jobs SET state = ?, finished_at = ?, error = ?"
-            " WHERE run_id = ? AND kind = 'run' AND state = 'waiting_review'",
+            f" WHERE run_id = ? AND kind = 'run' AND state IN {SUSPENDED}",
             (state, _now(), error, run_id),
+        )
+        return cur.rowcount == 1
+
+    def set_waiting(self, run_id: str, state: JobState) -> bool:
+        """A waiting run's job becomes ``waiting_review`` or ``waiting_batch`` after lanes
+        changed outside the engine (F-BATCH-STEPS BATCH-STEPS-4)."""
+        cur = self._conn.execute(
+            "UPDATE jobs SET state = ? WHERE run_id = ? AND kind = 'run'"
+            f" AND state IN {SUSPENDED} AND state != ?",
+            (state, run_id, state),
         )
         return cur.rowcount == 1
 
     def cancel_waiting(self, run_id: str, error: str | None = None) -> bool:
         cur = self._conn.execute(
             "UPDATE jobs SET state = 'cancelled', finished_at = ?, error = ?"
-            " WHERE run_id = ? AND kind = 'run' AND state = 'waiting_review'",
+            f" WHERE run_id = ? AND kind = 'run' AND state IN {SUSPENDED}",
             (_now(), error, run_id),
         )
         return cur.rowcount == 1
@@ -481,10 +449,7 @@ class AppDB:
     def unfinished_runs(self, profile: str, workflow: str | None = None) -> list[str]:
         """Run ids of ``profile`` (one workflow's when given) that are queued, running or
         waiting for review (API-7a)."""
-        sql = (
-            "SELECT run_id FROM jobs WHERE kind = 'run' AND profile = ?"
-            " AND state IN ('queued', 'running', 'waiting_review')"
-        )
+        sql = f"SELECT run_id FROM jobs WHERE kind = 'run' AND profile = ? AND state IN {LIVE}"
         args: list[Any] = [profile]
         if workflow is not None:
             sql, args = sql + " AND workflow = ?", [*args, workflow]
@@ -1479,7 +1444,7 @@ class AppChoiceReviews:
             " WHERE c.state = 'chosen' AND c.profile = ?"
             " AND json_extract(c.body, '$.variant_rename_state') = 'pending'"
             " AND l.state IN ('active', 'waiting')"
-            " AND j.state IN ('queued', 'running', 'waiting_review')"
+            f" AND j.state IN {LIVE}"
         )
         args: list[Any] = [profile]
         if run_id is not None:
@@ -2161,10 +2126,7 @@ class AppLanes:
         """UI-REFRESH-24: lanes in no final state of runs that are queued, running or
         waiting (with when each last changed), oldest run first; and those runs that have
         no lanes yet."""
-        sql = (
-            "SELECT * FROM jobs WHERE kind = 'run'"
-            " AND state IN ('queued', 'running', 'waiting_review')"
-        )
+        sql = f"SELECT * FROM jobs WHERE kind = 'run' AND state IN {LIVE}"
         args: list[Any] = []
         if profile is not None:
             sql, args = sql + " AND profile = ?", [*args, profile]
@@ -2180,7 +2142,7 @@ class AppLanes:
                 "SELECT 1 FROM run_lanes WHERE run_id = ? LIMIT 1", (job.run,)
             ).fetchone()
             if has is None:
-                if job.state != "waiting_review":
+                if job.state not in ("waiting_review", "waiting_batch"):
                     starting.append(job)
                 continue
             rows = self._conn.execute(
@@ -2200,7 +2162,7 @@ class AppLanes:
         sql = (
             "SELECT l.* FROM run_lanes l JOIN jobs j ON j.run_id = l.run_id"
             " WHERE j.kind = 'run' AND l.state = 'failed'"
-            " AND j.state NOT IN ('queued', 'running', 'waiting_review')"
+            f" AND j.state NOT IN {LIVE}"
             " AND (j.input IS NULL OR NOT EXISTS (SELECT 1 FROM jobs n WHERE n.kind = 'run'"
             " AND n.profile = j.profile AND n.workflow IS j.workflow AND n.input = j.input"
             " AND (n.created_at > j.created_at OR (n.created_at = j.created_at AND n.id > j.id))))"
@@ -2250,7 +2212,7 @@ class AppLanes:
         rows = self._conn.execute(
             "SELECT l.key, l.run_id FROM run_lanes AS l JOIN jobs AS j ON j.run_id = l.run_id"
             " WHERE l.run_id != ? AND l.state IN ('active', 'waiting')"
-            " AND j.state IN ('queued', 'running', 'waiting_review')"
+            f" AND j.state IN {LIVE}"
             " AND j.profile = (SELECT profile FROM jobs WHERE run_id = ?)",
             (run_id, run_id),
         ).fetchall()
@@ -2262,7 +2224,7 @@ class AppLanes:
         rows = self._conn.execute(
             "SELECT l.key FROM run_lanes AS l JOIN jobs AS j ON j.run_id = l.run_id"
             " WHERE l.state IN ('active', 'waiting')"
-            " AND j.state IN ('queued', 'running', 'waiting_review')"
+            f" AND j.state IN {LIVE}"
             " AND j.profile = (SELECT profile FROM jobs WHERE run_id = ?)",
             (run_id,),
         ).fetchall()

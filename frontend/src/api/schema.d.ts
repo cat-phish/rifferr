@@ -4813,10 +4813,10 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "changeset" | "gate" | "import" | "cleanup" | "cover" | "move" | "prune" | "choice";
+            kind: "changeset" | "gate" | "import" | "cleanup" | "cover" | "move" | "prune" | "choice" | "batch";
             /**
              * Ref
-             * @description ChangeSet id, review gate id, import decision id, cleanup decision id, prune decision id, cover review id or move conflict id
+             * @description The id of the ChangeSet, review gate, import, cleanup, prune or choice decision, cover review or move conflict; for batch: <workflow>:<step id>
              */
             ref: string;
         };
@@ -5613,7 +5613,7 @@ export interface components {
              * State
              * @enum {string}
              */
-            state: "queued" | "running" | "waiting_review" | "succeeded" | "failed" | "cancelled";
+            state: "queued" | "running" | "waiting_review" | "waiting_batch" | "succeeded" | "failed" | "cancelled";
         };
         /** PreviewError */
         PreviewError: {
@@ -6101,7 +6101,7 @@ export interface components {
              * State
              * @enum {string}
              */
-            state: "queued" | "running" | "waiting_review" | "succeeded" | "failed" | "cancelled";
+            state: "queued" | "running" | "waiting_review" | "waiting_batch" | "succeeded" | "failed" | "cancelled";
             /** Workflow */
             workflow: string | null;
         };
@@ -6482,7 +6482,7 @@ export interface components {
              * State
              * @enum {string}
              */
-            state: "queued" | "running" | "waiting_review" | "succeeded" | "failed" | "cancelled";
+            state: "queued" | "running" | "waiting_review" | "waiting_batch" | "succeeded" | "failed" | "cancelled";
             /** Steps */
             steps: components["schemas"]["StepState"][];
             /**
@@ -6545,7 +6545,7 @@ export interface components {
              * State
              * @enum {string}
              */
-            state: "queued" | "running" | "waiting_review" | "succeeded" | "failed" | "cancelled";
+            state: "queued" | "running" | "waiting_review" | "waiting_batch" | "succeeded" | "failed" | "cancelled";
             /**
              * Trigger
              * @description What started the run (TRIGGERS-24)

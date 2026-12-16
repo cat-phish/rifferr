@@ -487,3 +487,13 @@ async def test_COVERS_SEARCH_14_cover_hold_needs_review_and_reminds(db: AppDB) -
     store.release(done)
     e.now = T0 + timedelta(hours=4)
     assert e.service.check_reminders() == 0
+
+
+async def test_BATCH_STEPS_5_parked_lanes_send_nothing(env: Env) -> None:
+    run = env.run()
+    lanes(env.db, run, waiting=2)
+    env.waiting(run, "a", "A - X", ("batch", "wf:rg"))
+    env.waiting(run, "b", "B - Y", ("batch", "wf:rg"))
+    env.event(run, "run.waiting_batch", after="rg", changesets=[], gates=[], lanes=["a", "b"])
+    await env.settle()
+    assert env.notifier.sent == []

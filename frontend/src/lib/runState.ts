@@ -7,6 +7,7 @@ export const RUN_EVENTS = [
   "run.step.log",
   "run.step.finished",
   "run.waiting_review",
+  "run.waiting_batch",
   "run.resumed",
   "run.interrupted",
   "run.settings_changed",
@@ -80,6 +81,10 @@ function applyEvent(view: RunView, e: RunEvent, log: LogLine[]): RunView {
       break;
     case "run.waiting_review":
       next.status = "waiting_review";
+      break;
+    case "run.waiting_batch":
+      // F-BATCH-STEPS: only albums parked at a batch step wait; nobody needs to act.
+      next.status = "waiting_batch";
       break;
     case "run.interrupted":
       // WORKER-14: a server shutdown stopped it between steps; it resumes on the next start.

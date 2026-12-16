@@ -1,5 +1,33 @@
 {
   "$defs": {
+    "BatchSpec": {
+      "additionalProperties": false,
+      "description": "``batch:`` on a step (F-BATCH-STEPS BATCH-STEPS-1): albums wait at the step and run\nit together with albums of other runs, in chunks.",
+      "properties": {
+        "chunk": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Albums per run of the step; default: the CPU count",
+          "title": "Chunk"
+        },
+        "idle_after": {
+          "default": "5m",
+          "description": "Start once nothing changed on the profile for this long, e.g. 5m, 30s, 0s (whole numbers with d, h, m or s)",
+          "title": "Idle After",
+          "type": "string"
+        }
+      },
+      "title": "BatchSpec",
+      "type": "object"
+    },
     "Step": {
       "oneOf": [
         {
@@ -15,6 +43,18 @@
               ],
               "title": "Apply",
               "type": "string"
+            },
+            "batch": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/BatchSpec"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Run this step for parked albums of all runs together (F-BATCH-STEPS)"
             },
             "id": {
               "pattern": "^[a-z][a-z0-9_-]*$",
@@ -85,6 +125,18 @@
               "title": "Apply",
               "type": "string"
             },
+            "batch": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/BatchSpec"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Run this step for parked albums of all runs together (F-BATCH-STEPS)"
+            },
             "id": {
               "pattern": "^[a-z][a-z0-9_-]*$",
               "title": "Id",
@@ -153,6 +205,18 @@
               ],
               "title": "Apply",
               "type": "string"
+            },
+            "batch": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/BatchSpec"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Run this step for parked albums of all runs together (F-BATCH-STEPS)"
             },
             "id": {
               "pattern": "^[a-z][a-z0-9_-]*$",
@@ -223,6 +287,18 @@
               "title": "Apply",
               "type": "string"
             },
+            "batch": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/BatchSpec"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Run this step for parked albums of all runs together (F-BATCH-STEPS)"
+            },
             "id": {
               "pattern": "^[a-z][a-z0-9_-]*$",
               "title": "Id",
@@ -291,6 +367,18 @@
               ],
               "title": "Apply",
               "type": "string"
+            },
+            "batch": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/BatchSpec"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Run this step for parked albums of all runs together (F-BATCH-STEPS)"
             },
             "id": {
               "pattern": "^[a-z][a-z0-9_-]*$",
@@ -361,6 +449,18 @@
               "title": "Apply",
               "type": "string"
             },
+            "batch": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/BatchSpec"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Run this step for parked albums of all runs together (F-BATCH-STEPS)"
+            },
             "id": {
               "pattern": "^[a-z][a-z0-9_-]*$",
               "title": "Id",
@@ -429,6 +529,18 @@
               ],
               "title": "Apply",
               "type": "string"
+            },
+            "batch": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/BatchSpec"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Run this step for parked albums of all runs together (F-BATCH-STEPS)"
             },
             "id": {
               "pattern": "^[a-z][a-z0-9_-]*$",
@@ -499,6 +611,18 @@
               "title": "Apply",
               "type": "string"
             },
+            "batch": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/BatchSpec"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Run this step for parked albums of all runs together (F-BATCH-STEPS)"
+            },
             "id": {
               "pattern": "^[a-z][a-z0-9_-]*$",
               "title": "Id",
@@ -567,6 +691,18 @@
               ],
               "title": "Apply",
               "type": "string"
+            },
+            "batch": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/BatchSpec"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Run this step for parked albums of all runs together (F-BATCH-STEPS)"
             },
             "id": {
               "pattern": "^[a-z][a-z0-9_-]*$",
@@ -637,6 +773,18 @@
               "title": "Apply",
               "type": "string"
             },
+            "batch": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/BatchSpec"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Run this step for parked albums of all runs together (F-BATCH-STEPS)"
+            },
             "id": {
               "pattern": "^[a-z][a-z0-9_-]*$",
               "title": "Id",
@@ -705,6 +853,18 @@
               ],
               "title": "Apply",
               "type": "string"
+            },
+            "batch": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/BatchSpec"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Run this step for parked albums of all runs together (F-BATCH-STEPS)"
             },
             "id": {
               "pattern": "^[a-z][a-z0-9_-]*$",
@@ -775,6 +935,18 @@
               "title": "Apply",
               "type": "string"
             },
+            "batch": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/BatchSpec"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Run this step for parked albums of all runs together (F-BATCH-STEPS)"
+            },
             "id": {
               "pattern": "^[a-z][a-z0-9_-]*$",
               "title": "Id",
@@ -843,6 +1015,18 @@
               ],
               "title": "Apply",
               "type": "string"
+            },
+            "batch": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/BatchSpec"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Run this step for parked albums of all runs together (F-BATCH-STEPS)"
             },
             "id": {
               "pattern": "^[a-z][a-z0-9_-]*$",
@@ -913,6 +1097,18 @@
               "title": "Apply",
               "type": "string"
             },
+            "batch": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/BatchSpec"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Run this step for parked albums of all runs together (F-BATCH-STEPS)"
+            },
             "id": {
               "pattern": "^[a-z][a-z0-9_-]*$",
               "title": "Id",
@@ -981,6 +1177,18 @@
               ],
               "title": "Apply",
               "type": "string"
+            },
+            "batch": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/BatchSpec"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Run this step for parked albums of all runs together (F-BATCH-STEPS)"
             },
             "id": {
               "pattern": "^[a-z][a-z0-9_-]*$",
@@ -1051,6 +1259,18 @@
               "title": "Apply",
               "type": "string"
             },
+            "batch": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/BatchSpec"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Run this step for parked albums of all runs together (F-BATCH-STEPS)"
+            },
             "id": {
               "pattern": "^[a-z][a-z0-9_-]*$",
               "title": "Id",
@@ -1119,6 +1339,18 @@
               ],
               "title": "Apply",
               "type": "string"
+            },
+            "batch": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/BatchSpec"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Run this step for parked albums of all runs together (F-BATCH-STEPS)"
             },
             "id": {
               "pattern": "^[a-z][a-z0-9_-]*$",

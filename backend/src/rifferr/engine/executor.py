@@ -41,7 +41,7 @@ from rifferr.core.ids import new_ulid
 from rifferr.core.imports import ImportDecision, ImportQuestion
 from rifferr.core.moves import MoveConflict, MovePlan, MoveSettings
 from rifferr.core.notify import Notification, SendResult
-from rifferr.core.profile import ProfileFile, Redactor, env_var_name, merged_vars
+from rifferr.core.profile import ProfileFile, Redactor, merged_vars
 from rifferr.core.prune import PruneDecision
 from rifferr.core.review import GateAlbum, GateRequest, ReviewGate
 from rifferr.core.selection import Selection
@@ -49,7 +49,6 @@ from rifferr.core.snapshot import label
 from rifferr.core.workflow import (
     CalledStep,
     Calls,
-    Expression,
     InterpolationContext,
     InterpolationError,
     RoundTripDoc,
@@ -61,8 +60,9 @@ from rifferr.core.workflow import (
     interpolate,
     validate,
 )
-from rifferr.core.workflow.interpolation import rewrite, substitute
+from rifferr.core.workflow.interpolation import substitute
 from rifferr.core.workflow.template_fields import interpolate_fields
+from rifferr.engine.batch import batch_ref, only_parked, park
 from rifferr.engine.changesets import (
     ChangeSetStore,
     EmitChange,
@@ -77,6 +77,7 @@ from rifferr.engine.changesets import (
 )
 from rifferr.engine.choices import ChoiceReviewStore, InMemoryChoiceStore
 from rifferr.engine.cleanup import CleanupDecisionStore, InMemoryCleanupStore
+from rifferr.engine.code_args import refuse_run_data_in_code
 from rifferr.engine.covers import CoverReviewStore, InMemoryCoverStore
 from rifferr.engine.events import Event, EventSink
 from rifferr.engine.imports import ImportDecisionStore, InMemoryImportStore
@@ -489,6 +490,9 @@ class Engine:
             if not pass_lanes and not (run_level and not lanes):
                 # LANES-3: no lane here; run-level steps run lane-less only before any lane
                 continue
+            if spec.batch is not None:  # F-BATCH-STEPS BATCH-STEPS-3: park, don't run
+                self._park(state, spec, pass_lanes, nxt)
+                continue
             result = await self._execute_step(state, spec, record, pass_lanes)
             if record.status == "cancelled":
                 outcome = RunState.cancelled
@@ -858,20 +862,37 @@ class Engine:
         """LANES-14: a ``pending:`` lane becomes its album's lane once it is imported."""
         self.lanes.rename(run_id, old, new)
 
+    def _park(
+        self, state: _RunState, spec: StepSpec, pass_lanes: list[Lane], nxt: str | None
+    ) -> None:
+        """BATCH-STEPS-3: lanes the step's ``when:`` matches wait at it; the others skip it."""
+        selection = self._selection(state, spec, pass_lanes)
+        matched = (
+            {a.id for a in state.backend.query(selection)} if selection.album_ids else set[str]()
+        )
+        ref = batch_ref(state.run.workflow, spec.id)
+        parked, skipped = park(pass_lanes, matched, ref, spec.id, nxt)
+        for lane in parked:
+            self._emit_lane(state, "lane.waiting", lane)
+        for lane in skipped if nxt is None else []:
+            self._end_lane(state, lane, "done")
+        self.lanes.save(state.run.id, state.lanes.values())
+
     def _suspend(self, run: Run, state: _RunState) -> None:
         waiting = [lane for lane in state.lanes.values() if lane.state == "waiting"]
+        batch = only_parked(waiting)  # BATCH-STEPS-4: no person needed
         holds = [h.ref for lane in waiting for h in lane.holds if h.kind == "changeset"]
         gates = list(
             dict.fromkeys(h.ref for lane in waiting for h in lane.holds if h.kind == "gate")
         )
         last = [r.id for r in run.steps if r.passes]
-        run.transition(RunState.waiting_review)
+        run.transition(RunState.waiting_batch if batch else RunState.waiting_review)
         run.suspended_after = last[-1] if last else run.steps[-1].id
         run.holds = holds
         run.gates = gates
         self._emit(
             run,
-            "run.waiting_review",
+            "run.waiting_batch" if batch else "run.waiting_review",
             None,
             {
                 "after": run.suspended_after,
@@ -1165,7 +1186,7 @@ class Engine:
         step_type = self.registry.step_type(spec.uses)
         assert step_type is not None
         try:
-            _refuse_run_data_in_code(step_type.params_model, spec.with_, state.run_supplied)
+            refuse_run_data_in_code(step_type.params_model, spec.with_, state.run_supplied)
             plain = partial(interpolate, ctx=ctx)
             # SEC-22: a run-level step evaluates no templates, so its values stay as is.
             template = (
@@ -1509,113 +1530,6 @@ class Engine:
         if state.retried:  # LANE-RETRY-3
             data["retried"] = cast(list[JsonValue], list(state.retried))
         self._emit(run, "run.finished", None, data)
-
-
-_SHELL_INTERPRETERS = frozenset({"sh", "bash", "zsh", "dash", "ash", "ksh", "fish"})
-_CODE_INTERPRETERS = _SHELL_INTERPRETERS | frozenset(
-    {"python", "python3", "perl", "ruby", "node", "php", "awk", "gawk", "mawk", "sed"}
-)
-
-
-def _inline_code_args(words: list[str]) -> list[str]:
-    """Arguments of an argv list that an interpreter executes as code (e.g. ``sh -c ...``,
-    ``bash -ec ...``, ``env python3 -u -c ...``)."""
-    i = 0
-    while i < len(words):
-        base = PurePath(words[i]).name
-        if base == "env":
-            i += 1
-            while i < len(words) and (words[i].startswith("-") or "=" in words[i]):
-                i += 1
-            continue
-        break
-    if i >= len(words):
-        return []
-    prog = PurePath(words[i]).name
-    if prog not in _CODE_INTERPRETERS:
-        return []
-    code_flags = {"-c"} if prog in _SHELL_INTERPRETERS else {"-c", "-e", "-E", "-r"}
-    out: list[str] = []
-    j = i + 1
-    while j < len(words):
-        tok = words[j]
-        if tok == "--":
-            break
-        if tok in code_flags:
-            if j + 1 < len(words):
-                out.append(words[j + 1])
-            j += 2
-            continue
-        if (
-            prog in _SHELL_INTERPRETERS
-            and tok.startswith("-")
-            and not tok.startswith("--")
-            and len(tok) > 2
-            and "c" in tok[1:]
-        ):
-            if j + 1 < len(words):
-                out.append(words[j + 1])
-            j += 2
-            continue
-        if (
-            prog in ("python", "python3", "perl", "ruby", "node", "php")
-            and tok.startswith("-")
-            and not tok.startswith("--")
-            and len(tok) > 2
-            and tok[:2] in code_flags
-        ):
-            out.append(tok[2:])
-            j += 1
-            continue
-        if tok.startswith("-"):
-            j += 1
-            continue
-        break
-    return out
-
-
-def _refuse_run_data_in_code(
-    model: type[BaseModel], with_: Mapping[str, Any], run_supplied: frozenset[str]
-) -> None:
-    """SEC-21: a string in a field marked ``code_text`` (a shell command), or inline code
-    passed to an interpreter in list form (``["sh", "-c", "..."]``), is code, so it may
-    not contain data that comes from outside the workflow: the run input, variables the
-    run's caller set, or step outputs. Those reach the process through its environment
-    (``RIFFERR_RUN_INPUT``, ``RIFFERR_VAR_<NAME>``)."""
-    for name, field in model.model_fields.items():
-        extra = cast(Any, field.json_schema_extra)
-        value: Any = with_.get(name)
-        if not isinstance(extra, dict) or not extra.get("code_text"):  # type: ignore[reportUnknownMemberType]
-            continue
-        if isinstance(value, str):
-            code_strings = [value]
-        elif isinstance(value, list):
-            code_strings = _inline_code_args([str(w) for w in cast(list[Any], value)])
-        else:
-            continue
-
-        def check(expr: Expression, field_name: str = name) -> str:
-            root, *rest = expr.path
-            if root == "run" and rest == ["input"]:
-                raise StepFailure(
-                    f"{expr.text} can't be written into '{field_name}': it would be run as code. "
-                    "Use $RIFFERR_RUN_INPUT"
-                )
-            if root == "vars" and len(rest) == 1 and rest[0] in run_supplied:
-                raise StepFailure(
-                    f"{expr.text} was set for this run and can't be written into "
-                    f"'{field_name}': it would be run as code. "
-                    f"Use ${env_var_name(rest[0])}"
-                )
-            if root == "steps":
-                raise StepFailure(
-                    f"{expr.text} can't be written into '{field_name}': step outputs may hold "
-                    "data from outside the workflow and would be run as code"
-                )
-            return expr.text
-
-        for code_str in code_strings:
-            rewrite(code_str, check)
 
 
 def _redact(value: Any, redactor: Redactor) -> Any:

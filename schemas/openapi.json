@@ -6300,13 +6300,14 @@
               "cover",
               "move",
               "prune",
-              "choice"
+              "choice",
+              "batch"
             ],
             "title": "Kind",
             "type": "string"
           },
           "ref": {
-            "description": "ChangeSet id, review gate id, import decision id, cleanup decision id, prune decision id, cover review id or move conflict id",
+            "description": "The id of the ChangeSet, review gate, import, cleanup, prune or choice decision, cover review or move conflict; for batch: <workflow>:<step id>",
             "title": "Ref",
             "type": "string"
           }
@@ -7927,6 +7928,7 @@
               "queued",
               "running",
               "waiting_review",
+              "waiting_batch",
               "succeeded",
               "failed",
               "cancelled"
@@ -9256,6 +9258,7 @@
               "queued",
               "running",
               "waiting_review",
+              "waiting_batch",
               "succeeded",
               "failed",
               "cancelled"
@@ -10129,6 +10132,7 @@
               "queued",
               "running",
               "waiting_review",
+              "waiting_batch",
               "succeeded",
               "failed",
               "cancelled"
@@ -10288,6 +10292,7 @@
               "queued",
               "running",
               "waiting_review",
+              "waiting_batch",
               "succeeded",
               "failed",
               "cancelled"

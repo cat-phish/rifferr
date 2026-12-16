@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -22,6 +23,32 @@ class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
 
+class BatchSpec(_Strict):
+    """``batch:`` on a step (F-BATCH-STEPS BATCH-STEPS-1): albums wait at the step and run
+    it together with albums of other runs, in chunks."""
+
+    idle_after: str = Field(
+        default="5m",
+        description="Start once nothing changed on the profile for this long, e.g. 5m, 30s, "
+        "0s (whole numbers with d, h, m or s)",
+    )
+    chunk: int | None = Field(
+        default=None, ge=1, description="Albums per run of the step; default: the CPU count"
+    )
+
+    @field_validator("idle_after")
+    @classmethod
+    def _duration(cls, value: str) -> str:
+        if not re.fullmatch(r"(\d+[dhms])+", value):
+            raise ValueError(f"idle_after {value!r} is not a duration like 0s, 30s, 5m or 1h")
+        return value
+
+    @property
+    def idle_seconds(self) -> int:
+        units = {"d": 86400, "h": 3600, "m": 60, "s": 1}
+        return sum(int(n) * units[u] for n, u in re.findall(r"(\d+)([dhms])", self.idle_after))
+
+
 class StepSpec(_Strict):
     """One entry of ``steps:`` (WORKFLOW-2, WORKFLOW-3)."""
 
@@ -38,6 +65,10 @@ class StepSpec(_Strict):
         "Ignored by steps that don't produce ChangeSets.",
     )
     on_error: Literal["stop", "skip", "continue"] = "stop"
+    batch: BatchSpec | None = Field(
+        default=None,
+        description="Run this step for parked albums of all runs together (F-BATCH-STEPS)",
+    )
 
 
 class VarDecl(_Strict):

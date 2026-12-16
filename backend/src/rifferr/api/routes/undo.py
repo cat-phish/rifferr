@@ -150,7 +150,7 @@ def reopen_steps(state: ServerState, job: Job, lane: Lane) -> list[str]:
 def reopen_problem(job: Job, lane: Lane) -> str | None:
     if job.state in ("queued", "running"):
         return f"the run is {job.state}; wait until it pauses or finishes"
-    if job.state not in ("waiting_review", "succeeded", "failed"):
+    if job.state not in ("waiting_review", "waiting_batch", "succeeded", "failed"):
         return f"the run is {job.state}"
     if lane.state not in ("waiting", "done", "rejected"):
         return f"the album is {lane.state}" + (

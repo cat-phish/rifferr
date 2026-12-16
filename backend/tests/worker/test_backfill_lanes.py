@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-import rifferr.appdb
+import rifferr.appdb_migrate
 from rifferr.appdb import AppLanes, migrate, migrations
 from rifferr.core.selection import Selection
 from tests.conftest import wf
@@ -25,7 +25,7 @@ async def h(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Ha
     """A worker on an app DB that doesn't have migration 028 yet."""
     before = migrations()[:27]
     with monkeypatch.context() as m:
-        m.setattr(rifferr.appdb, "migrations", lambda: before)
+        m.setattr(rifferr.appdb_migrate, "migrations", lambda: before)
         harness = Harness(tmp_path)
     async with serving(harness):
         yield harness

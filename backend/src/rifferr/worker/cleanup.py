@@ -17,7 +17,7 @@ from rifferr.core.workflow import (
 from rifferr.profile_store import WORKFLOWS_DIR
 
 #: Run states whose input another cleanup must leave alone (FILES-CLEANUP-7).
-ACTIVE_RUN_STATES = ("queued", "running", "waiting_review")
+ACTIVE_RUN_STATES = ("queued", "running", "waiting_review", "waiting_batch")
 
 
 def busy_folders(db: AppDB, profile: str, run_id: str | None) -> list[BusyFolder]:
