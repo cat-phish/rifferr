@@ -59,7 +59,9 @@ async def test_BATCH_STEPS_10_pressing_again_adds_albums_to_the_same_job(api: Ap
     again = await post(api, "/api/pipeline/batch", BODY)
     assert again.status_code == 202
     assert again.json()["job_id"] == r.json()["job_id"]  # -11: no second job
-    assert AppParks(api.state.db).run_now(r.json()["job_id"]) == {f"{first}/a1", f"{second}/a2"}
+    job = api.state.db.job(r.json()["job_id"])
+    assert job is not None
+    assert job.payload["run_now"] == [f"{first}/a1", f"{second}/a2"]
     batches = [j for j in api.state.db.jobs("main") if j.kind == "batch"]
     assert len(batches) == 1
 

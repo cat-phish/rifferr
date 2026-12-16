@@ -26,7 +26,7 @@ from rifferr.api.models import (
     WorkflowSummary,
 )
 from rifferr.api.state import ServerState, State, publish_profile_event
-from rifferr.appdb import AppWorkflowReviews
+from rifferr.appdb_reviews import AppWorkflowReviews
 from rifferr.beets_config import enabled_plugins
 from rifferr.core.profile import Profile, ProfileError, ProfileLoadError, env_backed_vars
 from rifferr.core.workflow import (

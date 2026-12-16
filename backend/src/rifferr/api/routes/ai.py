@@ -38,13 +38,8 @@ from rifferr.api.routes.workflows import (
     validate_result,
 )
 from rifferr.api.state import ServerState, State, publish_profile_event
-from rifferr.appdb import (
-    AppChoiceReviews,
-    AppWorkflowReviews,
-    ChoiceBusyError,
-    ChoiceResolvedError,
-    StoredWorkflowReview,
-)
+from rifferr.appdb import AppChoiceReviews, ChoiceBusyError, ChoiceResolvedError
+from rifferr.appdb_reviews import AppWorkflowReviews, StoredWorkflowReview
 from rifferr.core.ai import AINotConfiguredError
 from rifferr.core.choices import (
     GROUP_ASK_MAX,

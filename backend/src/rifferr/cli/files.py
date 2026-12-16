@@ -7,7 +7,8 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from rifferr.appdb import AppDB, AppWorkflowReviews
+from rifferr.appdb import AppDB
+from rifferr.appdb_reviews import AppWorkflowReviews
 from rifferr.beets_config import enabled_plugins, inspect_config
 from rifferr.core.profile import Profile, ProfileError, ProfileLoadError
 from rifferr.core.workflow import (

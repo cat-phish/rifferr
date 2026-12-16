@@ -10,7 +10,6 @@ import json
 import os
 import sqlite3
 from collections.abc import Collection, Iterable, Sequence
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -105,6 +104,8 @@ class Job(BaseModel):
     """The run's ``{{ run.input }}`` as given by its trigger (F-TRIGGERS)."""
     result: JsonValue = None
     """What a finished non-run job did (e.g. an undo's report)."""
+    next_step_index: int = 0
+    """Run and batch jobs: the index of the next step, for the claim order (-17)."""
 
     @property
     def run(self) -> str:
@@ -194,16 +195,22 @@ class AppDB:
         return job
 
     def submit_job(
-        self, profile: str, kind: JobKind, payload: dict[str, JsonValue], run_id: str | None
+        self,
+        profile: str,
+        kind: JobKind,
+        payload: dict[str, JsonValue],
+        run_id: str | None,
+        next_step_index: int = 0,
     ) -> Job:
-        """Queue a job that isn't a run (e.g. a review decision about one of its ChangeSets)."""
+        """Queue a job that isn't a run (e.g. a review decision about one of its ChangeSets).
+        A ``batch`` job is claimed like a run whose next step is ``next_step_index`` (-17)."""
         if kind == "run":
             raise ValueError("use submit() for runs")
         job_id = new_ulid()
         row = self._conn.execute(
-            "INSERT INTO jobs (id, profile, kind, run_id, state, payload, created_at)"
-            " VALUES (?, ?, ?, ?, 'queued', ?, ?) RETURNING *",
-            (job_id, profile, kind, run_id, json.dumps(payload), _now()),
+            "INSERT INTO jobs (id, profile, kind, run_id, state, payload, created_at,"
+            " next_step_index) VALUES (?, ?, ?, ?, 'queued', ?, ?, ?) RETURNING *",
+            (job_id, profile, kind, run_id, json.dumps(payload), _now(), next_step_index),
         ).fetchone()
         return _job(row)
 
@@ -218,9 +225,10 @@ class AppDB:
             "UPDATE jobs SET state = 'running', claimed_at = ? WHERE id = ("
             "  SELECT id FROM jobs WHERE profile = ? AND state = 'queued'"
             # UNDO-STEP-10: undo and reopen jobs first. WORKER-16: runs (and batch chunks,
-            # BATCH-STEPS-10) last, so one resume follows all queued decisions.
+            # BATCH-STEPS-10) last, so one resume follows all queued decisions; among them
+            # the earliest next step first, so albums reach a batch step together (-17).
             "  ORDER BY kind IN ('undo', 'reopen') DESC, kind NOT IN ('run', 'batch') DESC,"
-            " created_at, id LIMIT 1"
+            " next_step_index, created_at, id LIMIT 1"
             ") AND state = 'queued' RETURNING *",
             (_now(), profile),
         ).fetchone()
@@ -279,7 +287,7 @@ class AppDB:
             " WHERE run_id = ? AND kind = 'run' AND state = 'running'",
             (at, run_id),
         )
-        return cur.rowcount == 1
+        return self._indexed(run_id, cur.rowcount == 1)
 
     def requeue_if_released(self, run_id: str) -> bool:
         """Queue a waiting run once a lane of it is released (LANES-8): all of that lane's
@@ -307,7 +315,7 @@ class AppDB:
                 f" WHERE run_id = ? AND kind = 'run' AND state IN {SUSPENDED}",
                 (run_id,),
             )
-            return cur.rowcount == 1
+            return self._indexed(run_id, cur.rowcount == 1)
 
     def _released(self, run_id: str, holds: list[Hold]) -> bool:
         changesets = [h.ref for h in holds if h.kind == "changeset"]
@@ -351,7 +359,7 @@ class AppDB:
             " WHERE run_id = ? AND kind = 'run' AND state IN ('failed', 'succeeded')",
             (workflow_hash, json.dumps(payload), resume_after, run_id),
         )
-        return cur.rowcount == 1
+        return self._indexed(run_id, cur.rowcount == 1)
 
     def replace_workflow(
         self, run_id: str, payload: dict[str, JsonValue], workflow_hash: str
@@ -372,7 +380,46 @@ class AppDB:
             f" WHERE run_id = ? AND kind = 'run' AND state IN {SUSPENDED}",
             (run_id,),
         )
-        return cur.rowcount == 1
+        return self._indexed(run_id, cur.rowcount == 1)
+
+    def set_step_order(self, run_id: str, step_ids: list[str]) -> None:
+        """The run's step ids after calls are expanded, for its job's order (-17)."""
+        self._conn.execute(
+            "UPDATE jobs SET step_order = ? WHERE run_id = ? AND kind = 'run'",
+            (json.dumps(step_ids), run_id),
+        )
+
+    def step_index(self, run_id: str, step_id: str) -> int:
+        """The index of ``step_id`` in the run's step order; 0 if unknown (-17)."""
+        row = self._conn.execute(
+            "SELECT step_order FROM jobs WHERE run_id = ? AND kind = 'run'", (run_id,)
+        ).fetchone()
+        order: list[str] = json.loads(row["step_order"] or "[]") if row is not None else []
+        return order.index(step_id) if step_id in order else 0
+
+    def _indexed(self, run_id: str, queued: bool) -> bool:
+        """F-BATCH-STEPS BATCH-STEPS-17: a run job that was just queued gets the index of
+        its next step: the earliest position among its lanes that will run (active, or
+        waiting with every hold resolved). Returns ``queued``."""
+        if not queued:
+            return False
+        lanes = self._conn.execute(
+            "SELECT state, position, holds FROM run_lanes WHERE run_id = ?"
+            " AND state IN ('active', 'waiting') AND position IS NOT NULL",
+            (run_id,),
+        ).fetchall()
+        ready = [
+            lane["position"]
+            for lane in lanes
+            if lane["state"] == "active"
+            or self._released(run_id, [_hold(h) for h in json.loads(lane["holds"])])
+        ]
+        index = min((self.step_index(run_id, step) for step in ready), default=0)
+        self._conn.execute(
+            "UPDATE jobs SET next_step_index = ? WHERE run_id = ? AND kind = 'run'",
+            (index, run_id),
+        )
+        return True
 
     def finish_waiting(self, run_id: str, state: JobState, error: str | None = None) -> bool:
         """waiting_review -> a final state, once no lane waits any more (LANES-7, -9)."""
@@ -2629,72 +2676,6 @@ class AppPruneDecisions:
             self.release(decision)
             cancelled.append(decision.id)
         return cancelled
-
-
-@dataclass(frozen=True)
-class StoredWorkflowReview:
-    """One row of ``workflow_ai_reviews`` (F-AI-SAFETY-REVIEW). ``review`` is the task's
-    validated answer as JSON."""
-
-    profile: str
-    sha256: str
-    workflow: str
-    provider: str
-    model: str
-    review: dict[str, Any]
-    rejections: list[str]
-    created_at: str
-    inputs_sha256: str = ""
-    """Fingerprint of everything the review was sent (AI-SAFETY-REVIEW-14)."""
-
-
-class AppWorkflowReviews:
-    """The latest AI review of each workflow content hash, per profile. Unlike the AI
-    cache it never expires or prunes (AI-SAFETY-REVIEW-6, -9); trust never reads it."""
-
-    def __init__(self, db: AppDB) -> None:
-        self.db = db
-
-    @property
-    def _conn(self) -> sqlite3.Connection:
-        return self.db._conn  # pyright: ignore[reportPrivateUsage]
-
-    def put(self, r: StoredWorkflowReview) -> None:
-        self._conn.execute(
-            "INSERT OR REPLACE INTO workflow_ai_reviews (profile, sha256, workflow, provider,"
-            " model, review, rejections, created_at, inputs_sha256)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (
-                r.profile,
-                r.sha256,
-                r.workflow,
-                r.provider,
-                r.model,
-                json.dumps(r.review, ensure_ascii=False),
-                json.dumps(r.rejections, ensure_ascii=False),
-                r.created_at,
-                r.inputs_sha256,
-            ),
-        )
-
-    def get(self, profile: str, sha256: str) -> StoredWorkflowReview | None:
-        row = self._conn.execute(
-            "SELECT * FROM workflow_ai_reviews WHERE profile = ? AND sha256 = ?",
-            (profile, sha256),
-        ).fetchone()
-        if row is None:
-            return None
-        return StoredWorkflowReview(
-            profile=row["profile"],
-            sha256=row["sha256"],
-            workflow=row["workflow"],
-            provider=row["provider"],
-            model=row["model"],
-            review=json.loads(row["review"]),
-            rejections=json.loads(row["rejections"]),
-            created_at=row["created_at"],
-            inputs_sha256=row["inputs_sha256"],
-        )
 
 
 DecisionKind = Literal["changeset", "choice", "gate", "cover", "move", "import"]

@@ -15,7 +15,8 @@ import pytest
 
 from rifferr.api.app import ApiSettings
 from rifferr.api.security import token_file_path
-from rifferr.appdb import AppDB, AppWorkflowReviews, StoredWorkflowReview
+from rifferr.appdb import AppDB
+from rifferr.appdb_reviews import AppWorkflowReviews, StoredWorkflowReview
 from rifferr.cli.client import (
     ServerInfo,
     connect,

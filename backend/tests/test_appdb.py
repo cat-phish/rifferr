@@ -6,9 +6,10 @@ from pathlib import Path
 
 import pytest
 
-from rifferr.appdb import AppChangeSets, AppDB
+from rifferr.appdb import AppChangeSets, AppDB, AppLanes
 from rifferr.core.changeset import ChangeSet, ChangeSource, FieldChange, TargetChange, TargetRef
 from rifferr.engine import Event
+from rifferr.engine.lanes import Hold, Lane
 from rifferr.profile_store import app_db_path, data_root
 
 
@@ -238,3 +239,48 @@ def test_changesets_for_run_page_and_batch_decisions(tmp_path: Path) -> None:
     total_oob, empty = store.for_run_page("r1", offset=99, limit=10)
     assert total_oob == 5
     assert empty == []
+
+
+def _suspended_at(db: AppDB, steps: list[str], *lanes: tuple[str, str, list[Hold]]) -> str:
+    """A run job of ``steps`` suspended with lanes (key, position, holds)."""
+    job = db.submit("main", payload())  # type: ignore[arg-type]
+    while (claimed := db.claim_next("main")) is not None and claimed.id != job.id:
+        pass
+    db.set_step_order(job.run, steps)
+    AppLanes(db).save(job.run, [Lane(k, k, "waiting", pos, holds) for k, pos, holds in lanes])
+    assert db.suspend(job.run, steps[0], [], [])
+    return job.run
+
+
+def test_BATCH_STEPS_17_resume_index_is_the_earliest_resumed_lane(tmp_path: Path) -> None:
+    db = AppDB(tmp_path / "rifferr.db")
+    steps = ["a", "b", "c", "d"]
+    run = _suspended_at(
+        db,
+        steps,
+        ("x", "b", [Hold("cover", "held")]),  # still held: not resumed
+        ("y", "c", [Hold("cover", "done")]),
+        ("z", "d", [Hold("cover", "done")]),
+    )
+    AppLanes(db).resolve_hold(run, "done")
+    assert db.requeue_if_released(run)
+    job = db.job_for_run(run)
+    assert job is not None
+    assert job.next_step_index == 2
+
+
+def test_BATCH_STEPS_17_lowest_index_first_then_oldest(tmp_path: Path) -> None:
+    db = AppDB(tmp_path / "rifferr.db")
+    steps = ["a", "b", "c"]
+    late = _suspended_at(db, steps, ("x", "c", []))
+    early = _suspended_at(db, steps, ("y", "b", []))
+    assert db.requeue(late)
+    assert db.requeue(early)
+    fresh = db.submit("main", payload())  # type: ignore[arg-type]
+    batch = db.submit_job("main", "batch", {}, None, next_step_index=1)
+    decision = db.submit_job("main", "choice_apply", {}, late)
+    order = [j.run_id or j.id for j in (db.claim_next("main") for _ in range(5)) if j]
+    assert order == [decision.run_id, fresh.run_id, early, batch.id, late]
+    job = db.job(fresh.id)
+    assert job is not None
+    assert job.next_step_index == 0

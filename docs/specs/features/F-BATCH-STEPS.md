@@ -252,12 +252,12 @@ never sees runs; it sees a selection, as today.
   validate errors (-1, -2).
 - [x] Engine: park lanes with hold kind `batch`; run state `waiting_batch` and transitions;
   `run.waiting_batch`, no notification (-3 to -5).
-- [ ] Server: last-change time per profile; start rule; `batch` job kind; Run now endpoint
+- [x] Server: last-change time per profile; start rule; `batch` job kind; Run now endpoint
   (-8 to -11).
 - [x] Worker: run one chunk across runs; failed-chunk rerun; per-run passes, outputs, logs,
   journal; resolve holds (-12 to -15).
 - [x] Lanes leaving a batch: cancel, gone, send-back (-16).
-- [ ] Job order by next step index (-17).
+- [x] Job order by next step index (-17).
 - [ ] API + UI: pipeline batches, Pipeline stage, Review banner, `batch.*` events (-18, -19).
 - [ ] `main.yaml` replaygain move and `batch: {}`; `docs/coverage.md` (-20).
 - [ ] Regenerate schemas and the TS client; ADR-001 status to Accepted.

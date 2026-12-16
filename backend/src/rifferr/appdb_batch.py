@@ -12,7 +12,7 @@ from typing import Any
 
 from pydantic import JsonValue
 
-from rifferr.appdb import AppDB
+from rifferr.appdb import AppDB, Job
 from rifferr.engine.batch import Parked
 
 #: Rows whose lane still waits at the step with a batch hold.
@@ -89,14 +89,34 @@ class AppParks:
                 "UPDATE jobs SET payload = ? WHERE id = ?", (json.dumps(payload), job_id)
             )
 
-    def run_now(self, job_id: str) -> set[str]:
-        """The ``run/key`` lanes Run now covered for this ``batch`` job, read fresh: Run
-        now may add some while a chunk runs (BATCH-STEPS-10)."""
+    def profiles(self) -> list[str]:
+        """Profiles with parked lanes."""
+        rows = self._conn.execute(f"SELECT DISTINCT p.profile {_LIVE}").fetchall()
+        return [row["profile"] for row in rows]
+
+    def last_job(self, profile: str, workflow: str, step_id: str, group: str) -> Job | None:
+        """The newest ``batch`` job of one batch step and parameter group."""
         row = self._conn.execute(
-            "SELECT json_extract(payload, '$.run_now') AS lanes FROM jobs WHERE id = ?",
-            (job_id,),
+            "SELECT * FROM jobs WHERE profile = ? AND kind = 'batch'"
+            " AND json_extract(payload, '$.workflow') = ?"
+            " AND json_extract(payload, '$.step_id') = ?"
+            " AND json_extract(payload, '$.params_hash') = ?"
+            " ORDER BY created_at DESC, id DESC LIMIT 1",
+            (profile, workflow, step_id, group),
         ).fetchone()
-        return {str(x) for x in json.loads(row["lanes"] or "[]")} if row is not None else set()
+        return self.db.job(row["id"]) if row is not None else None
+
+    def job_mark(self) -> int:
+        """The newest job's row id, to find jobs a request queued (BATCH-STEPS-8)."""
+        row = self._conn.execute("SELECT COALESCE(MAX(rowid), 0) AS n FROM jobs").fetchone()
+        return int(row["n"])
+
+    def profiles_since(self, mark: int) -> set[str]:
+        """Profiles of the jobs queued after ``mark``."""
+        rows = self._conn.execute(
+            "SELECT DISTINCT profile FROM jobs WHERE rowid > ?", (mark,)
+        ).fetchall()
+        return {row["profile"] for row in rows}
 
 
 def _parked(row: sqlite3.Row) -> Parked:

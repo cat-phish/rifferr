@@ -27,6 +27,7 @@ from rifferr import __version__
 from rifferr.ai.cache import AppAICache
 from rifferr.ai.service import AIService
 from rifferr.api import errors
+from rifferr.api.batch_scheduler import BatchScheduler, ChangeTracker
 from rifferr.api.models import Health
 from rifferr.api.routes import (
     ai,
@@ -248,6 +249,8 @@ def create_api(settings: ApiSettings | None = None) -> FastAPI:
         await notifications.start()  # retries what a stopped server left pending
         supervisor.start()  # decides overdue review gates now and as deadlines pass
         app.state.rifferr = state
+        state.batches = BatchScheduler(db, supervisor.wake)  # F-BATCH-STEPS BATCH-STEPS-8
+        state.batches.start_loop()
         if settings.triggers:
             state.triggers = TriggerManager(
                 config_root=state.config_root,
@@ -265,6 +268,7 @@ def create_api(settings: ApiSettings | None = None) -> FastAPI:
         finally:
             if state.triggers is not None:  # TRIGGERS-25: before the supervisor
                 await state.triggers.stop()
+            await state.batches.stop()
             await previews.shutdown()
             await supervisor.shutdown()
             await notifications.stop()
@@ -284,6 +288,7 @@ def create_api(settings: ApiSettings | None = None) -> FastAPI:
         openapi_url="/openapi.json",
     )
     errors.install(app)
+    app.add_middleware(ChangeTracker)  # BATCH-STEPS-8: the last change per profile
     app.include_router(profiles.router)
     app.include_router(workflows.router)
     app.include_router(runs.router)

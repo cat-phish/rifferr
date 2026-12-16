@@ -74,7 +74,8 @@ async def run_batch_now(body: BatchNowBody, state: State) -> BatchNowOut:
             "batch_id": new_ulid(),
             "run_now": covered,
         }
-        job_ids.append(state.db.submit_job(body.profile, "batch", payload, None).id)
+        index = state.db.step_index(parked[0].run_id, body.step_id)  # BATCH-STEPS-17
+        job_ids.append(state.db.submit_job(body.profile, "batch", payload, None, index).id)
     await state.supervisor.wake(body.profile)
     return BatchNowOut(job_id=job_ids[0], job_ids=job_ids)
 

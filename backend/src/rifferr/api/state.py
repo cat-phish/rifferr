@@ -13,6 +13,7 @@ from fastapi import Depends, Request
 from pydantic import JsonValue
 
 from rifferr.ai.service import AIService
+from rifferr.api.batch_scheduler import BatchScheduler
 from rifferr.api.transcode import Transcodes
 from rifferr.appdb import AppDB
 from rifferr.covers.service import CoverService
@@ -150,6 +151,7 @@ class ServerState:
     covers: CoverService = field(default_factory=lambda: CoverService())
     transcodes: Transcodes = field(default_factory=lambda: Transcodes())  # REVIEW-AUDIO-10
     ai: AIService | None = None  # C-AI-CORE
+    batches: BatchScheduler | None = None  # F-BATCH-STEPS start rule
     keyring: KeyringStore = field(default_factory=lambda: SystemKeyring())  # F-SETTINGS
 
 

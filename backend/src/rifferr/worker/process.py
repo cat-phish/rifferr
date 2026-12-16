@@ -577,12 +577,13 @@ class Worker:
         )
         if resuming:
             engine.restore_steps(run, step_records(history))
+        self.db.set_step_order(job.run, [r.id for r in run.steps])  # BATCH-STEPS-17
         return run
 
     async def _run_batch(self, job: Job) -> None:
         """One chunk of a batch step across runs (F-BATCH-STEPS BATCH-STEPS-9, -12 to
-        -15), then a resume job for each of its runs. Albums that Run now covered and that
-        are still parked get the next chunk (-10)."""
+        -15), then a resume job for each of its runs. The server's start rule queues the
+        next chunk (-8, -9)."""
         p = job.payload
         where = (self.profile.name, str(p["workflow"]), str(p["step_id"]), str(p["params_hash"]))
         parked = self.parks.parked(*where)
@@ -617,10 +618,6 @@ class Worker:
             log.exception("batch %s failed", p.get("batch_id"))
             self._finish_job(job, "failed", f"internal error: {type(exc).__name__}: {exc}")
             return
-        covered = self.parks.run_now(job.id)
-        left = [x for x in self.parks.parked(*where) if f"{x.run_id}/{x.key}" in covered]
-        if left:  # shortcut: only Run now starts a later chunk until the start rule (PR 7)
-            self.db.submit_job(job.profile, "batch", {**p, "chunk": chunk.number + 1}, None)
         self._finish_job(job, "succeeded", result={"albums": len(chunk.lanes)})
 
     def _fail_unstarted(self, job: Job, error: str) -> None:

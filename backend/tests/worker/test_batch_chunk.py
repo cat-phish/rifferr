@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from rifferr.api.batch_scheduler import BatchScheduler
 from rifferr.appdb_batch import AppParks
 from rifferr.backends.base import RUN_MARKER
 from rifferr.worker.protocol import WorkerCommand
@@ -88,21 +89,24 @@ async def test_BATCH_STEPS_9_a_batch_job_runs_one_chunk_and_resumes_its_runs(
     assert AppParks(h.db).batches("main") == []
 
 
-async def test_BATCH_STEPS_7_chunks_are_oldest_first_and_run_now_continues(h: Harness) -> None:
+async def test_BATCH_STEPS_7_chunks_are_oldest_first(h: Harness) -> None:
     source = wf("{id: rg, uses: test.batch, batch: {chunk: 2}}", SEEN)
     await parked(h, RUNS[0], source, "A", "B")
     await parked(h, RUNS[1], source, "C")
-    covered = [f"{p.run_id}/{p.key}" for p in AppParks(h.db).parked("main", "t", "rg")]
-    batch_job(h, run_now=covered)
-    await h.until(lambda: all(state(h, r) == "succeeded" for r in RUNS))
+    batch_job(h)
+    await h.until(lambda: state(h, RUNS[0]) == "succeeded")
+    # The start rule queues the next chunk of the same batch (-9).
+    scheduler = BatchScheduler(h.db, h.supervisor.wake)
+    assert len(await scheduler.tick()) == 1
+    await h.until(lambda: state(h, RUNS[1]) == "succeeded")
     assert [c.run_ids for c in BatchSeenStep.calls] == [(RUNS[0],), (RUNS[1],)]
     finished = [
-        e.data["batch"]["chunk"]  # type: ignore[index, call-overload]
+        e.data["batch"]
         for r in RUNS
         for e in h.db.events_since(r, 0)
         if e.type == "run.step.finished" and e.step_id == "rg"
     ]
-    assert finished == [1, 2]
+    assert [(b["id"], b["chunk"]) for b in finished] == [("01BATCH", 1), ("01BATCH", 2)]  # type: ignore[index, call-overload]
 
 
 async def test_BATCH_STEPS_7_without_run_now_only_one_chunk_runs(h: Harness) -> None:

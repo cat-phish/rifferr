@@ -20,13 +20,18 @@ ALBUM_EDIT = "{id: comp, uses: test.propose, with: {set: {genre: Pop}}}"
 ITEM_EDIT = "{id: comp, uses: test.propose, with: {item_set: {title: New}}}"
 
 
+JOB_COLUMNS = next(m for m in migrations() if m[0] == 30)
+
+
 @pytest.fixture
 async def h(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Harness]:
-    """A worker on an app DB that doesn't have migration 028 yet."""
+    """A worker on an app DB that doesn't have migration 028 yet. Today's worker needs
+    the job columns of migration 030 (BATCH-STEPS-17), so they are added by hand."""
     before = migrations()[:27]
     with monkeypatch.context() as m:
         m.setattr(rifferr.appdb_migrate, "migrations", lambda: before)
         harness = Harness(tmp_path)
+    harness.db._conn.executescript(JOB_COLUMNS[2])  # pyright: ignore[reportPrivateUsage]
     async with serving(harness):
         yield harness
     harness.db.close()
@@ -42,7 +47,10 @@ async def suspended_before_lanes(h: Harness, held_step: str, *albums: str) -> No
 
 
 def upgrade(h: Harness) -> None:
-    migrate(h.db._conn)  # pyright: ignore[reportPrivateUsage]
+    rest = [m for m in migrations() if m != JOB_COLUMNS]
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(rifferr.appdb_migrate, "migrations", lambda: rest)
+        migrate(h.db._conn)  # pyright: ignore[reportPrivateUsage]
 
 
 def processed(h: Harness) -> list[str]:
