@@ -12,11 +12,11 @@ import contextlib
 import hashlib
 import traceback
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path, PurePath
-from typing import Any, Literal, Protocol, cast
+from typing import Any, Protocol, cast
 
 from pydantic import BaseModel, JsonValue
 from pydantic import ValidationError as PydanticValidationError
@@ -62,7 +62,7 @@ from rifferr.core.workflow import (
 )
 from rifferr.core.workflow.interpolation import substitute
 from rifferr.core.workflow.template_fields import interpolate_fields
-from rifferr.engine.batch import batch_ref, only_parked, park
+from rifferr.engine.batch import InMemoryParks, Parked, ParkStore, only_parked, park
 from rifferr.engine.changesets import (
     ChangeSetStore,
     EmitChange,
@@ -91,12 +91,14 @@ from rifferr.engine.lanes import (
     lane_json,
 )
 from rifferr.engine.moves import InMemoryMoveConflictStore, MoveConflictStore
+from rifferr.engine.policy import apply_policy, source_kind
 from rifferr.engine.prune import (
     InMemoryPruneStore,
     InMemoryRemovals,
     PruneDecisionStore,
     RemovalJournal,
 )
+from rifferr.engine.redact import redact_data
 from rifferr.engine.review import (
     GateStore,
     InMemoryGateStore,
@@ -152,7 +154,7 @@ class RunValidationError(Exception):
 Listener = Callable[[Event], None]
 
 
-class _RunState:
+class RunBook:
     """Engine-side bookkeeping for one run."""
 
     def __init__(
@@ -226,6 +228,7 @@ class Engine:
         changesets: ChangeSetStore | None = None,
         gates: GateStore | None = None,
         lanes: LaneStore | None = None,
+        parks: ParkStore | None = None,
         imports: ImportDecisionStore | None = None,
         cleanups: CleanupDecisionStore | None = None,
         covers: CoverReviewStore | None = None,
@@ -247,6 +250,7 @@ class Engine:
         self.cleanups: CleanupDecisionStore = cleanups or InMemoryCleanupStore()
         self.imports: ImportDecisionStore = imports or InMemoryImportStore()
         self.lanes: LaneStore = lanes or InMemoryLaneStore()
+        self.parks: ParkStore = parks or InMemoryParks()  # F-BATCH-STEPS
         self.sink = sink
         self.journal: Journal = journal or InMemoryJournal()
         self.changesets: ChangeSetStore = changesets or InMemoryChangeSetStore()
@@ -255,7 +259,7 @@ class Engine:
         self._new_id = new_id
         self.cancel_grace = cancel_grace
         self.runs: dict[str, Run] = {}
-        self._state: dict[str, _RunState] = {}
+        self._state: dict[str, RunBook] = {}
         self._listeners: list[Listener] = []
 
     # -- public API ----------------------------------------------------------
@@ -357,7 +361,7 @@ class Engine:
         )
         self.runs[run.id] = run
         run_supplied = frozenset(run_vars or {})
-        self._state[run.id] = _RunState(
+        self._state[run.id] = RunBook(
             run,
             wf,
             backend,
@@ -523,7 +527,7 @@ class Engine:
         run.transition(outcome)
         self._finish(run, state)
 
-    def _interrupted(self, run: Run, state: _RunState, at: str) -> None:
+    def _interrupted(self, run: Run, state: RunBook, at: str) -> None:
         """WORKER-14: stop before ``at``; lanes keep their places for the resume."""
         self.lanes.save(run.id, state.lanes.values())
         run.transition(RunState.queued)
@@ -545,7 +549,7 @@ class Engine:
                 return False
         return True
 
-    def _release_lanes(self, state: _RunState) -> None:
+    def _release_lanes(self, state: RunBook) -> None:
         """LANES-8: waiting lanes whose holds are all resolved become active again."""
         resolved = set(self.lanes.resolved_holds(state.run.id))
         for lane in state.lanes.values():
@@ -557,7 +561,7 @@ class Engine:
             if lane.state == "done":
                 self._emit_lane(state, "lane.finished", lane)
 
-    def _select_lanes(self, state: _RunState, selected: Mapping[str, str], nxt: str | None) -> None:
+    def _select_lanes(self, state: RunBook, selected: Mapping[str, str], nxt: str | None) -> None:
         """IN-PLACE-3: each album a ``selects`` step picked becomes a lane at the next step."""
         for album_id, album_label in selected.items():
             if album_id in state.lanes:
@@ -569,7 +573,7 @@ class Engine:
                 self._emit_lane(state, "lane.finished", lane)
         self.lanes.save(state.run.id, state.lanes.values())
 
-    def _discover(self, state: _RunState, step_id: str) -> None:
+    def _discover(self, state: RunBook, step_id: str) -> None:
         """LANES-1 new lanes for run albums without one; LANES-12 lanes whose album is gone.
         An in-place run's albums are its lanes: it gets no lanes beyond the selected ones."""
         run = state.run
@@ -599,7 +603,7 @@ class Engine:
 
     def _advance(
         self,
-        state: _RunState,
+        state: RunBook,
         spec: StepSpec,
         record: StepRecord,
         pass_lanes: list[Lane],
@@ -635,19 +639,19 @@ class Engine:
                 self._end_lane(state, lane, "done")
         self.lanes.save(state.run.id, state.lanes.values())
 
-    def _end_lane(self, state: _RunState, lane: Lane, final: LaneState) -> None:
+    def _end_lane(self, state: RunBook, lane: Lane, final: LaneState) -> None:
         lane.state = final
         lane.position = None
         lane.holds = []
         self._emit_lane(state, "lane.finished", lane)
 
-    def _cancel_lanes(self, state: _RunState) -> None:
+    def _cancel_lanes(self, state: RunBook) -> None:
         for lane in state.lanes.values():
             if not lane.final:
                 self._end_lane(state, lane, "cancelled")
         self.lanes.save(state.run.id, state.lanes.values())
 
-    def _report_settings_change(self, state: _RunState) -> None:
+    def _report_settings_change(self, state: RunBook) -> None:
         """SETTINGS-9: say which settings sections changed since the previous job."""
         now, before = state.settings, state.previous_settings
         if now is None or before is None:
@@ -661,11 +665,11 @@ class Engine:
                 {"sections": cast(list[JsonValue], changed)},
             )
 
-    def _emit_lane(self, state: _RunState, type: str, lane: Lane) -> None:
+    def _emit_lane(self, state: RunBook, type: str, lane: Lane) -> None:
         self._emit(state.run, type, None, lane_json(lane))
 
     def _hold(
-        self, state: _RunState, key: str, kind: str, ref: str, label: str | None = None
+        self, state: RunBook, key: str, kind: str, ref: str, label: str | None = None
     ) -> None:
         if kind not in (
             "changeset",
@@ -682,7 +686,7 @@ class Engine:
         if label is not None:
             state.lane_labels[key] = label
 
-    def _hold_pass(self, state: _RunState, kind: str, ref: str, label: str) -> None:
+    def _hold_pass(self, state: RunBook, kind: str, ref: str, label: str) -> None:
         """LANES-16: every lane of the pass waits on ``ref``; without lanes, a new one."""
         lanes = [lane for lane in state.pass_lanes if not lane.final]
         if not lanes:
@@ -691,7 +695,7 @@ class Engine:
         for lane in lanes:
             self._hold(state, lane.key, kind, ref)
 
-    def _request_cleanup(self, state: _RunState, spec: StepSpec, request: CleanupRequest) -> str:
+    def _request_cleanup(self, state: RunBook, spec: StepSpec, request: CleanupRequest) -> str:
         run = state.run
         now = self.clock.now()
         decision = CleanupDecision(
@@ -718,10 +722,10 @@ class Engine:
         }
         if decision.deadline is not None:
             data["deadline"] = decision.deadline.isoformat()
-        self._emit(run, "cleanup.requested", spec.id, _redact(data, state.redactor))
+        self._emit(run, "cleanup.requested", spec.id, redact_data(data, state.redactor))
         return decision.id
 
-    def _request_prune(self, state: _RunState, spec: StepSpec, request: PruneRequest) -> str:
+    def _request_prune(self, state: RunBook, spec: StepSpec, request: PruneRequest) -> str:
         """LIBRARY-PRUNE-3: store the decision and hold the pass until it is decided."""
         run = state.run
         decision = PruneDecision(
@@ -743,7 +747,7 @@ class Engine:
         )
         return decision.id
 
-    def _request_cover(self, state: _RunState, spec: StepSpec, request: CoverRequest) -> str:
+    def _request_cover(self, state: RunBook, spec: StepSpec, request: CoverRequest) -> str:
         """COVERS-SEARCH-14: store the review and hold only that album's lane."""
         run = state.run
         review = CoverReview(
@@ -772,7 +776,7 @@ class Engine:
         self._emit(run, "cover.requested", spec.id, data)
         return review.id
 
-    def _request_choice(self, state: _RunState, spec: StepSpec, request: ChoiceRequest) -> str:
+    def _request_choice(self, state: RunBook, spec: StepSpec, request: ChoiceRequest) -> str:
         """TAGS-CHOOSE-3: store the review and hold only that album's lane."""
         review = ChoiceReview(
             id=new_ulid(),
@@ -830,7 +834,7 @@ class Engine:
         return review.id
 
     def _request_move_conflict(
-        self, state: _RunState, spec: StepSpec, plan: MovePlan, settings: MoveSettings
+        self, state: RunBook, spec: StepSpec, plan: MovePlan, settings: MoveSettings
     ) -> str:
         """LIBRARY-MOVE-5a: store the conflict and hold only that album's lane."""
         run = state.run
@@ -855,7 +859,7 @@ class Engine:
             "label": conflict.label,
             "conflicts": list(conflict.conflicts),
         }
-        self._emit(run, "move.requested", spec.id, _redact(data, state.redactor))
+        self._emit(run, "move.requested", spec.id, redact_data(data, state.redactor))
         return conflict.id
 
     def rename_lane(self, run_id: str, old: str, new: str) -> None:
@@ -863,22 +867,42 @@ class Engine:
         self.lanes.rename(run_id, old, new)
 
     def _park(
-        self, state: _RunState, spec: StepSpec, pass_lanes: list[Lane], nxt: str | None
+        self, state: RunBook, spec: StepSpec, pass_lanes: list[Lane], nxt: str | None
     ) -> None:
-        """BATCH-STEPS-3: lanes the step's ``when:`` matches wait at it; the others skip it."""
-        selection = self._selection(state, spec, pass_lanes)
+        """BATCH-STEPS-3: lanes the step's ``when:`` matches wait at it; the others skip it.
+        Each parked lane keeps the step's ``with:`` and ``when:`` as this run resolved them (-6)."""
+        run, state.pass_lanes = state.run, pass_lanes
+        try:
+            selection = self._selection(state, spec, pass_lanes)
+            params = self._prepare_params(state, spec).model_dump(mode="json")
+        except StepFailure as exc:  # e.g. a bad {{ }}: the lanes fail here, as in a pass
+            self._emit(run, "run.step.log", spec.id, {"stream": "error", "line": str(exc)})
+            for lane in pass_lanes:
+                lane.steps[spec.id] = "failed"
+                self._end_lane(state, lane, "failed")
+            return
         matched = (
             {a.id for a in state.backend.query(selection)} if selection.album_ids else set[str]()
         )
-        ref = batch_ref(state.run.workflow, spec.id)
-        parked, skipped = park(pass_lanes, matched, ref, spec.id, nxt)
+        where = Parked(
+            run.id,
+            "",
+            run.profile,
+            run.workflow,
+            spec.id,
+            params,
+            selection.query,
+            self.clock.now(),
+        )
+        parked, skipped = park(pass_lanes, matched, where, nxt)
+        self.parks.park(replace(where, key=lane.key) for lane in parked)
         for lane in parked:
             self._emit_lane(state, "lane.waiting", lane)
         for lane in skipped if nxt is None else []:
             self._end_lane(state, lane, "done")
-        self.lanes.save(state.run.id, state.lanes.values())
+        self.lanes.save(run.id, state.lanes.values())
 
-    def _suspend(self, run: Run, state: _RunState) -> None:
+    def _suspend(self, run: Run, state: RunBook) -> None:
         waiting = [lane for lane in state.lanes.values() if lane.state == "waiting"]
         batch = only_parked(waiting)  # BATCH-STEPS-4: no person needed
         holds = [h.ref for lane in waiting for h in lane.holds if h.kind == "changeset"]
@@ -905,7 +929,7 @@ class Engine:
     # -- steps ---------------------------------------------------------------
 
     async def _execute_step(
-        self, state: _RunState, spec: StepSpec, record: StepRecord, pass_lanes: list[Lane]
+        self, state: RunBook, spec: StepSpec, record: StepRecord, pass_lanes: list[Lane]
     ) -> _PassResult:
         """Run one pass of a step over ``pass_lanes`` (LANES-3)."""
         run = state.run
@@ -931,83 +955,7 @@ class Engine:
             params = self._prepare_params(state, spec)
             step_type = self.registry.step_type(spec.uses)
             assert step_type is not None, "validated before the run was created"
-            ctx = StepContext(
-                run_id=run.id,
-                step=spec,
-                params=params,
-                backend=state.backend,
-                selection=selection,
-                emit=lambda type, data: self._emit_from_step(state, spec.id, type, data),
-                is_cancelled=state.cancel.is_set,
-                profile=run.profile,
-                vars=run.vars,
-                run_input=run.input,
-                work_dir=state.work_dir,
-                trusted=run.trusted,
-                secrets=state.secrets,
-                on_secret=state.redactor.add,
-                redact=state.redactor.redact,
-                propose=lambda proposal, current, snapshots, ai_input, now, context: self._propose(
-                    state,
-                    spec,
-                    proposal,
-                    current,
-                    snapshots,
-                    ai_input,
-                    apply_now=now,
-                    context=context,
-                ),
-                propose_files=lambda plan, stamp, snapshots, show, extras: self._propose_files(
-                    state, spec, plan, stamp, snapshots, show, extras
-                ),
-                profile_dir=state.profile_dir,
-                interpolate=lambda value: self._interpolate_text(state, in_call_scope(spec, value)),
-                interpolate_template=lambda value: self._interpolate_template_text(
-                    state, in_call_scope(spec, value)
-                ),
-                open_gate=lambda requests, options, snapshots: self._open_gate(
-                    state, spec, requests, options, snapshots
-                ),
-                on_hold=lambda key, kind, ref, label: self._hold(state, key, kind, ref, label),
-                request_import=lambda question, options: self._request_import(
-                    state, spec, question, options
-                ),
-                notify=(
-                    (lambda targets, n: self._notify(state, spec.id, targets, n))
-                    if state.notify is not None
-                    else None
-                ),
-                notify_targets=state.notify.names() if state.notify is not None else (),
-                base_url=state.notify.base_url if state.notify is not None else None,
-                profile_settings=state.profile_settings,
-                busy_folders=state.busy,
-                busy_albums=lambda: self.lanes.busy(run.id),
-                open_albums=lambda: self.lanes.open_albums(run.id),
-                seen_albums=lambda: self.lanes.seen(run.id),
-                watched_folders=state.watched,
-                imported_folder=state.imported,
-                request_cleanup=lambda request: self._request_cleanup(state, spec, request),
-                request_cover=lambda request: self._request_cover(state, spec, request),
-                request_choice=lambda request: self._request_choice(state, spec, request),
-                request_move_conflict=lambda plan, settings: self._request_move_conflict(
-                    state, spec, plan, settings
-                ),
-                hold_pass=lambda kind, ref, label: self._hold_pass(state, kind, ref, label),
-                request_prune=lambda request: self._request_prune(state, spec, request),
-                removals=self.removals,
-                ai=self.ai,
-                ai_emit=lambda type_, data: self._emit_from_step(state, spec.id, type_, data),
-                workflow=state.run.workflow,
-                other_steps=lambda uses: self._other_steps(state, uses),
-                pending_variant_renames=lambda album_id, move_step_id, all_runs: (
-                    self.choices.pending_variant_renames(
-                        run.profile,
-                        run_id=None if all_runs else run.id,
-                        album_id=album_id,
-                        move_step_id=move_step_id,
-                    )
-                ),
-            )
+            ctx = self._context(state, spec, params, selection)
             result = await self._run_cancellable(state, step_type.run(ctx))
             if state.cancel.is_set():
                 record.status = "cancelled"
@@ -1031,7 +979,7 @@ class Engine:
                 state.run,
                 "run.step.log",
                 spec.id,
-                _redact({"stream": "error", "line": format_trace(exc)}, state.redactor),
+                redact_data({"stream": "error", "line": format_trace(exc)}, state.redactor),
             )
         selected: dict[str, str] | None = None
         if (
@@ -1076,13 +1024,96 @@ class Engine:
             data["error"] = state.redactor.redact(record.error)
         if refused:
             data["refused"] = True  # e.g. needs trust; lets clients give a hint (CLI-10)
-        self._emit(run, "run.step.finished", spec.id, _redact(data, state.redactor))
+        self._emit(run, "run.step.finished", spec.id, redact_data(data, state.redactor))
         # A failure with no target ends the pass; under stop it ends the run (LANES-10).
         no_target = record.status == "failed" and record.error is not None
         stop_run = refused or (no_target and spec.on_error == "stop")
         return _PassResult(stop_run=stop_run, failed_albums=failed_albums, selected=selected)
 
-    def _selection(self, state: _RunState, spec: StepSpec, pass_lanes: list[Lane]) -> Selection:
+    def _context(
+        self, state: RunBook, spec: StepSpec, params: BaseModel, selection: Selection
+    ) -> StepContext:
+        """What a pass of ``spec`` runs with (RUN-4)."""
+        run = state.run
+        return StepContext(
+            run_id=run.id,
+            step=spec,
+            params=params,
+            backend=state.backend,
+            selection=selection,
+            emit=lambda type, data: self._emit_from_step(state, spec.id, type, data),
+            is_cancelled=state.cancel.is_set,
+            profile=run.profile,
+            vars=run.vars,
+            run_input=run.input,
+            work_dir=state.work_dir,
+            trusted=run.trusted,
+            secrets=state.secrets,
+            on_secret=state.redactor.add,
+            redact=state.redactor.redact,
+            propose=lambda proposal, current, snapshots, ai_input, now, context: self._propose(
+                state,
+                spec,
+                proposal,
+                current,
+                snapshots,
+                ai_input,
+                apply_now=now,
+                context=context,
+            ),
+            propose_files=lambda plan, stamp, snapshots, show, extras: self._propose_files(
+                state, spec, plan, stamp, snapshots, show, extras
+            ),
+            profile_dir=state.profile_dir,
+            interpolate=lambda value: self._interpolate_text(state, in_call_scope(spec, value)),
+            interpolate_template=lambda value: self._interpolate_template_text(
+                state, in_call_scope(spec, value)
+            ),
+            open_gate=lambda requests, options, snapshots: self._open_gate(
+                state, spec, requests, options, snapshots
+            ),
+            on_hold=lambda key, kind, ref, label: self._hold(state, key, kind, ref, label),
+            request_import=lambda question, options: self._request_import(
+                state, spec, question, options
+            ),
+            notify=(
+                (lambda targets, n: self._notify(state, spec.id, targets, n))
+                if state.notify is not None
+                else None
+            ),
+            notify_targets=state.notify.names() if state.notify is not None else (),
+            base_url=state.notify.base_url if state.notify is not None else None,
+            profile_settings=state.profile_settings,
+            busy_folders=state.busy,
+            busy_albums=lambda: self.lanes.busy(run.id),
+            open_albums=lambda: self.lanes.open_albums(run.id),
+            seen_albums=lambda: self.lanes.seen(run.id),
+            watched_folders=state.watched,
+            imported_folder=state.imported,
+            request_cleanup=lambda request: self._request_cleanup(state, spec, request),
+            request_cover=lambda request: self._request_cover(state, spec, request),
+            request_choice=lambda request: self._request_choice(state, spec, request),
+            request_move_conflict=lambda plan, settings: self._request_move_conflict(
+                state, spec, plan, settings
+            ),
+            hold_pass=lambda kind, ref, label: self._hold_pass(state, kind, ref, label),
+            request_prune=lambda request: self._request_prune(state, spec, request),
+            removals=self.removals,
+            ai=self.ai,
+            ai_emit=lambda type_, data: self._emit_from_step(state, spec.id, type_, data),
+            workflow=state.run.workflow,
+            other_steps=lambda uses: self._other_steps(state, uses),
+            pending_variant_renames=lambda album_id, move_step_id, all_runs: (
+                self.choices.pending_variant_renames(
+                    run.profile,
+                    run_id=None if all_runs else run.id,
+                    album_id=album_id,
+                    move_step_id=move_step_id,
+                )
+            ),
+        )
+
+    def _selection(self, state: RunBook, spec: StepSpec, pass_lanes: list[Lane]) -> Selection:
         """The step's albums: this pass's lanes, narrowed by the ``when`` of every call
         around a called step (SUBWORKFLOW-7)."""
         run = state.run
@@ -1100,7 +1131,7 @@ class Engine:
         query = self._interpolate_text(state, spec.when) if spec.when else ""  # WORKFLOW-8
         return Selection(query=query, run_id=run_id, album_ids=album_ids)
 
-    async def _run_cancellable(self, state: _RunState, coro: Any) -> Any:
+    async def _run_cancellable(self, state: RunBook, coro: Any) -> Any:
         task: asyncio.Task[Any] = asyncio.ensure_future(coro)
         cancel_wait = asyncio.ensure_future(state.cancel.wait())
         try:
@@ -1118,7 +1149,7 @@ class Engine:
             cancel_wait.cancel()
 
     @staticmethod
-    def _interpolation_context(state: _RunState) -> InterpolationContext:
+    def _interpolation_context(state: RunBook) -> InterpolationContext:
         """``{{ steps.<id>.<key> }}`` comes from the latest pass of that step that
         included this pass's lanes (LANES-4)."""
         run = state.run
@@ -1140,13 +1171,13 @@ class Engine:
             steps=outputs,
         )
 
-    def _interpolate_text(self, state: _RunState, value: str) -> str:
+    def _interpolate_text(self, state: RunBook, value: str) -> str:
         try:
             return interpolate(value, self._interpolation_context(state))
         except InterpolationError as exc:
             raise StepFailure(str(exc)) from exc
 
-    def _interpolate_template(self, state: _RunState, ctx: InterpolationContext, value: str) -> str:
+    def _interpolate_template(self, state: RunBook, ctx: InterpolationContext, value: str) -> str:
         """``{{ }}`` for text the backend then evaluates as a template (SEC-22): values
         from outside the workflow (run fields, run-supplied vars, step outputs) are
         escaped so the backend reads them as literal text. Workflow and profile values
@@ -1163,13 +1194,13 @@ class Engine:
 
         return substitute(value, resolve)
 
-    def _interpolate_template_text(self, state: _RunState, value: str) -> str:
+    def _interpolate_template_text(self, state: RunBook, value: str) -> str:
         try:
             return self._interpolate_template(state, self._interpolation_context(state), value)
         except InterpolationError as exc:
             raise StepFailure(str(exc)) from exc
 
-    def _other_steps(self, state: _RunState, uses: str) -> dict[str, BaseModel]:
+    def _other_steps(self, state: RunBook, uses: str) -> dict[str, BaseModel]:
         """``ctx.other_steps``: top-level steps of one type, their ``with:`` resolved."""
         out: dict[str, BaseModel] = {}
         for spec in state.workflow.steps:
@@ -1181,7 +1212,7 @@ class Engine:
                 continue
         return out
 
-    def _prepare_params(self, state: _RunState, spec: StepSpec) -> BaseModel:
+    def _prepare_params(self, state: RunBook, spec: StepSpec) -> BaseModel:
         ctx = self._interpolation_context(state)
         step_type = self.registry.step_type(spec.uses)
         assert step_type is not None
@@ -1209,7 +1240,7 @@ class Engine:
 
     def _propose(
         self,
-        state: _RunState,
+        state: RunBook,
         spec: StepSpec,
         proposal: ChangeSetProposal,
         current: TargetRef | None,
@@ -1223,7 +1254,7 @@ class Engine:
         step_type = self.registry.step_type(spec.uses)
         # AI-sourced ChangeSets always wait for review (non-negotiable 4)
         force_review = bool(getattr(step_type, "force_review", False)) or ai_input is not None
-        source = ChangeSource(kind=_source_kind(step_type), name=spec.uses)
+        source = ChangeSource(kind=source_kind(step_type), name=spec.uses)
 
         def make(targets: Any, rationale: str | None) -> ChangeSet:
             cs = new_changeset(
@@ -1278,7 +1309,7 @@ class Engine:
 
     def _propose_files(
         self,
-        state: _RunState,
+        state: RunBook,
         spec: StepSpec,
         plan: MovePlan,
         stamp: Stamp | None,
@@ -1365,7 +1396,7 @@ class Engine:
 
     def _open_gate(
         self,
-        state: _RunState,
+        state: RunBook,
         spec: StepSpec,
         requests: list[GateRequest],
         options: GateOptions,
@@ -1424,7 +1455,7 @@ class Engine:
     # -- import decisions (F-IMPORT-UI) -------------------------------------------
 
     def _request_import(
-        self, state: _RunState, spec: StepSpec, question: ImportQuestion, options: ImportOptions
+        self, state: RunBook, spec: StepSpec, question: ImportQuestion, options: ImportOptions
     ) -> str:
         run = state.run
         now = self.clock.now()
@@ -1459,11 +1490,11 @@ class Engine:
         }
         if decision.deadline is not None:
             data["deadline"] = decision.deadline.isoformat()
-        self._emit(run, "import.requested", spec.id, _redact(data, state.redactor))
+        self._emit(run, "import.requested", spec.id, redact_data(data, state.redactor))
         return decision.id
 
     async def _notify(
-        self, state: _RunState, step_id: str, targets: list[str] | None, n: Notification
+        self, state: RunBook, step_id: str, targets: list[str] | None, n: Notification
     ) -> list[SendResult]:
         """``ctx.notify`` (S-NOTIFY NOTIFY-4, -12): send to each target at once and emit
         the outcome of each."""
@@ -1483,13 +1514,13 @@ class Engine:
         return list(results)
 
     def _change_emitter(
-        self, state: _RunState, step_id: str
+        self, state: RunBook, step_id: str
     ) -> Callable[[str, dict[str, JsonValue]], None]:
         return lambda type, data: self._emit(
-            state.run, type, step_id, _redact(data, state.redactor)
+            state.run, type, step_id, redact_data(data, state.redactor)
         )
 
-    def _log_outcome(self, state: _RunState, step_id: str, entry: JournalEntry | None) -> None:
+    def _log_outcome(self, state: RunBook, step_id: str, entry: JournalEntry | None) -> None:
         """Write failures go to the run log too (CHANGESET-10)."""
         for failure in entry.write_failures if entry is not None else []:
             self._emit(
@@ -1506,9 +1537,9 @@ class Engine:
     # -- events --------------------------------------------------------------
 
     def _emit_from_step(
-        self, state: _RunState, step_id: str, type: str, data: dict[str, JsonValue]
+        self, state: RunBook, step_id: str, type: str, data: dict[str, JsonValue]
     ) -> None:
-        self._emit(state.run, type, step_id, _redact(data, state.redactor))
+        self._emit(state.run, type, step_id, redact_data(data, state.redactor))
 
     def _emit(self, run: Run, type: str, step_id: str | None, data: dict[str, JsonValue]) -> None:
         run.last_seq += 1
@@ -1524,7 +1555,7 @@ class Engine:
         for listener in self._listeners:
             listener(event)
 
-    def _finish(self, run: Run, state: _RunState) -> None:
+    def _finish(self, run: Run, state: RunBook) -> None:
         run.finished_at = self.clock.now()
         data: dict[str, JsonValue] = {"status": run.state.value}
         if state.retried:  # LANE-RETRY-3
@@ -1532,41 +1563,4 @@ class Engine:
         self._emit(run, "run.finished", None, data)
 
 
-def _redact(value: Any, redactor: Redactor) -> Any:
-    if isinstance(value, str):
-        return redactor.redact(value)
-    if isinstance(value, dict):
-        items = cast(dict[str, Any], value).items()
-        return {k: _redact(v, redactor) for k, v in items}
-    if isinstance(value, list):
-        return [_redact(v, redactor) for v in cast(list[Any], value)]
-    return value
-
-
 __all__ = ["Clock", "Engine", "RunValidationError", "Scalar", "SystemClock"]
-
-
-def may_wait(spec: StepSpec, step_type: object) -> bool:
-    """Whether the step can put something in the review queue (the step type's
-    ``waits``; UI-REFRESH-13). A type without ``waits`` never does."""
-    waits = getattr(step_type, "waits", None)
-    if waits == "always":
-        return True
-    if waits != "apply":
-        return False
-    return bool(getattr(step_type, "force_review", False)) or (
-        apply_policy(spec, step_type) == "review"
-    )
-
-
-def apply_policy(spec: StepSpec, step_type: object) -> str:
-    """The step's ``apply``, or its type's ``default_apply`` when the workflow doesn't
-    say (CHANGESET-6; ``covers.search`` defaults to ``auto``, COVERS-SEARCH-15)."""
-    if "apply" in spec.model_fields_set:
-        return spec.apply
-    return str(getattr(step_type, "default_apply", spec.apply))
-
-
-def _source_kind(step_type: object) -> Literal["step", "ai"]:
-    """``ai`` for a step type that declares ``source_kind = "ai"`` (CHANGESET-1)."""
-    return "ai" if getattr(step_type, "source_kind", "step") == "ai" else "step"

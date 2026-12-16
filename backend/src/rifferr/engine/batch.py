@@ -8,12 +8,17 @@ all runs at that step. The others skip the step and go on in the same pass.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 from collections.abc import Iterable, Mapping
-from typing import Any, Final
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any, Final, Protocol
 
 from pydantic import JsonValue
 
+from rifferr.core.workflow import Workflow
 from rifferr.engine.lanes import Hold, Lane
 
 BATCH_HOLD: Final = "batch"
@@ -36,16 +41,64 @@ def default_chunk() -> int:
     return count or os.cpu_count() or 1
 
 
+def chunk_size(workflow: Workflow, step_id: str) -> int:
+    """The step's ``batch.chunk``, else ``default_chunk()`` (BATCH-STEPS-1, -7)."""
+    spec = next((s for s in workflow.steps if s.id == step_id), None)
+    size = spec.batch.chunk if spec is not None and spec.batch is not None else None
+    return size or default_chunk()
+
+
 def batch_ref(workflow: str, step_id: str) -> str:
     """The ref of a parked lane's hold: ``<workflow>:<step_id>`` (BATCH-STEPS-3)."""
     return f"{workflow}:{step_id}"
 
 
+@dataclass(frozen=True)
+class Parked:
+    """Where a parked lane's batch is (BATCH-STEPS-6, -7): the step's ``with:`` and ``when:``
+    as its run resolved them, kept from parking until the chunk runs them."""
+
+    run_id: str
+    key: str
+    """The lane's key (album id)."""
+    profile: str
+    workflow: str
+    step_id: str
+    params: dict[str, JsonValue]
+    """The step's ``with:`` after ``{{ }}`` interpolation, validated (``model_dump``)."""
+    query: str
+    """The step's ``when:`` after interpolation."""
+    parked_at: datetime
+
+    @property
+    def params_hash(self) -> str:
+        """Lanes of one step with the same hash run in the same batch (BATCH-STEPS-6)."""
+        text = json.dumps({"with": self.params, "when": self.query}, sort_keys=True)
+        return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+class ParkStore(Protocol):
+    """Where parked lanes' batches are kept (the app DB's ``batch_parks``)."""
+
+    def park(self, parked: Iterable[Parked]) -> None: ...
+
+
+@dataclass
+class InMemoryParks:
+    by_lane: dict[tuple[str, str], Parked] = field(default_factory=dict[tuple[str, str], Parked])
+
+    def park(self, parked: Iterable[Parked]) -> None:
+        for p in parked:
+            self.by_lane[(p.run_id, p.key)] = p
+
+
 def park(
-    lanes: Iterable[Lane], matched: set[str], ref: str, step_id: str, nxt: str | None
+    lanes: Iterable[Lane], matched: set[str], where: Parked, nxt: str | None
 ) -> tuple[list[Lane], list[Lane]]:
     """Park the lanes whose album ``matched`` the step's ``when:`` (they wait at
-    ``step_id``); the others skip the step and move to ``nxt``. Returns (parked, skipped)."""
+    ``where.step_id``); the others skip the step and move to ``nxt``. Returns (parked,
+    skipped)."""
+    ref, step_id = batch_ref(where.workflow, where.step_id), where.step_id
     parked: list[Lane] = []
     skipped: list[Lane] = []
     for lane in lanes:

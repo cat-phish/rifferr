@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from rifferr.core.workflow.models import StepSpec
-from rifferr.engine.executor import may_wait
+from rifferr.engine.policy import may_wait
 
 
 class _Type:

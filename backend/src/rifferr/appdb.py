@@ -78,6 +78,7 @@ JobKind = Literal[
     "library_remove",
     "library_promote",
     "reopen",
+    "batch",  # F-BATCH-STEPS BATCH-STEPS-9
 ]
 
 #: ChangeSet states that still hold a suspended run (CHANGESET-7).
@@ -216,10 +217,10 @@ class AppDB:
         row = self._conn.execute(
             "UPDATE jobs SET state = 'running', claimed_at = ? WHERE id = ("
             "  SELECT id FROM jobs WHERE profile = ? AND state = 'queued'"
-            # UNDO-STEP-10: undo and reopen jobs go before everything else queued.
-            # WORKER-16: runs last, so one resume follows all queued decisions.
-            "  ORDER BY kind IN ('undo', 'reopen') DESC, kind != 'run' DESC, created_at, id"
-            "  LIMIT 1"
+            # UNDO-STEP-10: undo and reopen jobs first. WORKER-16: runs (and batch chunks,
+            # BATCH-STEPS-10) last, so one resume follows all queued decisions.
+            "  ORDER BY kind IN ('undo', 'reopen') DESC, kind NOT IN ('run', 'batch') DESC,"
+            " created_at, id LIMIT 1"
             ") AND state = 'queued' RETURNING *",
             (_now(), profile),
         ).fetchone()
@@ -383,8 +384,7 @@ class AppDB:
         return cur.rowcount == 1
 
     def set_waiting(self, run_id: str, state: JobState) -> bool:
-        """A waiting run's job becomes ``waiting_review`` or ``waiting_batch`` after lanes
-        changed outside the engine (F-BATCH-STEPS BATCH-STEPS-4)."""
+        """Set a waiting run job's state after its lanes changed (BATCH-STEPS-4)."""
         cur = self._conn.execute(
             "UPDATE jobs SET state = ? WHERE run_id = ? AND kind = 'run'"
             f" AND state IN {SUSPENDED} AND state != ?",

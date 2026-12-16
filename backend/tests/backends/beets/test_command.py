@@ -42,6 +42,12 @@ def test_BACKEND_14_beets_cli_is_python_m_beets_with_the_query_last(beets_env: B
     assert not read_only.capabilities.cli
 
 
+def test_BATCH_STEPS_12_one_query_term_for_several_runs(beets_env: BeetsEnv) -> None:
+    other = "01RUNBEETSCOMMAND000000002"
+    argv = beets_env.backend().cli_command("replaygain", ["-a"], Selection(run_ids=(RUN, other)))
+    assert argv[argv.index("--") + 1] == f"rifferr_run::^({RUN}|{other})$"
+
+
 async def test_BEETS_COMMAND_11_beet_move_moves_the_runs_files(
     beets_env: BeetsEnv, tmp_path: Path
 ) -> None:

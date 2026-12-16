@@ -7,6 +7,7 @@ under the ``rifferr.backends`` entry-point group.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
@@ -35,6 +36,13 @@ from rifferr.core.snapshot import AlbumSnapshot, FieldValue, ItemSnapshot
 
 #: Flexible attribute holding the id of the run that imported or last touched an album.
 RUN_MARKER: Final = "rifferr_run"
+
+
+def run_term(*run_ids: str) -> str:
+    """A beets regexp query term for the albums carrying any of these runs' markers."""
+    runs = "|".join(re.escape(r) for r in run_ids)
+    return f"{RUN_MARKER}::^{runs if len(run_ids) == 1 else f'({runs})'}$"
+
 
 ImportMode = Literal["quiet", "auto", "interactive"]
 

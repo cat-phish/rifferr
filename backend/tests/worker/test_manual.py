@@ -53,7 +53,7 @@ class Harness:
         async def wake(profile: str) -> None:
             self.queue.put_nowait(WorkerCommand(kind="start_run", profile=profile))
 
-        self.supervisor._wake = wake  # type: ignore[method-assign]
+        self.supervisor.wake = wake  # type: ignore[method-assign]
         self._ids = count(1)
 
     def _send(self, message: WorkerMessage) -> None:

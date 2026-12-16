@@ -8,7 +8,7 @@ import sys
 import textwrap
 from typing import Any
 
-from rifferr.backends.beets import _run_term  # pyright: ignore[reportPrivateUsage]
+from rifferr.backends.base import run_term as _run_term
 from rifferr.core.selection import Selection
 from rifferr.core.workflow import load_workflow
 from rifferr.core.workflow.safety import safety_report

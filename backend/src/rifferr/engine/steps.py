@@ -44,6 +44,10 @@ from rifferr.core.review import GateDecision, GateRequest, OnReject
 from rifferr.core.selection import Scope, Selection
 from rifferr.core.snapshot import AlbumSnapshot, FieldValue
 from rifferr.core.workflow import StepSpec, StepTypeInfo
+from rifferr.engine.ai_access import AIAccess as AIAccess  # re-exported for steps
+from rifferr.engine.ai_access import AIAnswer as AIAnswer
+from rifferr.engine.ai_access import AIEmit as AIEmit
+from rifferr.engine.ai_access import AIUnavailableError as AIUnavailableError
 from rifferr.engine.batch import is_batchable
 from rifferr.engine.changesets import SnapshotIndex
 from rifferr.engine.events import ENGINE_EVENTS
@@ -78,6 +82,9 @@ class SecretAccess(Protocol):
 @dataclass(frozen=True)
 class StepResult:
     outputs: dict[str, Scalar] = field(default_factory=dict[str, Scalar])
+    album_outputs: dict[str, dict[str, int]] | None = None
+    """Album id -> counts, for a batch step: each run's outputs are the sums over its
+    albums instead of ``outputs`` (F-BATCH-STEPS BATCH-STEPS-14)."""
     selected: dict[str, str] | None = None
     """Album id -> label of existing library albums that become the run's lanes at the
     next step; honoured only from a step type with ``selects = True`` (F-IN-PLACE)."""
@@ -296,45 +303,6 @@ class ChoiceRequest:
 
 #: The engine's side of ``ctx.request_choice``: request -> review id.
 RequestChoice = Callable[[ChoiceRequest], str]
-
-
-class AIAnswer(BaseModel):
-    """A validated AI task result as steps see it (C-AI-CORE AI-CORE-9)."""
-
-    value: JsonValue
-    rejected: list[dict[str, JsonValue]] = []
-    usage: dict[str, JsonValue] = {}
-    provider: str
-    model: str
-    prompt_version: int
-    cached: bool = False
-
-
-class AIUnavailableError(Exception):
-    """An AI task gave no answer: not configured, a bad file, or attempts ran out."""
-
-
-AIEmit = Callable[[str, dict[str, JsonValue]], None]
-
-
-class AIAccess(Protocol):
-    """The worker's side of ``ctx.ask_ai``: runs an installed AI task (C-AI-CORE).
-    Steps never see providers, keys or hosts."""
-
-    @property
-    def configured(self) -> bool: ...
-
-    async def run_task(
-        self,
-        task: str,
-        input: Mapping[str, JsonValue],
-        *,
-        provider: str | None,
-        target: str,
-        emit: AIEmit,
-        retries: int = 2,
-        refresh: bool = False,
-    ) -> AIAnswer: ...
 
 
 #: The engine's side of ``ctx.request_move_conflict``: plan, settings -> conflict id.

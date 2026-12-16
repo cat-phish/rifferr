@@ -670,6 +670,58 @@
         "title": "ArtistNamesOut",
         "type": "object"
       },
+      "BatchNowBody": {
+        "additionalProperties": false,
+        "properties": {
+          "profile": {
+            "maxLength": 200,
+            "title": "Profile",
+            "type": "string"
+          },
+          "step_id": {
+            "maxLength": 200,
+            "title": "Step Id",
+            "type": "string"
+          },
+          "workflow": {
+            "description": "The workflow's `name:`",
+            "maxLength": 200,
+            "title": "Workflow",
+            "type": "string"
+          }
+        },
+        "required": [
+          "profile",
+          "workflow",
+          "step_id"
+        ],
+        "title": "BatchNowBody",
+        "type": "object"
+      },
+      "BatchNowOut": {
+        "additionalProperties": false,
+        "properties": {
+          "job_id": {
+            "description": "The `batch` job that runs the oldest albums",
+            "title": "Job Id",
+            "type": "string"
+          },
+          "job_ids": {
+            "description": "One job per group of albums with the same resolved parameters (BATCH-STEPS-6); usually just `job_id`",
+            "items": {
+              "type": "string"
+            },
+            "title": "Job Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "job_id",
+          "job_ids"
+        ],
+        "title": "BatchNowOut",
+        "type": "object"
+      },
       "BeetsConfigStatus": {
         "additionalProperties": false,
         "description": "SEC-62: what a profile's beets config runs, and whether the user trusted it.",
@@ -15465,6 +15517,71 @@
         "summary": "Get Pipeline",
         "tags": [
           "runs"
+        ]
+      }
+    },
+    "/api/pipeline/batch": {
+      "post": {
+        "description": "Run now (BATCH-STEPS-10): queue a ``batch`` job for the albums parked at the step.",
+        "operationId": "run_batch_now_api_pipeline_batch_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchNowBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchNowOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Nothing is parked at the step"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Run Batch Now",
+        "tags": [
+          "pipeline"
         ]
       }
     },

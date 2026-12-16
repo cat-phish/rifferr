@@ -67,6 +67,7 @@ from rifferr.backends.base import (
     SharedFields,
     SkippedFolder,
     TemplateError,
+    run_term,
 )
 from rifferr.backends.coerce import coerce_value
 from rifferr.backends.edition_facts import album_edition_facts
@@ -409,7 +410,7 @@ class FakeBackend:
         for album in self._albums:
             if album.id in excluded:
                 continue
-            if selection.run_id is not None and album.fields.get(RUN_MARKER) != selection.run_id:
+            if selection.runs is not None and album.fields.get(RUN_MARKER) not in selection.runs:
                 continue
             if album_ids is not None and album.id not in album_ids:
                 continue
@@ -1118,8 +1119,7 @@ class FakeBackend:
         """``self.cli``, then the subcommand, args and query parts (BACKEND-14)."""
         self._need("cli")
         query = shlex.split(selection.query) if selection.query else []
-        if selection.run_id is not None:
-            query.insert(0, f"{RUN_MARKER}::^{re.escape(selection.run_id)}$")
+        query[:0] = [run_term(*selection.runs)] if selection.runs is not None else []
         if not query:
             raise ValueError("an empty selection would run on the whole library")
         return [*self.cli, subcommand, *args, *query]

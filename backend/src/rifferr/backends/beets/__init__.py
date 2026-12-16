@@ -46,6 +46,7 @@ from rifferr.backends.base import (
     SharedFields,
     SkippedFolder,
     TemplateError,
+    run_term,
 )
 from rifferr.backends.beets import apply as changes_apply
 from rifferr.backends.beets import artist_variants as variant_config
@@ -423,7 +424,7 @@ class BeetsBackend:
         return (
             selection.scope == "album"
             and not selection.query.strip()
-            and selection.run_id is None
+            and selection.runs is None
             and selection.ids is None
             and selection.album_ids is None
             and not selection.exclude_album_ids
@@ -438,8 +439,8 @@ class BeetsBackend:
         ``query`` builds them only for the albums it keeps."""
         parts = split_words(selection.query)
         allowed: set[int] | None = None
-        if selection.run_id is not None:
-            allowed = _run_albums(lib, selection.run_id)
+        if selection.runs is not None:
+            allowed = set[int]().union(*(_run_albums(lib, r) for r in selection.runs))
         if selection.album_ids is not None:
             wanted = _album_numbers(selection.album_ids)
             allowed = wanted if allowed is None else allowed & wanted
@@ -795,8 +796,8 @@ class BeetsBackend:
         self._writable(f"run beet {subcommand}")
         query = split_words(selection.query) if selection.query else []
         terms: list[str] = []
-        if selection.run_id is not None:
-            terms.append(_run_term(selection.run_id))
+        if selection.runs is not None:  # one regexp term for several runs (BATCH-STEPS-12)
+            terms.append(run_term(*selection.runs))
         if selection.album_ids is not None:  # this pass's lanes only (LANES-3)
             numbers = sorted(_album_numbers(selection.album_ids))
             if not numbers:
@@ -977,7 +978,7 @@ class BeetsBackend:
         if mode != "quiet":
             settings["incremental_skip_later"] = True  # albums left for a decision come back
         with self.library() as lib, config.overlay({"import": settings}):
-            before = {a.id for a in lib.albums([_run_term(marker)])}
+            before = {a.id for a in lib.albums([run_term(marker)])}
             stop = should_stop or (lambda: False)
             if mode == "quiet":
                 session: QuietImportSession = QuietImportSession(
@@ -1000,7 +1001,7 @@ class BeetsBackend:
                 record_source(session.tasks, source_field)
             extras = add_match_extras(lib, session)  # before the snapshots: they list them
             imported = [
-                album_snapshot(a) for a in lib.albums([_run_term(marker)]) if a.id not in before
+                album_snapshot(a) for a in lib.albums([run_term(marker)]) if a.id not in before
             ]
         for album in imported:
             report(ImportOutcome(path=album.path or str(path), outcome="imported"))
@@ -1066,7 +1067,7 @@ class BeetsBackend:
             else dict(options or {}).get("duplicate_action") or "ask"
         )
         with self.library() as lib, config.overlay({"import": settings}):
-            before = {a.id for a in lib.albums([_run_term(marker)])}
+            before = {a.id for a in lib.albums([run_term(marker)])}
             session = AppliedImportSession(
                 lib,
                 os.fsencode(path),
@@ -1080,7 +1081,7 @@ class BeetsBackend:
                 record_source(session.tasks, source_field)
             extras = add_match_extras(lib, session)  # before the snapshots: they list them
             imported = [
-                album_snapshot(a) for a in lib.albums([_run_term(marker)]) if a.id not in before
+                album_snapshot(a) for a in lib.albums([run_term(marker)]) if a.id not in before
             ]
         if session.missing is not None:
             raise ImportApplyError(session.missing)
@@ -1151,13 +1152,9 @@ def _check_source_field(field: str | None) -> None:
         raise ImportApplyError(f"source_field {field!r} is a beets field; use a new name")
 
 
-def _run_term(run_id: str) -> str:
-    return f"{RUN_MARKER}::^{re.escape(run_id)}$"
-
-
 def _run_albums(lib: Library, run_id: str) -> set[int]:
     """Ids of the albums carrying this run's marker, read in SQL: beets matches a query on a
-    flexible attribute in Python, loading every album. Same albums as ``_run_term``."""
+    flexible attribute in Python, loading every album. Same albums as ``run_term``."""
     table = Album._flex_table  # pyright: ignore[reportPrivateUsage]
     with lib.transaction() as tx:
         rows = tx.query(

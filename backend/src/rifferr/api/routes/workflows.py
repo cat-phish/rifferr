@@ -43,7 +43,7 @@ from rifferr.core.workflow import (
 )
 from rifferr.core.workflow.yamldoc import YamlSyntaxError
 from rifferr.core.workflow.yamldoc import parse as parse_yaml
-from rifferr.engine.executor import may_wait
+from rifferr.engine.policy import may_wait
 from rifferr.profile_store import WORKFLOWS_DIR, atomic_write, load_profile, profile_dir
 from rifferr.review_inputs import review_inputs
 from rifferr.trust import WorkflowFileError, read_workflow_file, workflow_hash

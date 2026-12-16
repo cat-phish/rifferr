@@ -78,6 +78,8 @@ class BeetsCommandStep:
     default_apply = "auto"  # its only ChangeSets put protected fields back (BEETS-COMMAND-17)
     changes_outside_journal = True  # the beet subcommand changes the library itself
     batchable = True  # F-BATCH-STEPS BATCH-STEPS-2: one call may cover albums of several runs
+    batch_shared = True
+    """One call for the whole chunk; a failed chunk runs again album by album (-12, -13)."""
 
     def __init__(self, environ: Mapping[str, str] | None = None) -> None:
         self._environ = environ
@@ -92,7 +94,7 @@ class BeetsCommandStep:
             )
         if sys.platform == "win32":
             raise StepRefused("beets.command needs Linux or macOS; on Windows use the Docker image")
-        if ctx.selection.run_id is None:  # never the whole library (BEETS-COMMAND-4)
+        if ctx.selection.runs is None:  # never the whole library (BEETS-COMMAND-4)
             raise StepFailure("beets.command needs a run to select albums from")
         before = ctx.albums()
         if not before:
@@ -126,10 +128,15 @@ class BeetsCommandStep:
             raise StepFailure(f"beet {params.command} {problem}")
         changed = _log_changes(ctx, before, after)
         restored = _restore(ctx, params.command, protect, before, after)
-        outputs: dict[str, Any] = {"albums": len(before), "changed": changed}
+        outputs: dict[str, Any] = {"albums": len(before), "changed": len(changed)}
+        per: dict[str, dict[str, int]] = {
+            a.id: {"albums": 1, "changed": int(a.id in changed)} for a in before
+        }
         if protect:
-            outputs["restored"] = restored
-        return StepResult(outputs=outputs)
+            outputs["restored"] = len(restored)
+            for album_id, counts in per.items():
+                counts["restored"] = int(album_id in restored)
+        return StepResult(outputs=outputs, album_outputs=per)  # per album: BATCH-STEPS-14
 
 
 def _protected(ctx: StepContext, params: BeetsCommandParams) -> list[str]:
@@ -146,13 +153,13 @@ def _restore(
     protect: list[str],
     before: list[AlbumSnapshot],
     after: list[AlbumSnapshot],
-) -> int:
+) -> set[str]:
     """Set protected fields the command changed back to their values before it, one
-    ChangeSet per album (BEETS-COMMAND-16 to -18). Returns the number of albums."""
+    ChangeSet per album (BEETS-COMMAND-16 to -18). Returns the ids of those albums."""
     if not protect:
-        return 0
+        return set()
     now = {a.id: a for a in after}
-    restored = 0
+    restored: set[str] = set()
     for old in before:
         new = now.get(old.id)
         if new is None:
@@ -180,7 +187,7 @@ def _restore(
         if not targets:
             continue
         ctx.propose(ChangeSetProposal(rationale=f"protect (beet {command})", targets=targets))
-        restored += 1
+        restored.add(old.id)
         ctx.log(
             f"{label(old)}: restored {', '.join(sorted(names))} (beet {command} changed them)",
             target=new.id,
@@ -188,19 +195,22 @@ def _restore(
     return restored
 
 
-def _log_changes(ctx: StepContext, before: list[AlbumSnapshot], after: list[AlbumSnapshot]) -> int:
-    """One line per album: the fields the command changed (BEETS-COMMAND-12)."""
+def _log_changes(
+    ctx: StepContext, before: list[AlbumSnapshot], after: list[AlbumSnapshot]
+) -> set[str]:
+    """One line per album: the fields the command changed (BEETS-COMMAND-12). Returns the
+    ids of the changed albums."""
     now = {a.id: a for a in after}
-    changed = 0
+    changed: set[str] = set()
     for old in before:
         new = now.get(old.id)
         if new is None:
             ctx.log(f"{label(old)}: no longer selected (removed from the library?)", target=old.id)
-            changed += 1
+            changed.add(old.id)
             continue
         fields = _changed_fields(old, new)
         if fields:
-            changed += 1
+            changed.add(old.id)
             ctx.log(f"{label(new)}: {', '.join(fields)} changed", target=new.id)
         else:
             ctx.log(f"{label(new)}: no field changes", target=new.id)

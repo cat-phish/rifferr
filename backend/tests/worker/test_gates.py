@@ -29,7 +29,8 @@ from rifferr.engine.events import Event
 from rifferr.engine.lanes import Hold, Lane
 from rifferr.profile_store import config_root, create_profile, load_profile
 from rifferr.steps.review import ReviewStep
-from rifferr.worker.process import Commands, Worker, previous_settings
+from rifferr.worker.history import previous_settings, step_records
+from rifferr.worker.process import Commands, Worker
 from rifferr.worker.protocol import WorkerCommand, WorkerMessage
 from rifferr.worker.supervisor import WorkerSupervisor
 from tests.conftest import wf
@@ -79,7 +80,7 @@ class Harness:
         async def wake(profile: str) -> None:
             self.queue.put_nowait(WorkerCommand(kind="start_run", profile=profile))
 
-        supervisor._wake = wake  # type: ignore[method-assign]
+        supervisor.wake = wake  # type: ignore[method-assign]
         return supervisor
 
     def _send(self, message: WorkerMessage) -> None:
@@ -253,7 +254,6 @@ async def test_REVIEW_7_continue_resumes_at_the_next_step(h: Harness) -> None:
 
 
 async def test_REVIEW_7_step_record_shows_the_decision(h: Harness) -> None:
-    from rifferr.worker.process import step_records
 
     gate = await h.waiting()
     await h.supervisor.decide_gate(gate.id, "continue", by="ui", note="ok")

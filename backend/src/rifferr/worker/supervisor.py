@@ -212,7 +212,7 @@ class WorkerSupervisor:
             trigger=trigger,
             input=run_input or None,
         )
-        await self._wake(profile)
+        await self.wake(profile)
         return job.run
 
     async def decide(
@@ -266,7 +266,7 @@ class WorkerSupervisor:
                 by,
             )
         job = self.db.submit_job(cs.profile, "review_decision", payload, cs.run_id)
-        await self._wake(cs.profile)
+        await self.wake(cs.profile)
         return job.id
 
     def _log_decision(
@@ -332,7 +332,7 @@ class WorkerSupervisor:
         if current is not None:
             payload["current"] = {"source": current[0], "called": dict(current[1])}
         queued = self.db.submit_job(job.profile, "reopen", payload, run_id)
-        await self._wake(job.profile)
+        await self.wake(job.profile)
         return queued.id
 
     async def repropose(self, changeset_id: str, *, by: str | None = None) -> str:
@@ -353,7 +353,7 @@ class WorkerSupervisor:
             )
         payload: dict[str, JsonValue] = {"changeset_id": changeset_id, "by": by}
         job = self.db.submit_job(cs.profile, "repropose", payload, cs.run_id)
-        await self._wake(cs.profile)
+        await self.wake(cs.profile)
         return job.id
 
     async def undo(
@@ -395,7 +395,7 @@ class WorkerSupervisor:
                 raise ValueError(f"run {run_id} has no applied changes to undo")
             profile, ref_run = job.profile, run_id
         job = self.db.submit_job(profile, "undo", payload, ref_run)
-        await self._wake(profile)
+        await self.wake(profile)
         return job.id
 
     async def import_undo(
@@ -421,7 +421,7 @@ class WorkerSupervisor:
             "by": by,
         }
         undo = self.db.submit_job(job.profile, "import_undo", payload, run_id)
-        await self._wake(job.profile)
+        await self.wake(job.profile)
         return undo.id
 
     async def apply_manual(
@@ -446,7 +446,7 @@ class WorkerSupervisor:
             "by": by,
         }
         job = self.db.submit_job(profile, "manual_apply", payload, None)
-        await self._wake(profile)
+        await self.wake(profile)
         return job.id, ahead
 
     async def remove_albums(
@@ -468,7 +468,7 @@ class WorkerSupervisor:
             "by": by,
         }
         job = self.db.submit_job(profile, "library_remove", payload, None)
-        await self._wake(profile)
+        await self.wake(profile)
         return job.id
 
     async def promote_albums(
@@ -494,7 +494,7 @@ class WorkerSupervisor:
             "by": by,
         }
         job = self.db.submit_job(profile, "library_promote", payload, None)
-        await self._wake(profile)
+        await self.wake(profile)
         return job.id
 
     # -- review gates (S-REVIEW) ---------------------------------------------------
@@ -551,7 +551,7 @@ class WorkerSupervisor:
                 "note": note,
             }
             self.db.submit_job(gate.profile, "gate_apply", apply, gate.run_id)
-            await self._wake(gate.profile)
+            await self.wake(gate.profile)
             return
         if decision == "reject" and held:  # REVIEW-15: discarded, never written
             gates.set_edits(gate_id, [e for e in gate.edits if e.album not in targets])
@@ -579,7 +579,7 @@ class WorkerSupervisor:
             if not final:
                 AppLanes(self.db).drop_hold(gate.run_id, targets, gate_id)
             if self.db.requeue_if_released(gate.run_id):
-                await self._wake(gate.profile)
+                await self.wake(gate.profile)
         elif gate.on_reject == "undo":
             payload: dict[str, JsonValue] = {
                 "gate_id": gate_id,
@@ -588,7 +588,7 @@ class WorkerSupervisor:
                 "albums": list[JsonValue](targets),
             }
             self.db.submit_job(gate.profile, "review_reject", payload, gate.run_id)
-            await self._wake(gate.profile)
+            await self.wake(gate.profile)
         else:
             run_id = gate.run_id
             outcome = reject_gate_lanes(
@@ -598,7 +598,7 @@ class WorkerSupervisor:
                 albums=targets,
             )
             if outcome.settled == "requeued":  # another lane was released meanwhile
-                await self._wake(gate.profile)
+                await self.wake(gate.profile)
 
     async def send_back(self, run_id: str, key: str, to_step: str) -> None:
         """Send a waiting album back to an earlier review gate of its run (C-LANES
@@ -615,7 +615,7 @@ class WorkerSupervisor:
             self.db, run_id, key, to_step, lambda t, step, d: self._emit_run(run_id, t, step, d)
         )
         if settled == "requeued":
-            await self._wake(job.profile)
+            await self.wake(job.profile)
 
     async def retry(
         self,
@@ -651,7 +651,7 @@ class WorkerSupervisor:
             workflow="current" if current is not None else "stored",
             old_hash=old_hash,
         )
-        await self._wake(job.profile)
+        await self.wake(job.profile)
         return steps
 
     async def decide_overdue_gates(self) -> list[str]:
@@ -726,7 +726,7 @@ class WorkerSupervisor:
             payload["suffixes"] = dict(suffixes)
         job = self.db.submit_job(decision.profile, "import_decision", payload, decision.run_id)
         store.set_claim(decision_id, job.id)
-        await self._wake(decision.profile)
+        await self.wake(decision.profile)
         return job.id
 
     async def lookup_import(
@@ -750,7 +750,7 @@ class WorkerSupervisor:
         }
         job = self.db.submit_job(decision.profile, "import_lookup", payload, decision.run_id)
         store.set_claim(decision_id, job.id)
-        await self._wake(decision.profile)
+        await self.wake(decision.profile)
         return job.id
 
     async def compare_import(self, decision_id: str, source: str) -> str:
@@ -768,7 +768,7 @@ class WorkerSupervisor:
             raise ValueError(f"import decision {decision_id} isn't about a duplicate")
         payload: dict[str, JsonValue] = {"decision_id": decision_id, "source": source}
         job = self.db.submit_job(decision.profile, "import_edition", payload, decision.run_id)
-        await self._wake(decision.profile)
+        await self.wake(decision.profile)
         return job.id
 
     async def decide_overdue_imports(self) -> list[str]:
@@ -815,7 +815,7 @@ class WorkerSupervisor:
             payload: dict[str, JsonValue] = {"decision_id": decision_id, "by": by, "note": note}
             queued = self.db.submit_job(claimed.profile, "cleanup_apply", payload, claimed.run_id)
             store.set_claim(decision_id, queued.id)
-            await self._wake(claimed.profile)
+            await self.wake(claimed.profile)
             return queued.id
         claimed.state = "kept"
         claimed.decided_by = by
@@ -835,7 +835,7 @@ class WorkerSupervisor:
         if settle(self.db, run_id, lambda t, step, d: self._emit_run(run_id, t, step, d)) == (
             "requeued"
         ):
-            await self._wake(claimed.profile)
+            await self.wake(claimed.profile)
         return None
 
     # -- prune decisions (S-LIBRARY-PRUNE) -------------------------------------------
@@ -868,7 +868,7 @@ class WorkerSupervisor:
             payload: dict[str, JsonValue] = {"decision_id": decision_id, "by": by, "note": note}
             queued = self.db.submit_job(claimed.profile, "prune_apply", payload, claimed.run_id)
             store.set_claim(decision_id, queued.id)
-            await self._wake(claimed.profile)
+            await self.wake(claimed.profile)
             return queued.id
         claimed.state = "rejected"
         claimed.decided_by = by
@@ -889,7 +889,7 @@ class WorkerSupervisor:
         if settle(self.db, run_id, lambda t, step, d: self._emit_run(run_id, t, step, d)) == (
             "requeued"
         ):
-            await self._wake(claimed.profile)
+            await self.wake(claimed.profile)
         return None
 
     # -- cover reviews (S-COVERS-SEARCH) ---------------------------------------------
@@ -940,7 +940,7 @@ class WorkerSupervisor:
             }
             queued = self.db.submit_job(claimed.profile, "cover_apply", payload, claimed.run_id)
             store.set_claim(review_id, queued.id)
-            await self._wake(claimed.profile)
+            await self.wake(claimed.profile)
             return queued.id
         run_id = claimed.run_id
         claimed.state = "skipped" if decision == "skip" else "failed"
@@ -968,7 +968,7 @@ class WorkerSupervisor:
         if settle(self.db, run_id, lambda t, step, d: self._emit_run(run_id, t, step, d)) == (
             "requeued"
         ):
-            await self._wake(claimed.profile)
+            await self.wake(claimed.profile)
         return None
 
     # -- choice reviews (S-TAGS-CHOOSE) ----------------------------------------------
@@ -1056,7 +1056,7 @@ class WorkerSupervisor:
                 payload["learn_unmatched"] = cast(JsonValue, list(learn_unmatched))
             queued = self.db.submit_job(claimed.profile, "choice_apply", payload, claimed.run_id)
             store.set_claim(review_id, queued.id)
-            await self._wake(claimed.profile)
+            await self.wake(claimed.profile)
             return queued.id
         run_id = claimed.run_id
         assert decision in ("skip", "reject")
@@ -1071,7 +1071,7 @@ class WorkerSupervisor:
                 run_id,
             )
             store.set_claim(review_id, queued.id)
-            await self._wake(claimed.profile)
+            await self.wake(claimed.profile)
             return queued.id
         close_choice(
             self.db,
@@ -1101,7 +1101,7 @@ class WorkerSupervisor:
         if settle(self.db, run_id, lambda t, step, d: self._emit_run(run_id, t, step, d)) == (
             "requeued"
         ):
-            await self._wake(profile)
+            await self.wake(profile)
 
     # -- move conflicts (S-LIBRARY-MOVE) ----------------------------------------------
 
@@ -1137,7 +1137,7 @@ class WorkerSupervisor:
             payload: dict[str, JsonValue] = {"conflict_id": conflict_id, "by": by}
             queued = self.db.submit_job(claimed.profile, "move_retry", payload, claimed.run_id)
             store.set_claim(conflict_id, queued.id)
-            await self._wake(claimed.profile)
+            await self.wake(claimed.profile)
             return queued.id
         run_id = claimed.run_id
         claimed.state = "failed"
@@ -1164,7 +1164,7 @@ class WorkerSupervisor:
         if settle(self.db, run_id, lambda t, step, d: self._emit_run(run_id, t, step, d)) == (
             "requeued"
         ):
-            await self._wake(claimed.profile)
+            await self.wake(claimed.profile)
         return None
 
     async def decide_overdue_cleanups(self) -> list[str]:
@@ -1193,7 +1193,7 @@ class WorkerSupervisor:
         if self._gate_timer is None:
             self._gate_timer = asyncio.create_task(self._gate_timer_loop())
         for profile in self.db.profiles_with_jobs("queued"):
-            self._startup.append(asyncio.create_task(self._wake(profile)))
+            self._startup.append(asyncio.create_task(self.wake(profile)))
 
     async def _gate_timer_loop(self) -> None:
         while not self._shutting_down:
@@ -1306,7 +1306,7 @@ class WorkerSupervisor:
 
     # -- workers -------------------------------------------------------------
 
-    async def _wake(self, profile: str) -> None:
+    async def wake(self, profile: str) -> None:
         async with self._lock:
             handle = self._workers.get(profile)
             if handle is None or handle.exited.is_set() or handle.stopping:
@@ -1436,7 +1436,7 @@ class WorkerSupervisor:
                 except Exception:
                     log.exception("worker problem listener failed")
         if handle.ready and not self._shutting_down and self.db.jobs(handle.profile, "queued"):
-            await self._wake(handle.profile)  # e.g. idle exit raced with a new request
+            await self.wake(handle.profile)  # e.g. idle exit raced with a new request
         current = asyncio.current_task()
         for task in handle.tasks:
             if task is not current:

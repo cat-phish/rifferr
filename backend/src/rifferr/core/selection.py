@@ -19,6 +19,8 @@ class Selection(BaseModel):
       have at least one matching item are returned with only those items.
     - ``run_id``: only albums carrying this run's marker (albums the run
       imported or touched). A step's default selection is ``for_run(run_id)``.
+    - ``run_ids``: like ``run_id`` for several runs: albums carrying any of their
+      markers (a chunk of a batch step, F-BATCH-STEPS BATCH-STEPS-12).
     - ``ids``: only the albums (scope ``album``) or items (scope ``item``) with these
       backend ids, e.g. to read the current values of a ChangeSet's targets.
     - ``album_ids``: only albums with these backend ids, in either scope (with
@@ -36,6 +38,7 @@ class Selection(BaseModel):
     query: str = ""
     scope: Scope = "album"
     run_id: str | None = None
+    run_ids: tuple[str, ...] | None = Field(default=None, min_length=1)
     ids: tuple[str, ...] | None = None
     album_ids: tuple[str, ...] | None = None
     exclude_album_ids: tuple[str, ...] | None = None
@@ -45,6 +48,14 @@ class Selection(BaseModel):
     @classmethod
     def for_run(cls, run_id: str) -> Selection:
         return cls(run_id=run_id)
+
+    @property
+    def runs(self) -> tuple[str, ...] | None:
+        """``run_id`` and ``run_ids`` together: the runs whose albums are allowed, or None
+        for no run restriction."""
+        if self.run_id is None:
+            return self.run_ids
+        return (self.run_id, *(self.run_ids or ()))
 
 
 def ordered[T](rows: Iterable[T], value: Callable[[T, str], object], order: str) -> list[T]:

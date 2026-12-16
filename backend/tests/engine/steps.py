@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 from pydantic import BaseModel, ConfigDict
 
 from rifferr.backends.base import BackendCapabilities
 from rifferr.backends.fake import FakeBackend
 from rifferr.core.changeset import ChangeSetProposal, TargetRef
+from rifferr.core.selection import Selection
 from rifferr.engine import StepContext, StepFailure, StepResult
 
 
@@ -311,22 +312,65 @@ class SeenStep:
         return StepResult(outputs={"seen": len(names)})
 
 
+class BatchParams(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    label: str = ""
+    fail_on: str = ""
+
+
 class BatchSeenStep:
-    """A batchable per-album step that logs its albums (F-BATCH-STEPS)."""
+    """A batchable, shared per-album step (F-BATCH-STEPS): logs its albums once without a
+    target and once per album, sets ``label`` on each, and fails the whole call when an
+    album named ``fail_on`` is in it. ``calls`` keeps every call's selection."""
 
     name = "test.batch"
     batchable = True
-    params_model = _P
-    requires = BackendCapabilities(query=True)
+    batch_shared = True
+    params_model = BatchParams
+    requires = BackendCapabilities(query=True, apply=True)
+    calls: ClassVar[list[Selection]] = []
 
     async def run(self, ctx: StepContext) -> StepResult:
-        names = sorted(str(a.fields.get("album")) for a in ctx.albums())
+        p = ctx.params
+        assert isinstance(p, BatchParams)
+        self.calls.append(ctx.selection)
+        albums = ctx.albums()
+        names = sorted(str(a.fields.get("album")) for a in albums)
         ctx.log("batch: " + ",".join(names))
-        return StepResult()
+        if p.fail_on and p.fail_on in names:
+            raise StepFailure(f"failed on {p.fail_on}")
+        for a in albums:
+            ctx.log(f"{a.fields.get('album')}: done", target=a.id)
+            if p.label:
+                ctx.propose(
+                    ChangeSetProposal.model_validate(
+                        {
+                            "targets": [
+                                {
+                                    "target": {"scope": "album", "id": a.id},
+                                    "changes": [{"field": "label", "new": p.label}],
+                                }
+                            ]
+                        }
+                    ),
+                    apply_now=True,
+                )
+        return StepResult(
+            outputs={"albums": len(albums)},
+            album_outputs={a.id: {"albums": 1} for a in albums},
+        )
+
+
+class BatchEachStep(BatchSeenStep):
+    """Like ``test.batch``, but a chunk runs it once per run, as ``shell`` (-12)."""
+
+    name = "test.batch-each"
+    batch_shared = False
 
 
 ALL = [
     BatchSeenStep(),
+    BatchEachStep(),
     GatedStep(),
     HoldStep(),
     HoldPassStep(),

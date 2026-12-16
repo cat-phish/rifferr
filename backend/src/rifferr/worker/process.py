@@ -46,6 +46,7 @@ from rifferr.appdb import (
     Job,
     JobState,
 )
+from rifferr.appdb_batch import AppParks
 from rifferr.backends.base import CapabilityError, LibraryBackend, QueryError, TemplateError
 from rifferr.backends.loader import load_backend
 from rifferr.choice_memory import favourite, load_memory, lookup, record
@@ -104,15 +105,14 @@ from rifferr.credentials import ProfileSecrets, SecretResolver
 from rifferr.engine import (
     Engine,
     Event,
-    FailedTarget,
-    PassRecord,
     Run,
     RunState,
     RunValidationError,
     SecretAccess,
-    StepRecord,
     StepTypeRegistry,
 )
+from rifferr.engine.batch import chunk_size
+from rifferr.engine.batch_run import BatchEngine, Chunk
 from rifferr.engine.changesets import (
     ApplyOutcome,
     EmitChange,
@@ -158,6 +158,7 @@ from rifferr.worker.gates import (
     settle,
     use_workflow,
 )
+from rifferr.worker.history import previous_settings, step_records
 from rifferr.worker.import_undo import recover_removals, undo_import
 from rifferr.worker.protocol import HEARTBEAT_INTERVAL, WorkerCommand, WorkerMessage, encode
 from rifferr.workflow_calls import stored_calls
@@ -259,6 +260,7 @@ class Worker:
         self.changesets = AppChangeSets(db)
         self.gates = AppReviewGates(db)
         self.lanes = AppLanes(db)
+        self.parks = AppParks(db)  # F-BATCH-STEPS
         self.imports = _EditionImports(db, self._attach_edition)
         self.cleanups = AppCleanupDecisions(db)
         self.covers = AppCoverReviews(db)
@@ -447,66 +449,18 @@ class Worker:
         if job.kind == "library_promote":
             self._promote_albums(job)
             return
+        if job.kind == "batch":
+            await self._run_batch(job)
+            return
         payload = job.payload
-        source = str(payload.get("source", ""))
-        source_name = str(payload.get("source_name", "<workflow>"))
-        run_vars = payload.get("vars") or {}
-        assert isinstance(run_vars, dict)
         resume_after = payload.get("resume_after")
         assert resume_after is None or isinstance(resume_after, str)
         resume_at = payload.get("resume_at")  # interrupted by a shutdown (WORKER-14)
         assert resume_at is None or isinstance(resume_at, str)
-        resuming = resume_after is not None or resume_at is not None
         settings = self._current_settings()  # saved settings apply from here (SETTINGS-4)
-        history = self.db.events_since(job.run, 0) if resuming else []
-        engine = Engine(
-            self.registry,
-            _ForwardSink(self.send, self._sent, self._record_run_state),
-            new_id=lambda: job.run,
-            cancel_grace=self.cancel_grace,
-            journal=self.journal,
-            changesets=self.changesets,
-            gates=self.gates,
-            lanes=self.lanes,
-            imports=self.imports,
-            cleanups=self.cleanups,
-            covers=self.covers,
-            choices=self.choices,
-            moves=self.moves,
-            prunes=self.prunes,
-            removals=AppRemovals(self.db, self.profile.name),
-            ai=WorkerAI(settings, self.db, client=self.ai_client),  # C-AI-CORE, F-AI-SUGGEST
-            on_files_applied=self._execute_pending_renames,
-        )
+        engine = self._new_engine(Engine, settings, lambda: job.run)
         try:
-            wf, doc = load_workflow(source, source_name)
-            run = engine.create_run(
-                wf,
-                source.encode(),
-                profile_name=self.profile.name,
-                profile_vars=self.profile.vars,
-                backend=self.backend,
-                run_vars={str(k): str(v) for k, v in run_vars.items()},
-                run_input=str(payload.get("input") or ""),
-                trigger=str(payload.get("trigger") or "manual"),
-                doc=doc,
-                redactor=Redactor([]),
-                trusted=payload.get("trusted") is True,
-                work_dir=self.profile.root,
-                profile_dir=self.profile.root,
-                secrets=self.secrets,
-                notify=self.notify,
-                profile_settings=settings,
-                busy=lambda: busy_folders(self.db, self.profile.name, job.run),
-                watched=lambda: watched_folders(self.profile),
-                imported=lambda path: self._supersede_imports(path, job.run),
-                calls=stored_calls(wf, doc, payload),
-                last_seq=self._next_seq(job.run) - 1 if resuming else 0,
-                settings=section_hashes(settings),
-                previous_settings=previous_settings(history),
-            )
-            if resuming:
-                engine.restore_steps(run, step_records(history))
+            run = self._create_run(engine, job, settings)
         except (WorkflowLoadError, RunValidationError) as exc:
             self._fail_unstarted(job, str(exc))
             return
@@ -561,6 +515,113 @@ class Worker:
             if isinstance(after, str) and isinstance(holds, list) and isinstance(gates, list):
                 held = ([str(h) for h in holds], [str(g) for g in gates], state)
                 self.db.suspend(event.run_id, after, *held)  # type: ignore[arg-type]
+
+    def _new_engine[E: Engine](
+        self, kind: type[E], settings: Profile, new_id: Callable[[], str]
+    ) -> E:
+        return kind(
+            self.registry,
+            _ForwardSink(self.send, self._sent, self._record_run_state),
+            new_id=new_id,
+            cancel_grace=self.cancel_grace,
+            journal=self.journal,
+            changesets=self.changesets,
+            gates=self.gates,
+            lanes=self.lanes,
+            parks=self.parks,
+            imports=self.imports,
+            cleanups=self.cleanups,
+            covers=self.covers,
+            choices=self.choices,
+            moves=self.moves,
+            prunes=self.prunes,
+            removals=AppRemovals(self.db, self.profile.name),
+            ai=WorkerAI(settings, self.db, client=self.ai_client),  # C-AI-CORE, F-AI-SUGGEST
+            on_files_applied=self._execute_pending_renames,
+        )
+
+    def _create_run(self, engine: Engine, job: Job, settings: Profile) -> Run:
+        """The run of a ``run`` job, with the records of steps it already ran (RUN-14)."""
+        payload = job.payload
+        source = str(payload.get("source", ""))
+        source_name = str(payload.get("source_name", "<workflow>"))
+        run_vars = payload.get("vars") or {}
+        assert isinstance(run_vars, dict)
+        resuming = payload.get("resume_after") is not None or payload.get("resume_at") is not None
+        history = self.db.events_since(job.run, 0) if resuming else []
+        wf, doc = load_workflow(source, source_name)
+        run = engine.create_run(
+            wf,
+            source.encode(),
+            profile_name=self.profile.name,
+            profile_vars=self.profile.vars,
+            backend=self.backend,
+            run_vars={str(k): str(v) for k, v in run_vars.items()},
+            run_input=str(payload.get("input") or ""),
+            trigger=str(payload.get("trigger") or "manual"),
+            doc=doc,
+            redactor=Redactor([]),
+            trusted=payload.get("trusted") is True,
+            work_dir=self.profile.root,
+            profile_dir=self.profile.root,
+            secrets=self.secrets,
+            notify=self.notify,
+            profile_settings=settings,
+            busy=lambda: busy_folders(self.db, self.profile.name, job.run),
+            watched=lambda: watched_folders(self.profile),
+            imported=lambda path: self._supersede_imports(path, job.run),
+            calls=stored_calls(wf, doc, payload),
+            last_seq=self._next_seq(job.run) - 1 if resuming else 0,
+            settings=section_hashes(settings),
+            previous_settings=previous_settings(history),
+        )
+        if resuming:
+            engine.restore_steps(run, step_records(history))
+        return run
+
+    async def _run_batch(self, job: Job) -> None:
+        """One chunk of a batch step across runs (F-BATCH-STEPS BATCH-STEPS-9, -12 to
+        -15), then a resume job for each of its runs. Albums that Run now covered and that
+        are still parked get the next chunk (-10)."""
+        p = job.payload
+        where = (self.profile.name, str(p["workflow"]), str(p["step_id"]), str(p["params_hash"]))
+        parked = self.parks.parked(*where)
+        if not parked:  # e.g. the runs were cancelled meanwhile
+            self._finish_job(job, "succeeded", result={"albums": 0})
+            return
+        try:
+            jobs = {x.run_id: self.db.job_for_run(x.run_id) for x in parked}
+            first = jobs[parked[0].run_id]
+            assert first is not None, f"run {parked[0].run_id} has no job"
+            workflow, _ = load_workflow(str(first.payload.get("source", "")), where[1])
+            size = chunk_size(workflow, where[2])
+            chunk = Chunk(
+                id=str(p["batch_id"]),
+                number=int(str(p.get("chunk", 1))),
+                step_id=where[2],
+                params=parked[0].params,
+                query=parked[0].query,
+                lanes=tuple((x.run_id, x.key) for x in parked[:size]),
+            )
+            runs = list(dict.fromkeys(r for r, _ in chunk.lanes))
+            ids = iter(runs)
+            settings = self._current_settings()
+            engine = self._new_engine(BatchEngine, settings, lambda: next(ids))
+            for run_id in runs:
+                run_job = jobs[run_id]
+                assert run_job is not None, f"run {run_id} has no job"
+                self._create_run(engine, run_job, settings)
+            for run_id in await engine.run_chunk(chunk):
+                self.db.requeue(run_id)  # LANES-8: the serve loop claims it next
+        except Exception as exc:  # a bug: the albums stay parked for a later chunk
+            log.exception("batch %s failed", p.get("batch_id"))
+            self._finish_job(job, "failed", f"internal error: {type(exc).__name__}: {exc}")
+            return
+        covered = self.parks.run_now(job.id)
+        left = [x for x in self.parks.parked(*where) if f"{x.run_id}/{x.key}" in covered]
+        if left:  # shortcut: only Run now starts a later chunk until the start rule (PR 7)
+            self.db.submit_job(job.profile, "batch", {**p, "chunk": chunk.number + 1}, None)
+        self._finish_job(job, "succeeded", result={"albums": len(chunk.lanes)})
 
     def _fail_unstarted(self, job: Job, error: str) -> None:
         self.db.finish(job.run, "failed", error)
@@ -2754,80 +2815,6 @@ class Worker:
             data={"status": "failed", "error": error},
         )
         self.send(WorkerMessage(kind="event", event=event))
-
-
-def previous_settings(events: Iterable[Event]) -> dict[str, str] | None:
-    """The settings hashes the run's latest job recorded (SETTINGS-9), or ``None`` when no
-    job recorded any, such as a run started before this was added."""
-    found: dict[str, str] | None = None
-    for e in events:
-        if e.type in ("run.started", "run.resumed"):
-            stamp = e.data.get("settings")
-            if isinstance(stamp, dict):
-                found = {str(k): str(v) for k, v in stamp.items()}
-    return found
-
-
-def step_records(events: Iterable[Event]) -> dict[str, StepRecord]:
-    """Records of finished steps, rebuilt from a run's stored events (RUN-14)."""
-    uses: dict[str, str] = {}
-    started: dict[str, datetime] = {}
-    records: dict[str, StepRecord] = {}
-    for e in events:
-        if e.step_id is None:
-            continue
-        if e.type == "run.step.started":
-            uses[e.step_id] = str(e.data.get("uses", ""))
-            started[e.step_id] = e.ts
-        elif e.type == "review.resolved" and e.step_id in records:
-            # The decision shows on the gate step's record (REVIEW-7).
-            record = records[e.step_id]
-            for key in ("decision", "decided_by", "decided_at", "note"):
-                value = e.data.get(key)
-                if isinstance(value, str):
-                    record.outputs[key] = value
-                    if record.passes:  # the latest pass is the gate's (LANES-4)
-                        record.passes[-1].outputs[key] = value
-        elif e.type == "run.step.finished":
-            data = e.data
-            outputs = data.get("outputs") or {}
-            failed = data.get("failed_targets") or []
-            assert isinstance(outputs, dict)
-            assert isinstance(failed, list)
-            error = data.get("error")
-            previous = records.get(e.step_id)
-            record = StepRecord(
-                id=e.step_id,
-                uses=uses.get(e.step_id, ""),
-                status=data.get("status"),  # type: ignore[arg-type]
-                outputs={
-                    str(k): v for k, v in outputs.items() if isinstance(v, str | int | float | bool)
-                },
-                failed_targets=[
-                    FailedTarget(str(f.get("target")), str(f.get("message")))
-                    for f in failed
-                    if isinstance(f, dict)
-                ],
-                error=error if isinstance(error, str) else None,
-                started_at=started.get(e.step_id),
-                finished_at=e.ts,
-                passes=list(previous.passes) if previous is not None else [],
-            )
-            number = data.get("pass")
-            lanes = data.get("lanes")
-            record.passes.append(  # LANES-4: one entry per pass
-                PassRecord(
-                    number=number if isinstance(number, int) else len(record.passes) + 1,
-                    lanes=lanes if isinstance(lanes, int) else 0,
-                    status=record.status,
-                    outputs=dict(record.outputs),
-                    error=record.error,
-                    started_at=record.started_at,
-                    finished_at=record.finished_at,
-                )
-            )
-            records[e.step_id] = record
-    return records
 
 
 # -- process ------------------------------------------------------------------

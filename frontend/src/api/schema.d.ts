@@ -745,6 +745,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/pipeline/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Batch Now
+         * @description Run now (BATCH-STEPS-10): queue a ``batch`` job for the albums parked at the step.
+         */
+        post: operations["run_batch_now_api_pipeline_batch_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/pipeline/retry": {
         parameters: {
             query?: never;
@@ -2588,6 +2608,31 @@ export interface components {
             message?: string | null;
             /** Names */
             names: string[];
+        };
+        /** BatchNowBody */
+        BatchNowBody: {
+            /** Profile */
+            profile: string;
+            /** Step Id */
+            step_id: string;
+            /**
+             * Workflow
+             * @description The workflow's `name:`
+             */
+            workflow: string;
+        };
+        /** BatchNowOut */
+        BatchNowOut: {
+            /**
+             * Job Id
+             * @description The `batch` job that runs the oldest albums
+             */
+            job_id: string;
+            /**
+             * Job Ids
+             * @description One job per group of albums with the same resolved parameters (BATCH-STEPS-6); usually just `job_id`
+             */
+            job_ids: string[];
         };
         /**
          * BeetsConfigStatus
@@ -9703,6 +9748,64 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_batch_now_api_pipeline_batch_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BatchNowBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchNowOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Nothing is parked at the step */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
