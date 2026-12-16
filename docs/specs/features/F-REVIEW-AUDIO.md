@@ -120,14 +120,14 @@ On an iPhone over Tailscale, a `.wma` track fails to decode. The player asks for
 4. Resolved (author, 2026-12-15): the cap stays fixed at 2 per profile (-10).
 
 ## Tasks
-- [ ] Read-only worker `items.audio` (beets backend, `FakeBackend`), with a test that an
+- [x] Read-only worker `items.audio` (beets backend, `FakeBackend`), with a test that an
   unknown id is not found.
-- [ ] `GET /api/items/{item_id}/audio`: Range, media types, `no-store`, 404/416/503 (-6, -7).
+- [x] `GET /api/items/{item_id}/audio`: Range, media types, `no-store`, 404/416/503 (-6, -7).
 - [ ] Transcoding: fixed ffmpeg argv, `start`, kill on disconnect, cap and `429`, `501`
   without ffmpeg (-9 to -11). Tests use a fake `ffmpeg` script on `PATH`; no real audio
   decode in tests beyond the fixtures.
 - [ ] `ReviewPlayer` component; one-player-at-a-time; skip on `404`/`501`; retry with
   transcode on decode error (-1 to -5, -8).
-- [ ] Regenerate the TS client.
+- [x] Regenerate the TS client.
 - [ ] Playwright: play on a choice card, next track, start a second card's player and see
   the first pause.

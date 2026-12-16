@@ -48,17 +48,12 @@ from rifferr.tagscript.loader import parse_script
 from rifferr.tagscript.models import with_overrides
 from rifferr.tagscript.preview import PreviewError, PreviewRequest, PreviewResponse, preview
 from rifferr.worker.protocol import MAX_MESSAGE, WorkerCommand, WorkerMessage, encode
+from rifferr.worker.reads import RequestFailed, album_art, item_audio
 
 log = logging.getLogger("rifferr.worker")
 
 Send = Callable[[WorkerMessage], None]
 Commands = asyncio.Queue[WorkerCommand | None]
-
-
-class RequestFailed(Exception):
-    def __init__(self, code: str, message: str) -> None:
-        self.code = code
-        super().__init__(message)
 
 
 def _invalid(error: ValidationError) -> PreviewResponse:
@@ -322,6 +317,8 @@ class ReadOnlyWorker:
             return recent_albums(self.backend, request)
         if kind == "albums.art":  # S-COVERS-SEARCH COVERS-SEARCH-22, LIBRARY-HUB-3
             return album_art(self.backend, request)
+        if kind == "items.audio":  # F-REVIEW-AUDIO REVIEW-AUDIO-6
+            return item_audio(self.backend, request)
         if kind == "albums.cover_query":  # F-COVER-PICKER COVER-PICKER-2, -14
             return album_cover_query(self.backend, request)
         if kind in ("names.list", "names.add", "names.remove"):  # ALBUM-FACTS-7a
@@ -416,24 +413,6 @@ def _one_album(backend: LibraryBackend, request: dict[str, JsonValue]) -> AlbumS
     if not found:
         raise RequestFailed("not_found", f"album {album_id} not found")
     return found[0]
-
-
-def album_art(backend: LibraryBackend, request: dict[str, JsonValue]) -> dict[str, JsonValue]:
-    """An album's art file and sha256 without loading items (COVERS-SEARCH-22, LIBRARY-HUB-3)."""
-    payload = request.get("payload")
-    album_id = payload.get("album_id") if isinstance(payload, dict) else None
-    if not isinstance(album_id, str) or not album_id:
-        raise RequestFailed("bad_request", "album_id is required")
-    try:
-        path, sha = backend.album_art_info(album_id)
-    except KeyError:
-        raise RequestFailed("not_found", f"album {album_id} not found") from None
-    except QueryError as exc:
-        raise RequestFailed("bad_query", str(exc)) from None
-    return {
-        "sha256": sha if isinstance(sha, str) else None,
-        "path": path if isinstance(path, str) and isinstance(sha, str) else None,
-    }
 
 
 def artist_names(

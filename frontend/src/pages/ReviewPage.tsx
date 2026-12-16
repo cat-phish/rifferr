@@ -34,13 +34,15 @@ import { PruneDecisionView } from "../components/PruneDecisionView";
 import { ActionsSlotContext, FooterSlotContext, HeaderActions } from "../components/HeaderActions";
 import { DecidedContext, ItemIdContext, jobOf } from "../components/Decided";
 import { Diff } from "../components/Diff";
-import { GATE_TABLE, GateChanges } from "../components/GateChanges";
+import { GateAlbumView } from "../components/GateAlbumView";
+import { NowPlayingProvider, ReviewPlayer } from "../components/ReviewPlayer";
+import { GateChanges } from "../components/GateChanges";
 import { useFold } from "../components/Fold";
 import { NoteField } from "../components/NoteField";
 import { TokenBadge } from "../components/MatchBadge";
 import { tc } from "../theme";
 import { ImportDecisionView } from "../components/ImportDecisionView";
-import type { ChangeSet, GateAlbum, QueueItem, ReviewGate } from "../api/types";
+import type { ChangeSet, QueueItem, ReviewGate } from "../api/types";
 import { useProfile, withProfile } from "../hooks/useProfile";
 import { usePipeline, useReviewQueue, useWorkflowSteps } from "../hooks/useReviewQueue";
 import { BULK_ACTIONS, bulkKind, decideAll, type BulkFailure, type BulkKind } from "../lib/bulk";
@@ -72,7 +74,6 @@ import {
   reviewWorkflows,
   stageTabs,
   type ReviewWorkflow,
-  reviewLink,
   targetKey,
   type FieldRow,
   type StepSection,
@@ -457,50 +458,54 @@ export function ReviewPage({
       )}
       <SelectionContext.Provider value={selection}>
         <DecidedContext.Provider value={markDecided}>
-          {stageReady && (tabs.length > 0 || items.length > 0) && (
-            <Tabs value={stage} onChange={pickStage} keepMounted={false}>
-              <Tabs.List data-testid="stage-tabs">
-                {tabs.map((t) => (
-                  <StageTabButton
-                    key={t.value}
-                    value={t.value}
-                    label={t.label}
-                    n={t.section?.items.length ?? 0}
-                    albums={embedded ? albumsAt(t.value).length : undefined}
-                    failed={embedded ? failuresAt(t.value).length : undefined}
-                  />
-                ))}
-                {!tabs.some((t) => t.value === stage) && (
-                  <StageTabButton value={stage} label={stage} n={0} />
-                )}
-              </Tabs.List>
-              <Box pt="sm">
-                {embedded && stageAlbums.length > 0 && (
-                  <Group justify="flex-end" mb={4} data-testid="stage-undo">
-                    <BulkUndoMenu
-                      button={`Send all ${String(stageAlbums.length)} back…`}
-                      albums={stageAlbums}
+          <NowPlayingProvider>
+            {stageReady && (tabs.length > 0 || items.length > 0) && (
+              <Tabs value={stage} onChange={pickStage} keepMounted={false}>
+                <Tabs.List data-testid="stage-tabs">
+                  {tabs.map((t) => (
+                    <StageTabButton
+                      key={t.value}
+                      value={t.value}
+                      label={t.label}
+                      n={t.section?.items.length ?? 0}
+                      albums={embedded ? albumsAt(t.value).length : undefined}
+                      failed={embedded ? failuresAt(t.value).length : undefined}
                     />
-                  </Group>
-                )}
-                {shown ? (
-                  <StepSectionCard
-                    key={JSON.stringify([profile, shown.key])}
-                    section={shown}
-                    focus={focus}
-                  />
-                ) : (
-                  <Text c="dimmed" data-testid="stage-empty">
-                    Nothing waiting at this step.
-                  </Text>
-                )}
-                {embedded && failuresAt(stage).length > 0 && (
-                  <FailedHere entries={failuresAt(stage)} workflow={fixed} step={stage} />
-                )}
-                {embedded && albumsAt(stage).length > 0 && <AtThisStep entries={albumsAt(stage)} />}
-              </Box>
-            </Tabs>
-          )}
+                  ))}
+                  {!tabs.some((t) => t.value === stage) && (
+                    <StageTabButton value={stage} label={stage} n={0} />
+                  )}
+                </Tabs.List>
+                <Box pt="sm">
+                  {embedded && stageAlbums.length > 0 && (
+                    <Group justify="flex-end" mb={4} data-testid="stage-undo">
+                      <BulkUndoMenu
+                        button={`Send all ${String(stageAlbums.length)} back…`}
+                        albums={stageAlbums}
+                      />
+                    </Group>
+                  )}
+                  {shown ? (
+                    <StepSectionCard
+                      key={JSON.stringify([profile, shown.key])}
+                      section={shown}
+                      focus={focus}
+                    />
+                  ) : (
+                    <Text c="dimmed" data-testid="stage-empty">
+                      Nothing waiting at this step.
+                    </Text>
+                  )}
+                  {embedded && failuresAt(stage).length > 0 && (
+                    <FailedHere entries={failuresAt(stage)} workflow={fixed} step={stage} />
+                  )}
+                  {embedded && albumsAt(stage).length > 0 && (
+                    <AtThisStep entries={albumsAt(stage)} />
+                  )}
+                </Box>
+              </Tabs>
+            )}
+          </NowPlayingProvider>
         </DecidedContext.Provider>
       </SelectionContext.Provider>
     </Stack>
@@ -1207,6 +1212,7 @@ function QueueItemCard({ item, focus }: { item: QueueItem; focus: string | null 
         </Group>
       }
     >
+      <ReviewPlayer profile={item.choice_review.profile} albumId={item.choice_review.album_id} />
       <ChoiceReviewView review={item.choice_review} />
     </ItemCard>
   ) : item.kind === "cover" && item.cover_review ? (
@@ -1250,6 +1256,7 @@ function QueueItemCard({ item, focus }: { item: QueueItem; focus: string | null 
           {item.changeset.rationale}
         </Text>
       )}
+      <MovePlayer changeset={item.changeset} />
       <FileChangeSetView
         id={item.id}
         changeset={item.changeset}
@@ -1742,6 +1749,7 @@ function GateCard({
             {gate.edit ? (
               <Stack gap={4} data-testid="gate-album-edit">
                 <Text fw={500}>{album.label}</Text>
+                <ReviewPlayer profile={gate.profile} albumId={album.target.id} />
                 {album.message && <Text size="sm">{album.message}</Text>}
                 {verdict === undefined && (
                   <AlbumCheckView
@@ -1855,49 +1863,11 @@ function GateCard({
   );
 }
 
-function GateAlbumView({ album }: { album: GateAlbum }) {
-  const { profile } = useProfile();
-  const shown = Object.entries(album.shown ?? {});
-  const conflicted = album.conflicted ?? [];
-  const foldShown = useFold(shown);
-  return (
-    <Stack gap={4} data-testid="gate-album">
-      <Group gap="xs">
-        <Text fw={500}>{album.label}</Text>
-        {album.imported_by_run && <TokenBadge token="success">imported by this run</TokenBadge>}
-      </Group>
-      {album.message && <Text size="sm">{album.message}</Text>}
-      {shown.length > 0 && (
-        <Table {...GATE_TABLE} data-testid="gate-shown">
-          <Table.Tbody>
-            {foldShown.shown.map(([field, value]) => (
-              <Table.Tr key={field}>
-                <Table.Td ff="monospace" w={160}>
-                  {field}
-                </Table.Td>
-                <Table.Td>{formatValue(value)}</Table.Td>
-              </Table.Tr>
-            ))}
-          </Table.Tbody>
-        </Table>
-      )}
-      {foldShown.control}
-      <GateChanges album={album} profile={profile ?? ""} />
-      {conflicted.length > 0 && (
-        <Text size="sm" style={{ color: tc("warning") }}>
-          ⚠ Conflicted ChangeSets:{" "}
-          {conflicted.map((id, n) => (
-            <span key={id}>
-              {n > 0 && ", "}
-              <Anchor component={Link} to={reviewLink(profile, "item", id)}>
-                {id}
-              </Anchor>
-            </span>
-          ))}
-        </Text>
-      )}
-    </Stack>
-  );
+/** The move review's player (REVIEW-AUDIO-1): the album its files belong to. */
+function MovePlayer({ changeset }: { changeset: ChangeSet }) {
+  const album =
+    changeset.album ?? changeset.targets.find((t) => t.target.scope === "album")?.target;
+  return album ? <ReviewPlayer profile={changeset.profile} albumId={album.id} /> : null;
 }
 
 /** A FileChangeSet that also changes fields besides its date stamp (COVERS-RESIZE-6): its

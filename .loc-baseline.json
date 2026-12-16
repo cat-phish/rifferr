@@ -15,7 +15,6 @@
   "backend/src/rifferr/tagscript/evaluator.py": 649,
   "backend/src/rifferr/triggers/manager.py": 913,
   "backend/src/rifferr/worker/process.py": 3053,
-  "backend/src/rifferr/worker/readonly.py": 602,
   "backend/src/rifferr/worker/supervisor.py": 1520,
   "frontend/src/components/AlbumCheck.tsx": 605,
   "frontend/src/components/CoverPicker.tsx": 1135,
@@ -24,6 +23,6 @@
   "frontend/src/components/LibraryBrowse.tsx": 1566,
   "frontend/src/components/TagGrid.tsx": 898,
   "frontend/src/components/UndoAlbum.tsx": 608,
-  "frontend/src/pages/ReviewPage.tsx": 2147,
+  "frontend/src/pages/ReviewPage.tsx": 2117,
   "frontend/src/pages/SettingsPage.tsx": 1154
 }

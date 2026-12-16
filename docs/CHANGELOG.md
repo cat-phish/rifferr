@@ -4,6 +4,7 @@
 > the author can write the public root `CHANGELOG.md` in their own voice.
 
 ## Unreleased
+- Album review cards (choices, group card rows, review gates and library moves) have a small player: play, previous, next, seek, "+30 s". It loads the album's tracks only when you press play, plays one card at a time, and skips a track whose file is gone ("missing"). The audio comes from the new `GET /api/items/{item_id}/audio`, which supports HTTP Range for seeking.
 - Cards that list matching tracks (`show_tracks`) say how many of the album's tracks match ("1 of 12 tracks match") and mark the part of each title the query matched. Backends can add this through an optional `match_spans` method; beets does it for regex and substring terms on `title`.
 - A `tags.choose` option may have `actions: []`. It is always offered, says "Changes nothing", and choosing it leaves the album as is. It is never remembered, and with `when_single: auto` it sends the album to review. Options that change an album field now say they apply to the whole album and give the track count. In the example `main.yaml`, `holiday-check` preselects Christmas or Halloween only when at least half the tracks match, and "Not a holiday album" otherwise.
 - After you retry a failed album, the run page follows the retry and shows its result. Before, it could keep showing the album as `failed`.

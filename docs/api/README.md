@@ -24,6 +24,7 @@ Route code is in `backend/src/rifferr/api/routes/`.
 | `review.py` | [F-REVIEW-QUEUE](../specs/features/F-REVIEW-QUEUE.md) | Review queue and decisions |
 | `library.py` | [F-LIBRARY-HUB](../specs/features/F-LIBRARY-HUB.md), [F-TAG-GRID](../specs/features/F-TAG-GRID.md) | Library browsing and edits |
 | `covers.py` | [F-COVER-PICKER](../specs/features/F-COVER-PICKER.md) | Cover search and selection |
+| `audio.py` | [F-REVIEW-AUDIO](../specs/features/F-REVIEW-AUDIO.md) | A library item's audio for the review card player (`GET /api/items/{item_id}/audio`, HTTP Range) |
 | `ai.py` | [F-AI-SUGGEST](../specs/features/F-AI-SUGGEST.md) | AI suggestions |
 | `triggers.py`, `hooks.py` | [F-TRIGGERS](../specs/features/F-TRIGGERS.md) | Folder watch, schedule and webhook triggers |
 | `dashboard.py` | [F-DASHBOARD](../specs/features/F-DASHBOARD.md) | Dashboard data |

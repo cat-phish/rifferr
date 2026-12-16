@@ -30,6 +30,7 @@ from rifferr.api import errors
 from rifferr.api.models import Health
 from rifferr.api.routes import (
     ai,
+    audio,
     covers,
     dashboard,
     hooks,
@@ -292,6 +293,7 @@ def create_api(settings: ApiSettings | None = None) -> FastAPI:
     app.include_router(hooks.router)
     app.include_router(dashboard.router)
     app.include_router(covers.router)
+    app.include_router(audio.router)
     app.include_router(ai.router)
     app.include_router(settings_routes.router)
     app.include_router(undo.router)

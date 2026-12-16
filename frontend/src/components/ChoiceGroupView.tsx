@@ -26,6 +26,7 @@ import { groupOptions } from "../lib/groupOptions";
 import { hint, OptionScope } from "./ChoiceReviewView";
 import { DecidedContext } from "./Decided";
 import { NoteField } from "./NoteField";
+import { ReviewPlayer } from "./ReviewPlayer";
 import { SearchLinks } from "./SearchLinks";
 import { VariantDetails } from "./VariantDetails";
 
@@ -343,6 +344,7 @@ export function ChoiceGroupCard({
                         AI suggests: {(r.ai?.suggestions ?? []).map((s) => s.label).join(", ")}
                       </Text>
                     )}
+                    <ReviewPlayer profile={r.profile} albumId={r.album_id} />
                     {reason !== undefined && (
                       <Text size="xs" c="red" data-testid="choice-group-failed">
                         {reason}
