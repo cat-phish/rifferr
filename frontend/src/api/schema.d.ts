@@ -674,7 +674,8 @@ export interface paths {
         };
         /**
          * Item Audio
-         * @description Stream a library item's audio file with HTTP Range support (REVIEW-AUDIO-6, -7).
+         * @description Stream a library item's audio file with HTTP Range support (REVIEW-AUDIO-6, -7), or
+         *     with ``transcode=1`` as MP3 from ffmpeg (REVIEW-AUDIO-9 to -11).
          */
         get: operations["item_audio_api_items__item_id__audio_get"];
         put?: never;
@@ -9446,6 +9447,10 @@ export interface operations {
         parameters: {
             query: {
                 profile: string;
+                /** @description Stream MP3 made by ffmpeg, without Range (REVIEW-AUDIO-9) */
+                transcode?: boolean;
+                /** @description With transcode: start at this second */
+                start?: number | null;
             };
             header?: never;
             path: {
@@ -9504,6 +9509,24 @@ export interface operations {
             };
             /** @description Unprocessable Content */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
                 headers: {
                     [name: string]: unknown;
                 };

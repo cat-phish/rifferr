@@ -37,9 +37,9 @@ def album_art(backend: LibraryBackend, request: dict[str, JsonValue]) -> dict[st
 
 
 def item_audio(backend: LibraryBackend, request: dict[str, JsonValue]) -> dict[str, JsonValue]:
-    """The path the library stores for ``payload.item_id``, with its size and modification
-    time (F-REVIEW-AUDIO REVIEW-AUDIO-6). ``not_found`` for an unknown id or a path that
-    isn't a regular file. Error messages never carry the path (REVIEW-AUDIO-7)."""
+    """The path the library stores for ``payload.item_id``, with its size, modification
+    time and ``length`` (F-REVIEW-AUDIO REVIEW-AUDIO-6, -9). ``not_found`` for an unknown
+    id or a path that isn't a regular file. Error messages never carry the path (REVIEW-AUDIO-7)."""
     payload = request.get("payload")
     item_id = payload.get("item_id") if isinstance(payload, dict) else None
     if not isinstance(item_id, str) or not item_id:
@@ -49,13 +49,21 @@ def item_audio(backend: LibraryBackend, request: dict[str, JsonValue]) -> dict[s
         albums = backend.query(Selection(scope="item", ids=(item_id,)))
     except (QueryError, KeyError, ValueError):
         raise missing from None
-    path = next((i.path for a in albums for i in a.items if i.id == item_id), None)
-    if not path:
+    item = next((i for a in albums for i in a.items if i.id == item_id), None)
+    if item is None or not item.path:
         raise missing
+    path = item.path
     try:
         info = os.stat(path)
     except OSError:
         raise missing from None
     if not stat.S_ISREG(info.st_mode):
         raise missing
-    return {"path": path, "size": info.st_size, "mtime": info.st_mtime}
+    length = item.fields.get("length")
+    return {
+        "path": path,
+        "size": info.st_size,
+        "mtime": info.st_mtime,
+        # seconds, so a transcode's ``start`` can be checked (REVIEW-AUDIO-9)
+        "length": float(length) if isinstance(length, int | float) else None,
+    }

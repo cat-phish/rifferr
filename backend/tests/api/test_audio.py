@@ -115,3 +115,17 @@ async def test_REVIEW_AUDIO_6_worker_down_is_503(api: Api, monkeypatch: pytest.M
 async def test_REVIEW_AUDIO_6_real_read_only_worker_answers_404(api: Api) -> None:
     r = await api.client.get(_url("item-nope"), params={"profile": "main"})
     assert (r.status_code, r.json()["error"]["code"]) == (404, "not_found")
+
+
+async def test_REVIEW_AUDIO_7_no_store_and_no_path_in_headers_or_errors(
+    api: Api, monkeypatch: pytest.MonkeyPatch, song: Path
+) -> None:
+    _worker(api, monkeypatch, {"path": str(song), "size": 1024, "mtime": 1.0})
+    ok = await api.client.get(_url(), params={"profile": "main"}, headers={"Range": "bytes=0-9"})
+    assert ok.headers["cache-control"] == "private, no-store"
+    assert "content-disposition" not in ok.headers
+    _no_path(ok, song)
+    song.unlink()
+    gone = await api.client.get(_url(), params={"profile": "main"})
+    assert gone.status_code == 404
+    _no_path(gone, song)

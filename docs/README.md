@@ -15,6 +15,10 @@ human review.
 - An album that needs a decision waits in the review queue. Other albums in the
   same run keep going.
 - AI steps only propose changes. A person approves them.
+- Album review cards have a small player, so you can listen before you decide. Files
+  the browser can't play are converted to MP3 by `ffmpeg` on the server (at most 2 at
+  once per profile). Without `ffmpeg` on `PATH` those tracks are skipped. The Docker image
+  includes it.
 
 ## Architecture at a Glance
 See [architecture.md](architecture.md) and [glossary.md](glossary.md).

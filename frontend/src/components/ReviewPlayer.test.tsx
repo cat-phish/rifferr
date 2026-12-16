@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { RouterProvider, createMemoryRouter } from "react-router";
-import { beforeEach, expect, test, vi } from "vitest";
+import { type MockInstance, beforeEach, expect, test, vi } from "vitest";
 import { Providers, newQueryClient } from "../providers";
 import { err, mockApi } from "../test-utils";
 import { NowPlayingProvider, ReviewPlayer, trackList } from "./ReviewPlayer";
@@ -19,7 +19,7 @@ function album(id: string, titles: string[]) {
           .map((title, n) => ({
             id: `${id}-i${String(n + 1)}`,
             path: "/m",
-            fields: { title, track: n + 1, disc: 1 },
+            fields: { title, track: n + 1, disc: 1, length: 200 },
           }))
           .reverse(),
       },
@@ -30,9 +30,11 @@ function album(id: string, titles: string[]) {
   };
 }
 
+let playSpy: MockInstance<HTMLMediaElement["play"]>;
+
 beforeEach(() => {
   // jsdom has no media playback: play/pause just fire their events.
-  vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function (
+  playSpy = vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function (
     this: HTMLMediaElement,
   ) {
     Object.defineProperty(this, "paused", { configurable: true, value: false });
@@ -158,4 +160,109 @@ test("REVIEW_AUDIO_2_track_labels_sort_by_disc_then_track", () => {
   expect(
     trackList([item("b", 2, 1), item("a", 1, 2), item("c", 1, 1)]).map((t) => t.label),
   ).toEqual(["1. c", "2. a", "1. b"]);
+});
+
+const transcoded = (n: number) => new URL(audioOf(n).src).searchParams.get("transcode") === "1";
+
+async function failOnce(path: string, answers: Parameters<typeof mockApi>[0]) {
+  mockApi({ [LIBRARY]: () => album("a1", ["Odd", "Next"]), ...answers });
+  show(["a1"]);
+  fireEvent.click(within(0, "review-player-play"));
+  await waitFor(() => {
+    expect(audioOf(0).src).toContain(path);
+  });
+  act(() => {
+    audioOf(0).dispatchEvent(new Event("error"));
+  });
+}
+
+test("REVIEW_AUDIO_8_decode_error_retries_the_track_once_with_transcode", async () => {
+  // The original answers (206), so the browser couldn't decode it.
+  await failOnce("a1-i1", { "GET /api/items/a1-i1/audio": () => ({ status: 206, body: "x" }) });
+  await waitFor(() => {
+    expect(transcoded(0)).toBe(true);
+  });
+  expect(audioOf(0).src).toContain("a1-i1");
+  expect(within(0, "review-player-track").textContent).toBe("1. Odd");
+});
+
+test("REVIEW_AUDIO_9_seeking_a_transcoded_track_restarts_it_with_start", async () => {
+  await failOnce("a1-i1", { "GET /api/items/a1-i1/audio": () => ({ status: 206, body: "x" }) });
+  await waitFor(() => {
+    expect(transcoded(0)).toBe(true);
+  });
+  fireEvent.click(within(0, "review-player-skip"));
+  expect(new URL(audioOf(0).src).searchParams.get("start")).toBe("30.000");
+  expect(within(0, "review-player-time").textContent).toBe("0:30 / 3:20");
+});
+
+test("REVIEW_AUDIO_11_no_transcoder_shows_cant_play_and_skips", async () => {
+  await failOnce("a1-i1", {
+    "GET /api/items/a1-i1/audio": (c) =>
+      c.search.get("transcode") === "1" ? err(501, "no_transcoder") : { status: 206, body: "x" },
+  });
+  await waitFor(() => {
+    expect(transcoded(0)).toBe(true);
+  });
+  act(() => {
+    audioOf(0).dispatchEvent(new Event("error"));
+  });
+  await waitFor(() => {
+    expect(audioOf(0).src).toContain("a1-i2");
+  });
+  expect(transcoded(0)).toBe(false); // the next track starts as is again
+  expect(within(0, "review-player-problems").textContent).toBe(
+    "1. Odd: can't play in this browser",
+  );
+});
+
+test("REVIEW_AUDIO_10_a_429_is_retried_once_after_two_seconds", async () => {
+  await failOnce("a1-i1", {
+    "GET /api/items/a1-i1/audio": (c) =>
+      c.search.get("transcode") === "1"
+        ? err(429, "too_many_transcodes")
+        : { status: 206, body: "x" },
+  });
+  await waitFor(() => {
+    expect(transcoded(0)).toBe(true);
+  });
+  const play = playSpy;
+  act(() => {
+    audioOf(0).dispatchEvent(new Event("error"));
+  });
+  const before = play.mock.calls.length;
+  await new Promise((r) => setTimeout(r, 1500));
+  expect(play.mock.calls.length).toBe(before); // still waiting
+  await waitFor(() => {
+    expect(play.mock.calls.length).toBe(before + 1);
+  });
+  expect(transcoded(0)).toBe(true);
+  act(() => {
+    audioOf(0).dispatchEvent(new Event("error")); // a second 429: give up on this track
+  });
+  await waitFor(() => {
+    expect(audioOf(0).src).toContain("a1-i2");
+  });
+});
+
+test("REVIEW_AUDIO_3_first_tap_unlocks_audio_and_a_refused_start_says_so", async () => {
+  mockApi({ [LIBRARY]: () => album("a1", ["One"]) });
+  const play = playSpy;
+  const srcs: string[] = [];
+  play.mockImplementation(function (this: HTMLMediaElement) {
+    srcs.push(this.src);
+    // Like iOS Safari: only the play started inside the tap is allowed.
+    return srcs.length === 1
+      ? Promise.resolve()
+      : Promise.reject(new DOMException("needs a tap", "NotAllowedError"));
+  });
+  show(["a1"]);
+  fireEvent.click(within(0, "review-player-play"));
+  expect(srcs[0]).toMatch(/^data:audio\/wav/); // played synchronously, inside the tap
+  await waitFor(() => {
+    expect(within(0, "review-player-track").textContent).toBe(
+      "The browser blocked playback: press play again",
+    );
+  });
+  expect(srcs[1]).toContain("/api/items/a1-i1/audio");
 });

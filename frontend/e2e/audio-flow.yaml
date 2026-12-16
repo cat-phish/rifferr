@@ -1,0 +1,23 @@
+# Workflow for the review player e2e test (F-REVIEW-AUDIO): import two albums, then wait
+# in a choice review so each album's card has a player.
+name: audio-flow
+description: Import two albums and choose their genre, listening first.
+vars:
+  inbox:
+    description: Folder with album folders to import
+steps:
+  - id: import
+    uses: beets.import
+    with:
+      path: "{{ vars.inbox }}"
+      # Other tests import the same files: their own album artist keeps these albums apart.
+      set: { albumartist: Audio Artist }
+      options: { duplicate_action: keep }
+  - id: genre
+    uses: tags.choose
+    with:
+      options:
+        - label: Punk
+          actions: [{ set: { genre: Punk } }]
+        - label: Rock
+          actions: [{ set: { genre: Rock } }]

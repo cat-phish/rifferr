@@ -13,6 +13,7 @@ from fastapi import Depends, Request
 from pydantic import JsonValue
 
 from rifferr.ai.service import AIService
+from rifferr.api.transcode import Transcodes
 from rifferr.appdb import AppDB
 from rifferr.covers.service import CoverService
 from rifferr.engine import Event, StepTypeRegistry
@@ -146,6 +147,7 @@ class ServerState:
     triggers: TriggerManager | None = None
     notifications: NotificationService | None = None
     covers: CoverService = field(default_factory=lambda: CoverService())
+    transcodes: Transcodes = field(default_factory=lambda: Transcodes())  # REVIEW-AUDIO-10
     ai: AIService | None = None  # C-AI-CORE
     keyring: KeyringStore = field(default_factory=lambda: SystemKeyring())  # F-SETTINGS
 

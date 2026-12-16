@@ -15064,7 +15064,7 @@
     },
     "/api/items/{item_id}/audio": {
       "get": {
-        "description": "Stream a library item's audio file with HTTP Range support (REVIEW-AUDIO-6, -7).",
+        "description": "Stream a library item's audio file with HTTP Range support (REVIEW-AUDIO-6, -7), or\nwith ``transcode=1`` as MP3 from ffmpeg (REVIEW-AUDIO-9 to -11).",
         "operationId": "item_audio_api_items__item_id__audio_get",
         "parameters": [
           {
@@ -15083,6 +15083,37 @@
             "schema": {
               "title": "Profile",
               "type": "string"
+            }
+          },
+          {
+            "description": "Stream MP3 made by ffmpeg, without Range (REVIEW-AUDIO-9)",
+            "in": "query",
+            "name": "transcode",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Stream MP3 made by ffmpeg, without Range (REVIEW-AUDIO-9)",
+              "title": "Transcode",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "With transcode: start at this second",
+            "in": "query",
+            "name": "start",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "With transcode: start at this second",
+              "title": "Start"
             }
           }
         ],
@@ -15160,6 +15191,26 @@
               }
             },
             "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Implemented"
           },
           "503": {
             "content": {

@@ -37,6 +37,8 @@ export function NowPlayingProvider({ children }: { children: ReactNode }) {
 export interface Track {
   id: string;
   label: string;
+  /** Seconds, from the item's `length`; a transcoded stream has no duration of its own. */
+  length: number | null;
 }
 
 /** Problems shown next to a track the player skipped (REVIEW-AUDIO-5). */
@@ -56,12 +58,31 @@ export function trackList(items: readonly ItemSnapshot[]): Track[] {
     .map((item, n) => {
       const track = typeof item.fields.track === "number" ? item.fields.track : n + 1;
       const title = typeof item.fields.title === "string" ? item.fields.title : item.id;
-      return { id: item.id, label: `${String(track)}. ${title}` };
+      const length = typeof item.fields.length === "number" ? item.fields.length : null;
+      return { id: item.id, label: `${String(track)}. ${title}`, length };
     });
 }
 
-export function audioUrl(profile: string, itemId: string): string {
+/** How the current track is streamed: as is, or as MP3 from `start` (REVIEW-AUDIO-8, -9). */
+interface Stream {
+  transcode: boolean;
+  start: number;
+}
+
+const ORIGINAL: Stream = { transcode: false, start: 0 };
+/** Seconds to wait after `429` before the one retry (REVIEW-AUDIO-10, `Retry-After: 2`). */
+export const RETRY_AFTER_MS = 2000;
+
+/** 10 ms of silence. Playing it inside the tap unlocks the element on iOS Safari, which
+ * refuses `play()` that isn't started by a tap; the real track starts after the track list
+ * has loaded. */
+const SILENCE =
+  "data:audio/wav;base64,UklGRnQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YVAAAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==";
+
+export function audioUrl(profile: string, itemId: string, stream: Stream = ORIGINAL): string {
   const query = new URLSearchParams({ profile });
+  if (stream.transcode) query.set("transcode", "1");
+  if (stream.transcode && stream.start > 0) query.set("start", stream.start.toFixed(3));
   return `/api/items/${encodeURIComponent(itemId)}/audio?${query.toString()}`;
 }
 
@@ -91,11 +112,27 @@ export function ReviewPlayer({ profile, albumId }: { profile: string; albumId: s
   const [tracks, setTracks] = useState<Track[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // The browser refused to start without a tap (NotAllowedError): say so, don't look stuck.
+  const [blocked, setBlocked] = useState(false);
+  const start = useCallback((el: HTMLAudioElement) => {
+    el.play().then(
+      () => {
+        setBlocked(false);
+      },
+      (err: unknown) => {
+        // Other errors (a failed load) arrive as an "error" event.
+        if (err instanceof DOMException && err.name === "NotAllowedError") setBlocked(true);
+      },
+    );
+  }, []);
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [problems, setProblems] = useState<Record<string, TrackProblem>>({});
+  const [stream, setStream] = useState<Stream>(ORIGINAL);
+  // Retries already made for the current track: one with transcode, one after a 429.
+  const retried = useRef({ transcode: false, busy: false });
 
   // Another player started: pause this one (REVIEW-AUDIO-4).
   useEffect(() => {
@@ -103,20 +140,22 @@ export function ReviewPlayer({ profile, albumId }: { profile: string; albumId: s
   }, [current, me, playing]);
 
   const load = useCallback(
-    (list: Track[], at: number, autoplay: boolean) => {
+    (list: Track[], at: number, autoplay: boolean, how: Stream = ORIGINAL, retry = false) => {
       const el = audio.current;
       const track = list[at];
       if (!el || !track) return;
+      if (!retry) retried.current = { transcode: false, busy: false };
       setIndex(at);
-      setTime(0);
+      setStream(how);
+      setTime(how.start);
       setDuration(0);
-      el.src = audioUrl(profile, track.id);
+      el.src = audioUrl(profile, track.id, how);
       if (autoplay) {
         claim(me);
-        void el.play().catch(() => undefined); // a load error arrives as an "error" event
+        start(el);
       }
     },
-    [profile, claim, me],
+    [profile, claim, me, start],
   );
 
   const play = async () => {
@@ -128,9 +167,12 @@ export function ReviewPlayer({ profile, albumId }: { profile: string; albumId: s
         return;
       }
       claim(me);
-      void el.play().catch(() => undefined);
+      start(el);
       return;
     }
+    // Unlock the element inside this tap (iOS); the first track plays once the list loads.
+    el.src = SILENCE;
+    void el.play().catch(() => undefined);
     setLoading(true);
     setLoadError(null);
     try {
@@ -166,14 +208,45 @@ export function ReviewPlayer({ profile, albumId }: { profile: string; albumId: s
     load(tracks, at, autoplay);
   };
 
-  const onError = async () => {
-    const track = tracks?.[index];
-    if (!track) return;
-    const status = await failedStatus(audioUrl(profile, track.id));
-    // 404: the file or item is gone (-5); anything else this browser can't play.
-    setProblems((p) => ({ ...p, [track.id]: status === 404 ? "missing" : "unplayable" }));
+  const skip = (track: Track, problem: TrackProblem) => {
+    setProblems((p) => ({ ...p, [track.id]: problem }));
     go(index + 1, true);
   };
+
+  const onError = async () => {
+    const track = tracks?.[index];
+    if (!tracks || !track) return;
+    const status = await failedStatus(audioUrl(profile, track.id, stream));
+    if (status === 404) {
+      skip(track, "missing"); // the file or item is gone (-5)
+    } else if (!stream.transcode && !retried.current.transcode) {
+      // The file is there, so the browser can't decode it: ask for MP3 once (-8).
+      retried.current.transcode = true;
+      load(tracks, index, true, { transcode: true, start: 0 }, true);
+    } else if (status === 429 && !retried.current.busy) {
+      retried.current.busy = true; // the server's cap (-10): wait, then try once more
+      window.setTimeout(() => {
+        load(tracks, index, true, stream, true);
+      }, RETRY_AFTER_MS);
+    } else {
+      skip(track, "unplayable"); // 501 no_transcoder (-11), or MP3 failed too
+    }
+  };
+
+  /** Seek to `seconds`; a transcoded stream restarts ffmpeg there (`&start=`, -9). */
+  const seek = (seconds: number) => {
+    const el = audio.current;
+    const track = tracks?.[index];
+    if (!el || !tracks || !track) return;
+    const end = stream.transcode ? (track.length ?? Infinity) : el.duration || Infinity;
+    const to = Math.max(0, Math.min(seconds, end));
+    if (stream.transcode) load(tracks, index, playing, { transcode: true, start: to }, true);
+    else el.currentTime = to;
+    setTime(to);
+  };
+
+  const length = tracks?.[index]?.length ?? 0;
+  const shownDuration = stream.transcode || !(duration > 0) ? length : duration;
 
   const track = tracks?.[index];
   return (
@@ -189,7 +262,7 @@ export function ReviewPlayer({ profile, albumId }: { profile: string; albumId: s
           setPlaying(false);
         }}
         onTimeUpdate={(e) => {
-          setTime(e.currentTarget.currentTime);
+          setTime(stream.start + e.currentTarget.currentTime);
         }}
         onDurationChange={(e) => {
           setDuration(e.currentTarget.duration);
@@ -242,19 +315,17 @@ export function ReviewPlayer({ profile, albumId }: { profile: string; albumId: s
         w={140}
         size="xs"
         min={0}
-        max={duration > 0 && Number.isFinite(duration) ? duration : 1}
+        max={shownDuration > 0 && Number.isFinite(shownDuration) ? shownDuration : 1}
         value={time}
-        disabled={tracks === null || duration <= 0}
+        disabled={tracks === null || !(shownDuration > 0)}
         label={clock}
         aria-label="Seek"
         data-testid="review-player-seek"
-        onChange={(value) => {
-          if (audio.current) audio.current.currentTime = value;
-          setTime(value);
-        }}
+        onChange={setTime}
+        onChangeEnd={seek}
       />
       <Text size="xs" c="dimmed" ff="monospace" data-testid="review-player-time">
-        {clock(time)} / {clock(duration)}
+        {clock(time)} / {clock(shownDuration)}
       </Text>
       <Tooltip label="Skip ahead 30 seconds">
         <Button
@@ -263,15 +334,18 @@ export function ReviewPlayer({ profile, albumId }: { profile: string; albumId: s
           data-testid="review-player-skip"
           disabled={tracks === null}
           onClick={() => {
-            const el = audio.current;
-            if (el) el.currentTime = Math.min(el.currentTime + 30, el.duration || Infinity);
+            seek(time + 30);
           }}
         >
           +30 s
         </Button>
       </Tooltip>
       <Text size="xs" truncate data-testid="review-player-track">
-        {loadError !== null ? `Can't load tracks: ${loadError}` : (track?.label ?? "Play album")}
+        {loadError !== null
+          ? `Can't load tracks: ${loadError}`
+          : blocked
+            ? "The browser blocked playback: press play again"
+            : (track?.label ?? "Play album")}
       </Text>
       <ProblemList tracks={tracks} problems={problems} />
     </Group>
