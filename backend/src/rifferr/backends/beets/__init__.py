@@ -22,11 +22,10 @@ from typing import Any, cast
 
 from beets import config as beets_config
 from beets import dbcore, metadata_plugins
-from beets.dbcore.query import AndQuery, InQuery, NotQuery, ParsingError, Query
+from beets.dbcore.query import AndQuery, InQuery, NotQuery, Query
 from beets.dbcore.queryparse import parse_query_part
 from beets.dbcore.types import DurationType
 from beets.library import Album, Item, Library
-from beets.library.queries import parse_query_parts
 from pydantic import JsonValue
 
 from rifferr.artist_variant_files import edit_memory, load_memory, memory_path
@@ -61,6 +60,7 @@ from rifferr.backends.beets.importer import (
     add_match_extras,
     record_source,
 )
+from rifferr.backends.beets.queries import parse_parts, query_spans, split_words
 from rifferr.backends.beets.snapshots import (
     album_snapshot,
     art_file,
@@ -261,7 +261,7 @@ class BeetsBackend:
         key = (model, condition)
         if queries is not None and key in queries:
             return queries[key]
-        query, _ = _parse(_split(condition), model)
+        query, _ = parse_parts(split_words(condition), model)
         if queries is not None:
             queries[key] = query
         return query
@@ -297,7 +297,7 @@ class BeetsBackend:
 
     def query(self, selection: Selection) -> list[AlbumSnapshot]:
         if self._empty_readonly():
-            _split(selection.query)  # still validate syntax on bad queries
+            split_words(selection.query)  # still validate syntax on bad queries
             return []
         with self.library() as lib:
             found = islice(self._matches(lib, selection), selection.limit)
@@ -305,7 +305,7 @@ class BeetsBackend:
 
     def count(self, selection: Selection) -> int:
         if self._empty_readonly():
-            _split(selection.query)
+            split_words(selection.query)
             return 0
         with self.library() as lib:
             if self._is_plain_all_albums(selection):
@@ -322,10 +322,10 @@ class BeetsBackend:
         include_art_hash: bool = True,
     ) -> tuple[list[AlbumSnapshot], int, dict[str, int]]:
         """Single-open paginated read with batched item counts (LIBRARY-HUB-2)."""
-        parts = _split(selection.query)
+        parts = split_words(selection.query)
         if self._empty_readonly():
             if parts:
-                _parse(parts, Album if selection.scope == "album" else Item)
+                parse_parts(parts, Album if selection.scope == "album" else Item)
             return [], 0, {}
         with self.library() as lib:
             end = None if selection.limit is None else offset + selection.limit
@@ -399,10 +399,10 @@ class BeetsBackend:
         limit: int = 200,
         loose: LooseMatch | None = None,
     ) -> list[DuplicateGroup]:
-        parts = _split(query)
+        parts = split_words(query)
         if self._empty_readonly():
             if parts:
-                _parse(parts, Item if by == "item" else Album)
+                parse_parts(parts, Item if by == "item" else Album)
             return []
         with self.library() as lib:
             return library_ops.find_duplicates(
@@ -410,10 +410,10 @@ class BeetsBackend:
             )
 
     def preview_path_drift(self, *, query: str = "", limit: int = 200) -> PathDriftResult:
-        parts = _split(query)
+        parts = split_words(query)
         if self._empty_readonly():
             if parts:
-                _parse(parts, Album)
+                parse_parts(parts, Album)
             return PathDriftResult()
         with self.library() as lib:
             return library_ops.preview_path_drift(lib, parts=parts, limit=limit)
@@ -436,7 +436,7 @@ class BeetsBackend:
         """The selected albums in beets' order, lazily, each with its matching items (scope
         ``item``) or ``None`` for all of them. Building snapshots is the slow part, so
         ``query`` builds them only for the albums it keeps."""
-        parts = _split(selection.query)
+        parts = split_words(selection.query)
         allowed: set[int] | None = None
         if selection.run_id is not None:
             allowed = _run_albums(lib, selection.run_id)
@@ -502,10 +502,14 @@ class BeetsBackend:
             obj = _overlay(_load(lib, target.id), target)
             return bool(self._query(condition, type(obj)).match(obj))
 
+    def match_spans(self, query: str, item: ItemSnapshot, field: str) -> list[tuple[int, int]]:
+        """BACKEND-15 (CHOICE-SCOPE-6): parsed by beets, over the snapshot's text."""
+        return query_spans(self._query(query, Item), item, field)
+
     def explain_query(self, query: str, album: AlbumSnapshot) -> list[QueryTerm]:
         """REVIEW-CONTEXT-2: split as beets does (shell words; a word ending in ``,``
         starts an OR alternative), each word's field from ``parse_query_part``."""
-        parts = _split(query)
+        parts = split_words(query)
 
         def fields_of(word: str) -> list[str]:
             if word.endswith(","):
@@ -789,7 +793,7 @@ class BeetsBackend:
         ``when`` string is split by beets' own rule first.
         """
         self._writable(f"run beet {subcommand}")
-        query = _split(selection.query) if selection.query else []
+        query = split_words(selection.query) if selection.query else []
         terms: list[str] = []
         if selection.run_id is not None:
             terms.append(_run_term(selection.run_id))
@@ -1130,13 +1134,6 @@ def folder_fingerprint(folder: str) -> str:
 # -- helpers ------------------------------------------------------------------
 
 
-def _split(query: str) -> list[str]:
-    try:
-        return shlex.split(query)  # beets' own query string rule
-    except ValueError as exc:
-        raise QueryError(f"invalid query {query!r}: {exc}") from exc
-
-
 def _album_mode(args: list[str]) -> bool:
     """``-a``/``--album``, also inside a short-flag cluster such as ``-ay``."""
     for arg in args:
@@ -1169,13 +1166,6 @@ def _run_albums(lib: Library, run_id: str) -> set[int]:
     return {int(row[0]) for row in rows}
 
 
-def _parse(parts: list[str], model: type[Item] | type[Album]) -> tuple[Any, Any]:
-    try:
-        return parse_query_parts(parts, model)
-    except ParsingError as exc:  # also a bad value, e.g. ``year:abc``
-        raise QueryError(str(exc)) from exc
-
-
 def _ids_term(field: str, numbers: list[int]) -> str:
     """One regexp query term matching exactly these ids (beets compares the text)."""
     return f"{field}::^({'|'.join(str(n) for n in numbers)})$"
@@ -1204,7 +1194,7 @@ def _narrowed(
     if not limits:
         return parts, None  # beets parses the words itself, as before
     with lib.music_dir_context():
-        query, sort = _parse(parts, model)
+        query, sort = parse_parts(parts, model)
     return AndQuery([query, *limits]), sort or None
 
 
@@ -1226,7 +1216,7 @@ def _by_ids[M: (Item, Album)](
 ) -> list[M]:
     """The albums or items with these snapshot ids (``Selection.ids``) that match
     ``parts``; ids of the other kind, or that no longer exist, are skipped."""
-    query, _ = _parse(parts, model)
+    query, _ = parse_parts(parts, model)
     kind = "album" if model is Album else "item"
     get = lib.get_album if model is Album else lib.get_item
     found: list[M] = []

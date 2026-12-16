@@ -72,6 +72,19 @@ FIXTURES: tuple[Fixture, ...] = (
     ),
 )
 
+# Twelve tracks, one with a holiday word in its title (F-CHOICE-SCOPE e2e, CHOICE-SCOPE-5, -6).
+TWELVE = {"album": "Twelve Tracks", "album_artist": "Twelve Artist", "date": "2012"}
+TWELVE_TITLES = [f"Track {n}" for n in range(1, 13)]
+TWELVE_TITLES[6] = "Christmas Fixture"
+FIXTURES += tuple(
+    Fixture(
+        f"album-12-mp3/{n:02d} {title}.mp3",
+        {**TWELVE, "artist": "Twelve Artist", "title": title, "track": f"{n}/12"},
+        300 + 20 * n,
+    )
+    for n, title in enumerate(TWELVE_TITLES, 1)
+)
+
 CODEC = {
     ".flac": ["-c:a", "flac"],
     ".mp3": ["-c:a", "libmp3lame", "-b:a", "64k", "-id3v2_version", "4"],

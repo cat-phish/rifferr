@@ -279,6 +279,11 @@ class MatchedTrack(BaseModel):
     facts: list[str] = Field(
         default_factory=list[str], description="The named facts this track matched"
     )
+    # Lists, not tuples: openapi-fetch reads tuples back as plain arrays.
+    spans: list[list[int]] = Field(
+        default_factory=list[list[int]],
+        description="[start, end) offsets into title the query matched (CHOICE-SCOPE-6)",
+    )
 
 
 class ChoiceReview(BaseModel):

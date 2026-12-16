@@ -1,0 +1,25 @@
+# Workflow for the choice scope e2e test (F-CHOICE-SCOPE): a 12-track album with one
+# holiday title stops for review; "Not a holiday album" is preselected and changes nothing.
+name: scope-flow
+description: Import a 12-track album, then check whether it is a holiday album.
+vars:
+  inbox:
+    description: Folder with an album to import
+steps:
+  - id: import
+    uses: beets.import
+    with:
+      path: "{{ vars.inbox }}"
+      options: { duplicate_action: keep }
+  - id: holiday
+    uses: tags.choose
+    with:
+      query: "rf_xmas_hits:1.."
+      show_tracks: { facts: [xmas_hits] }
+      options:
+        - label: Christmas
+          suggest: { when: "rf_share_xmas_hits:50.." }
+          actions: [{ set: { genres: [Christmas] } }]
+        - label: Not a holiday album
+          suggest: { when: "rf_xmas_hits:1.." }
+          actions: []

@@ -5228,6 +5228,11 @@ export interface components {
              * @description Track label, "3. Title" (REVIEW-4)
              */
             label: string;
+            /**
+             * Spans
+             * @description [start, end) offsets into title the query matched (CHOICE-SCOPE-6)
+             */
+            spans?: number[][];
             /** Title */
             title: string;
         };

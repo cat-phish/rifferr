@@ -7127,6 +7127,17 @@
             "title": "Label",
             "type": "string"
           },
+          "spans": {
+            "description": "[start, end) offsets into title the query matched (CHOICE-SCOPE-6)",
+            "items": {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "title": "Spans",
+            "type": "array"
+          },
           "title": {
             "title": "Title",
             "type": "string"

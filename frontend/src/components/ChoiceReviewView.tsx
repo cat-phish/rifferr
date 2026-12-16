@@ -12,7 +12,7 @@ import {
   TextInput,
 } from "@mantine/core";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { api, ok } from "../api/client";
 import type { ChoiceReview } from "../api/types";
 import type { SearchLinkQuery } from "../lib/covers";
@@ -421,6 +421,11 @@ export function MatchingTracks({ review }: { review: ChoiceReview }) {
     <Stack gap={2} data-testid="matching-tracks">
       <Text size="xs" c="dimmed" fw={500}>
         Matching tracks
+        {!review.matched_all && review.tracks > 0 && (
+          <Text span size="xs" c="dimmed" data-testid="matching-count">
+            : {String(tracks.length + review.matched_more)} of {String(review.tracks)} tracks match
+          </Text>
+        )}
       </Text>
       {review.matched_all ? (
         <Text size="sm" data-testid="matching-all">
@@ -430,7 +435,7 @@ export function MatchingTracks({ review }: { review: ChoiceReview }) {
         <>
           {tracks.map((t) => (
             <Text key={t.item_id} size="sm" data-testid="matching-track">
-              {t.label}
+              {marked(t.label, t.title, t.spans ?? [])}
               <Text span size="xs" c="dimmed">
                 {named(t.facts ?? [])}
               </Text>
@@ -445,6 +450,22 @@ export function MatchingTracks({ review }: { review: ChoiceReview }) {
       )}
     </Stack>
   );
+}
+
+/** `label` with the `spans` of its `title` suffix in `<mark>` (CHOICE-SCOPE-6). Built from
+ * offsets as text nodes, never as HTML (REVIEW-QUEUE-17). */
+export function marked(label: string, title: string, spans: readonly (readonly number[])[]) {
+  if (spans.length === 0 || !title || !label.endsWith(title)) return label;
+  const base = label.length - title.length;
+  const out: ReactNode[] = [label.slice(0, base)];
+  let at = 0;
+  for (const [start = 0, end = 0] of spans) {
+    if (start < at || end <= start || end > title.length) continue;
+    out.push(title.slice(at, start), <mark key={start}>{title.slice(start, end)}</mark>);
+    at = end;
+  }
+  out.push(title.slice(at));
+  return out;
 }
 
 /** The custom input's help (TAGS-CHOOSE-4, -10): known values drop down while typing. */

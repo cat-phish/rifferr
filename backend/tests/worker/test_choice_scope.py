@@ -160,3 +160,15 @@ async def test_CHOICE_SCOPE_7_album_scope_only_for_album_field_changes(h: Choose
     xmas_album(h, ONE_OF_FOUR)
     review = await waiting(h, holiday())
     assert [o.album_scope for o in review.options] == [True, False, False]
+
+
+# -- CHOICE-SCOPE-6: title spans stored on each matched track ----------------------------
+
+
+async def test_CHOICE_SCOPE_6_matched_tracks_store_title_spans(h: ChooseHarness) -> None:
+    xmas_album(h, ["Sleigh Ride", "A", "Christmas Sleigh", "C"])
+    review = await waiting(h, holiday())
+    assert [(t.title, t.spans) for t in review.matched_tracks] == [
+        ("Sleigh Ride", [[0, 6]]),
+        ("Christmas Sleigh", [[0, 9], [10, 16]]),
+    ]

@@ -405,6 +405,53 @@ test("CHOICE_GROUPS_12 every track matching reads all N tracks", async () => {
   );
 });
 
+test("CHOICE_SCOPE_5 the list says how many of the album's tracks match", async () => {
+  setup([
+    review("c1", "Punk Junkies", [offer("o0", "Christmas")], {
+      matched_tracks: [
+        {
+          item_id: "i7",
+          label: "7. Christmas in Prison",
+          title: "Christmas in Prison",
+          facts: ["christmas_hits"],
+          spans: [[0, 9]],
+        },
+      ],
+      matched_facts: ["christmas_hits"],
+      tracks: 12,
+    }),
+  ]);
+  renderApp("/review?profile=main");
+  expect(await screen.findByTestId("matching-count")).toHaveTextContent("1 of 12 tracks match");
+});
+
+test("CHOICE_SCOPE_6 matched parts of a title are marked, as text only", async () => {
+  setup([
+    review("c1", "Punk Junkies", [offer("o0", "Christmas")], {
+      matched_tracks: [
+        {
+          item_id: "i7",
+          label: "7. <b>Xmas</b> in Prison",
+          title: "<b>Xmas</b> in Prison",
+          facts: [],
+          spans: [[3, 7]],
+        },
+        { item_id: "i8", label: "8. Plain", title: "Plain", facts: [] },
+      ],
+      tracks: 12,
+    }),
+  ]);
+  renderApp("/review?profile=main");
+  const [marked, plain] = (await screen.findAllByTestId("matching-track")) as [
+    HTMLElement,
+    HTMLElement,
+  ];
+  expect(marked).toHaveTextContent("7. <b>Xmas</b> in Prison");
+  expect(marked.querySelector("b")).toBeNull();
+  expect([...marked.querySelectorAll("mark")].map((m) => m.textContent)).toEqual(["Xmas"]);
+  expect(plain.querySelector("mark")).toBeNull();
+});
+
 test("CHOICE_GROUPS_9 a review that arrives later joins unticked, marked new", async () => {
   let reviews = THREE.slice(0, 2);
   const { calls } = mockApi({

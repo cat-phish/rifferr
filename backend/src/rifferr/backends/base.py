@@ -187,6 +187,27 @@ class ImportResult(BaseModel):
 
 
 @runtime_checkable
+class MatchSpans(Protocol):
+    """Optional backend method (C-BACKEND amendment, F-CHOICE-SCOPE CHOICE-SCOPE-6)."""
+
+    def match_spans(self, query: str, item: ItemSnapshot, field: str) -> list[tuple[int, int]]:
+        """``[start, end)`` ranges of ``field``'s value in ``item`` that ``query``'s regex
+        (``field::re``) and substring (``field:text``) terms on that field matched, merged.
+        OR alternatives all count; negated and other terms give none. Reads only the
+        snapshot: no templates, no files."""
+        ...
+
+
+def match_spans(
+    backend: object, query: str, item: ItemSnapshot, field: str
+) -> list[tuple[int, int]]:
+    """``backend.match_spans`` when the backend has it, else ``[]`` (no highlight)."""
+    if isinstance(backend, MatchSpans):
+        return backend.match_spans(query, item, field)
+    return []
+
+
+@runtime_checkable
 class LibraryBackend(Protocol):
     """The engine's only view of a music library (architecture §8, BACKEND-1).
 

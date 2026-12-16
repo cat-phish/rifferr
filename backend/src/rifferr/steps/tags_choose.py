@@ -35,7 +35,6 @@ from rifferr.core.changeset import (
 from rifferr.core.choices import (
     CUSTOM,
     LINK_LIST_PATTERN,
-    MATCHED_TRACKS_MAX,
     SUGGEST_TASK,
     ChoiceAI,
     ChoiceAISuggestion,
@@ -47,7 +46,6 @@ from rifferr.core.choices import (
     CustomField,
     CustomKind,
     LearnSettings,
-    MatchedTrack,
     RememberSettings,
     SuggestMode,
     SuggestOption,
@@ -60,9 +58,9 @@ from rifferr.core.snapshot import AlbumSnapshot, FieldValue, label
 from rifferr.core.workflow.template_fields import TEMPLATE_EXTRA
 from rifferr.core.workflow.validation import ALBUM_FACTS_REF
 from rifferr.engine import StepContext, StepFailure, StepResult
-from rifferr.engine.review import track_labels
 from rifferr.engine.steps import AIUnavailableError, ChoiceRequest
 from rifferr.steps import variant_offers
+from rifferr.steps.choose_scope import matched_tracks
 from rifferr.steps.tagscript import proposal
 from rifferr.tagscript.evaluator import ScriptResult, run_script
 from rifferr.tagscript.models import Action, TagScript, script_path_problem
@@ -833,7 +831,7 @@ class TagsChooseStep:
                 ask = _ask(ctx, ai_input, album.id)
 
         def finish(ai: ChoiceAI | None) -> dict[str, Any]:
-            matched = _matched_tracks(backend, album, track_queries)
+            matched = matched_tracks(backend, album, track_queries)
             review_id = ctx.request_choice(
                 ChoiceRequest(
                     album_id=album.id,
@@ -1008,46 +1006,6 @@ def _track_queries(
             f"show_tracks: unknown album fact {', '.join(missing)} (configured: {names})"
         )
     return [(f, known[f]) for f in show.facts]
-
-
-class _Matched:
-    def __init__(self) -> None:
-        self.tracks: list[MatchedTrack] = []
-        self.more = 0
-        self.all = False
-        self.facts: list[str] = []
-
-
-def _matched_tracks(
-    backend: LibraryBackend, album: AlbumSnapshot, queries: list[tuple[str | None, str]]
-) -> _Matched:
-    """The album's tracks ``queries`` match, by track label (CHOICE-GROUPS-12). A query
-    that doesn't parse raises QueryError, failing this album only (CHOICE-GROUPS-13)."""
-    out = _Matched()
-    if not queries:
-        return out
-    labels = track_labels(album)
-    hits: list[MatchedTrack] = []
-    for item in album.items:
-        facts = [name for name, query in queries if backend.matches(query, item)]
-        if not facts:
-            continue
-        names = [f for f in facts if f is not None]
-        hits.append(
-            MatchedTrack(
-                item_id=item.id,
-                label=labels.get(item.id, item.id),
-                title=_text(item.fields.get("title")) or "",
-                facts=names,
-            )
-        )
-        out.facts += [f for f in names if f not in out.facts]
-    order = [name for name, _ in queries]
-    out.facts.sort(key=order.index)
-    out.all = bool(hits) and len(hits) == len(album.items)
-    out.tracks = hits[:MATCHED_TRACKS_MAX]
-    out.more = len(hits) - len(out.tracks)
-    return out
 
 
 def _text(value: FieldValue) -> str | None:

@@ -48,6 +48,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     moves: join(root, "moves-inbox"),
     moved: join(root, "moved-library"),
     variants: join(root, "variants-inbox"),
+    scope: join(root, "scope-inbox"),
     home: join(root, "home"),
   };
   for (const d of Object.values(dirs)) mkdirSync(d, { recursive: true, mode: 0o700 });
@@ -68,6 +69,9 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
       // F-ARTIST-VARIANTS e2e: variant spellings of an album artist.
       "rifferr:",
       "  artist_variants: artist-variants.yaml",
+      // F-CHOICE-SCOPE e2e: tracks with a holiday word in the title.
+      "  album_facts:",
+      "    xmas_hits: 'title::(?i)christmas'",
       "",
     ].join("\n"),
   );
@@ -279,6 +283,19 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     },
   );
 
+  // A 12-track album with one holiday title (F-CHOICE-SCOPE).
+  cpSync(
+    join(here, "scope-flow.yaml"),
+    join(dirs.config, "profiles", "main", "workflows", "scope-flow.yaml"),
+  );
+  cpSync(
+    join(backend, "tests", "fixtures", "audio", "album-12-mp3"),
+    join(dirs.scope, "album-12-mp3"),
+    {
+      recursive: true,
+    },
+  );
+
   cpSync(
     join(repo, "examples", "workflows", "two-step.yaml"),
     join(dirs.config, "profiles", "main", "workflows", "two-step.yaml"),
@@ -388,6 +405,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   process.env.RIFFERR_E2E_MOVES_INBOX = dirs.moves;
   process.env.RIFFERR_E2E_MOVED_LIBRARY = dirs.moved;
   process.env.RIFFERR_E2E_VARIANTS_INBOX = dirs.variants;
+  process.env.RIFFERR_E2E_SCOPE_INBOX = dirs.scope;
   process.env.RIFFERR_E2E_LIBRARY = dirs.library;
   process.env.RIFFERR_E2E_FIXTURE = join(backend, "tests", "fixtures", "audio", "album-flac");
 

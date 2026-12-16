@@ -146,13 +146,13 @@ def test_BEETS_IMPORT_14b_session_reuses_one_library(
     backend = beets_env.backend()
     run_import(backend, beets_env.inbox_album())
     parsed: list[str] = []
-    real_parse = beets_backend._parse  # pyright: ignore[reportPrivateUsage]
+    real_parse = beets_backend.parse_parts
 
     def counting_parse(parts: list[str], model: Any) -> Any:
         parsed.append(" ".join(parts))
         return real_parse(parts, model)
 
-    monkeypatch.setattr(beets_backend, "_parse", counting_parse)
+    monkeypatch.setattr(beets_backend, "parse_parts", counting_parse)
     with backend.library() as a, backend.library() as b:
         assert a is not b  # outside a session: one Library per call (-14)
     with backend.session():

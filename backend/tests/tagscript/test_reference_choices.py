@@ -282,3 +282,18 @@ def test_FOLDER_FACTS_8_album_kind_offers_compilation_and_anthology_with_custom(
     labels = [o.label for o in params.options]
     assert {"Compilation", "Anthology"} <= set(labels)
     assert params.custom
+
+
+def test_CHOICE_SCOPE_8_holiday_check_suggests_by_share_then_no_change() -> None:
+    params = step_params("holiday-check")
+    assert params.query is not None
+    assert "rf_christmas_hits:1.." in params.query
+    by_label = {o.label: o for o in params.options}
+    assert by_label["Christmas"].suggest is not None
+    assert by_label["Christmas"].suggest.when == "rf_share_christmas_hits:50.."
+    assert by_label["Halloween"].suggest is not None
+    assert by_label["Halloween"].suggest.when == "rf_share_halloween_hits:50.."
+    last = params.options[-1]
+    assert (last.label, last.actions) == ("Not a holiday album", [])
+    assert last.suggest is not None
+    assert last.suggest.when == "rf_christmas_hits:1.. , rf_halloween_hits:1.."

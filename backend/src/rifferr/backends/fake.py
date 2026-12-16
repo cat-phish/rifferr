@@ -64,13 +64,13 @@ from rifferr.backends.base import (
     ImportMode,
     ImportOutcome,
     ImportResult,
-    QueryError,
     SharedFields,
     SkippedFolder,
     TemplateError,
 )
-from rifferr.backends.coerce import FALSE_WORDS, TRUE_WORDS, coerce_value
+from rifferr.backends.coerce import coerce_value
 from rifferr.backends.edition_facts import album_edition_facts
+from rifferr.backends.fake_query import matches_all, parse_query, query_spans, render
 from rifferr.core.artist_variants import (
     AlbumVariants,
     ArtistIndex,
@@ -207,14 +207,6 @@ class ImportCall:
     run_id: str | None
     options: dict[str, str | bool] = field(default_factory=dict[str, str | bool])
     set_fields: dict[str, str] = field(default_factory=dict[str, str])
-
-
-@dataclass(frozen=True)
-class _Term:
-    field: str
-    pattern: str
-    regex: bool
-    negate: bool
 
 
 class FakeBackend:
@@ -422,13 +414,13 @@ class FakeBackend:
             if album_ids is not None and album.id not in album_ids:
                 continue
             if selection.scope == "album":
-                if (ids is None or album.id in ids) and _matches_all(terms, _album_env(album)):
+                if (ids is None or album.id in ids) and matches_all(terms, _album_env(album)):
                     out.append(_album_snapshot(album))
             else:
                 items = [
                     i
                     for i in album.items
-                    if (ids is None or i.id in ids) and _matches_all(terms, _item_env(i))
+                    if (ids is None or i.id in ids) and matches_all(terms, _item_env(i))
                 ]
                 if items:
                     out.append(_album_snapshot(album, items))
@@ -689,7 +681,11 @@ class FakeBackend:
     def matches(self, condition: str, target: ItemSnapshot | AlbumSnapshot) -> bool:
         self._need("query")
         terms = parse_query(condition)
-        return _matches_all(terms, _snapshot_env(target, None, self._stored_fields(target)))
+        return matches_all(terms, _snapshot_env(target, None, self._stored_fields(target)))
+
+    def match_spans(self, query: str, item: ItemSnapshot, field: str) -> list[tuple[int, int]]:
+        """BACKEND-15 for the fake's subset, over the snapshot's own text (CHOICE-SCOPE-6)."""
+        return query_spans(query, item, field)
 
     def explain_query(self, query: str, album: AlbumSnapshot) -> list[QueryTerm]:
         """REVIEW-CONTEXT-2 for the fake's own subset (AND of field terms only)."""
@@ -1396,7 +1392,7 @@ def _candidate(spec: Mapping[str, Any]) -> ImportCandidate:
 def _pick_format(formats: Sequence[PathFormat], env: Mapping[str, FieldValue]) -> str:
     """First matching query wins, ``default`` last, as beets' ``paths:``."""
     for f in formats:
-        if f.query != "default" and _matches_all(parse_query(f.query), env):
+        if f.query != "default" and matches_all(parse_query(f.query), env):
             return f.format
     for f in formats:
         if f.query == "default":
@@ -1437,71 +1433,6 @@ def _split_list(text: str) -> list[str]:
     return [p.strip() for p in text.split(";") if p.strip()]
 
 
-# -- queries ------------------------------------------------------------------
-
-_TERM = re.compile(r"^(?P<field>[A-Za-z_][A-Za-z0-9_]*)(?P<sep>::?)(?P<pattern>.*)$", re.S)
-
-
-def parse_query(query: str) -> list[_Term]:
-    try:
-        tokens = shlex.split(query)
-    except ValueError as exc:
-        raise QueryError(f"invalid query {query!r}: {exc}") from exc
-    terms: list[_Term] = []
-    for token in tokens:
-        negate = token.startswith("^")
-        body = token[1:] if negate else token
-        m = _TERM.match(body)
-        if m is None:
-            raise QueryError(
-                f"FakeBackend supports only 'field:value' and 'field::regex' terms, got {token!r}"
-            )
-        regex = m["sep"] == "::"
-        if regex:
-            try:
-                re.compile(m["pattern"])
-            except re.error as exc:
-                raise QueryError(f"invalid regex in {token!r}: {exc}") from exc
-        terms.append(_Term(m["field"], m["pattern"], regex, negate))
-    return terms
-
-
-def _matches_all(terms: list[_Term], env: Mapping[str, FieldValue]) -> bool:
-    return all(_term_matches(t, env) != t.negate for t in terms)
-
-
-def _term_matches(term: _Term, env: Mapping[str, FieldValue]) -> bool:
-    value = env.get(term.field)
-    if value is None:
-        return False
-    if term.regex:
-        values = value if isinstance(value, list) else [_render(value)]
-        return any(re.search(term.pattern, v) for v in values)
-    if isinstance(value, bool):
-        word = term.pattern.lower()
-        if word in TRUE_WORDS:
-            return value
-        if word in FALSE_WORDS:
-            return not value
-        return False
-    if isinstance(value, int | float):
-        return _numeric_match(term, value)
-    needle = term.pattern.lower()
-    if isinstance(value, list):
-        return any(needle in v.lower() for v in value)
-    return needle in value.lower()
-
-
-def _numeric_match(term: _Term, value: float) -> bool:
-    try:
-        if ".." in term.pattern:
-            low, high = term.pattern.split("..", 1)
-            return (not low or value >= float(low)) and (not high or value <= float(high))
-        return value == float(term.pattern)
-    except ValueError as exc:
-        raise QueryError(f"{term.field}: {term.pattern!r} is not a number") from exc
-
-
 # -- templates ----------------------------------------------------------------
 
 _SPECIALS = re.compile(r"([$%},])")
@@ -1537,13 +1468,13 @@ def _render_part(text: str, pos: int, env: Mapping[str, FieldValue], stop: str) 
                 end = text.find("}", pos + 2)
                 name = text[pos + 2 : end] if end != -1 else ""
                 if end != -1 and _NAME.fullmatch(name):
-                    out.append(_render(env[name]) if name in env else text[pos : end + 1])
+                    out.append(render(env[name]) if name in env else text[pos : end + 1])
                     pos = end + 1
                     continue
             m = _NAME.match(text, pos + 1)
             if m:
                 name = m.group(0)
-                out.append(_render(env[name]) if name in env else "$" + name)
+                out.append(render(env[name]) if name in env else "$" + name)
                 pos = m.end()
                 continue
             out.append("$")
@@ -1577,14 +1508,6 @@ def _render_part(text: str, pos: int, env: Mapping[str, FieldValue], stop: str) 
         out.append(c)
         pos += 1
     return "".join(out), pos
-
-
-def _render(value: FieldValue) -> str:
-    if value is None:
-        return ""
-    if isinstance(value, list):
-        return "; ".join(value)
-    return str(value)
 
 
 def _note_extras(out: dict[str, list[str]], album: AlbumSnapshot, titles: object) -> None:

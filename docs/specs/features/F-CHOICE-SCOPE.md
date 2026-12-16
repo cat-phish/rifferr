@@ -1,5 +1,5 @@
 # F-CHOICE-SCOPE: Show what a choice changes, and offer "no change" as an option
-Status: Approved
+Status: Implemented
 Milestone: M5
 
 ## Context
@@ -67,16 +67,8 @@ These apply to every `tags.choose` step that sets `show_tracks` (CHOICE-GROUPS-1
   An option that changes only item fields doesn't. A no-change option doesn't.
 
 ### C-BACKEND amendment this spec needs
-- BACKEND-new (number assigned on approval): A backend MAY implement
-  `match_spans(query: str, item: ItemSnapshot, field: str) -> list[tuple[int, int]]`: the
-  `[start, end)` character ranges of `field`'s value that the query's terms on that field
-  matched. Only regular-expression terms (`field::re`) and substring terms (`field:text`,
-  matched ignoring case as beets does) produce spans; any other term (numeric, exact,
-  fuzzy, terms on other fields) produces none. Overlapping ranges are merged. Terms combined
-  with OR all count; a negated term (`^field:x`) produces none. The default returns `[]`.
-  `BeetsBackend` parses the query with beets' own parser and walks its query objects; it
-  MUST NOT evaluate templates or touch files. `FakeBackend` implements the same rules for
-  its query subset.
+BACKEND-15 (an optional `match_spans` on the backend) is specified in
+[C-BACKEND](../core/C-BACKEND.md), where it is added for this spec.
 
 ### Reference workflow
 - CHOICE-SCOPE-8: `examples/workflows/main.yaml` `holiday-check` MUST:
@@ -157,13 +149,13 @@ card says "all 15 tracks (christmas_hits)", and Christmas is preselected.
 ## Tasks
 - [x] Tag-choose: allow and always offer `actions: []` options; outputs; `when_single` and
   `when_none` counting; group decisions (-1 to -4).
-- [ ] Store `tracks` on choice reviews; count header (-5).
-- [ ] `match_spans` on the protocol, `BeetsBackend` and `FakeBackend`, with beets contract
+- [x] Store `tracks` on choice reviews; count header (-5).
+- [x] `match_spans` on the protocol, `BeetsBackend` and `FakeBackend`, with beets contract
   tests for regex and substring terms; store spans; `<mark>` in the card (-6).
 - [x] "Applies to the whole album (N tracks)" in option previews (-7).
 - [x] `main.yaml` `holiday-check` options; `rifferr validate ../examples/workflows/*.yaml`
   (-8).
-- [ ] Regenerate schemas and the TS client.
-- [ ] Playwright: a 12-track album with one matching title preselects "Not a holiday
+- [x] Regenerate schemas and the TS client.
+- [x] Playwright: a 12-track album with one matching title preselects "Not a holiday
   album", shows "1 of 12 tracks match" with the keyword marked, and choosing it leaves the
   album unchanged.

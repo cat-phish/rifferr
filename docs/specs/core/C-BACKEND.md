@@ -13,6 +13,7 @@ S-BEETS-IMPORT (M0 slice) and later specs.
 
 M1 additions (BACKEND-10 to -13) are specified in [S-TAGSCRIPT](../steps/S-TAGSCRIPT.md) (approved 2026-11-11) and implemented with it.
 BACKEND-14 (`cli` capability, `cli_command`) is specified in [S-BEETS-COMMAND](../steps/S-BEETS-COMMAND.md) (approved 2026-11-12).
+BACKEND-15 (optional `match_spans`) is specified in [F-CHOICE-SCOPE](../features/F-CHOICE-SCOPE.md) (approved 2026-12-15).
 ## Behavior
 - BACKEND-1: `rifferr.backends.base` MUST define `LibraryBackend` as a `typing.Protocol` with `capabilities`, `query`, `evaluate`, `matches`, `apply`, `import_folder` and `command_env`, as in architecture §8. `LibraryBackend` MUST also have `escape_template(text) -> str`, with `evaluate(escape_template(t), any target) == t`, so run values inserted into a template come out literal (WORKFLOW-14).
 - BACKEND-2: `BackendCapabilities` MUST be a frozen model of booleans (`import_`, `query`, `templates`, `apply`, `undo`, `command_env`); a backend MUST raise `CapabilityError` when a method it doesn't support is called.
@@ -27,6 +28,16 @@ BACKEND-14 (`cli` capability, `cli_command`) is specified in [S-BEETS-COMMAND](.
 - BACKEND-11: `coerce(field, value) -> FieldValue` MUST convert a value to the field's type (beets: the field's type; flexible attributes stay strings) and raise `ValueError` with a message when it can't (added for S-TAGSCRIPT).
 - BACKEND-12: `album_item_fields()` MUST return the album fields the backend copies to items on store (beets: `Album.item_keys` and every flexible attribute), as a `SharedFields` set. `FakeBackend` returns its configured set (added for S-TAGSCRIPT).
 - BACKEND-13: A backend MUST be openable read-only (`from_profile(…, read_only=True)`). Read-only, it reports `apply` and `import_` as unsupported, and `BeetsBackend` sets `PRAGMA query_only` on its connection, so no write can happen. A contract test pins that writes fail (added for S-TAGSCRIPT). The backend factory signature is `factory(profile, *, read_only=False, config_trusted: Callable[[str], bool] | None = None)`. `config_trusted` receives the beets-config hash and says whether it is trusted for the profile; `None` means no config that runs code may load (BEETS-IMPORT-18).
+- BACKEND-15: A backend MAY implement
+  `match_spans(query: str, item: ItemSnapshot, field: str) -> list[tuple[int, int]]`: the
+  `[start, end)` character ranges of `field`'s value that the query's terms on that field
+  matched. Only regular-expression terms (`field::re`) and substring terms (`field:text`,
+  matched ignoring case as beets does) produce spans; any other term (numeric, exact,
+  fuzzy, terms on other fields) produces none. Overlapping or touching ranges are merged. Terms combined
+  with OR all count; a negated term (`^field:x`) produces none. The default returns `[]`.
+  `BeetsBackend` parses the query with beets' own parser and walks its query objects; it
+  MUST NOT evaluate templates or touch files. `FakeBackend` implements the same rules for
+  its query subset. (added for F-CHOICE-SCOPE).
 - S-FILES-CLEANUP (2026-11-14) adds the capability `files` and the reads `library_files(paths)`, `library_dirs()` and `importable(paths)` (FILES-CLEANUP-12, -17), with contract tests in `tests/backends/contract.py`.
 
 ## Interfaces
