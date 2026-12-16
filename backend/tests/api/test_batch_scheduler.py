@@ -8,9 +8,11 @@ from pathlib import Path
 import pytest
 
 from rifferr.api.batch_scheduler import BatchScheduler
+from rifferr.api.state import on_all_stream
 from rifferr.appdb import AppDB, AppLanes
 from rifferr.appdb_batch import AppParks
 from rifferr.engine.batch import Parked
+from rifferr.engine.events import Event, profile_stream
 from rifferr.engine.lanes import Hold, Lane
 from tests.api.conftest import Api, post
 
@@ -133,3 +135,52 @@ async def test_BATCH_STEPS_8_only_successful_mutating_requests_are_changes(api: 
 def _no_loop(monkeypatch: pytest.MonkeyPatch) -> None:
     """The scheduler's own loop stays off; tests call ``tick``."""
     monkeypatch.setattr(BatchScheduler, "start_loop", lambda self: None)
+
+
+async def test_BATCH_STEPS_18_status_says_why_a_batch_waits(db: AppDB) -> None:
+    park(db, "a1")
+    park(db, "a2")
+    clock = Clock()
+    s = scheduler(db, clock)
+    (b,) = s.status("main")
+    assert (b.step_id, b.albums, b.runs, b.idle_after) == ("rg", 2, 2, "60s")
+    assert (b.running, b.blocked_by, b.starts_at) == (False, "none", None)
+    park(db, "r1", state="waiting_review")
+    clock.t += 20
+    (b,) = s.status("main")
+    assert b.blocked_by == "review_active"
+    assert b.starts_at is not None
+    assert 35 < (b.starts_at - datetime.now(UTC)).total_seconds() <= 40
+    db.submit_job("main", "choice_apply", {}, None)
+    assert s.status("main")[0].blocked_by == "jobs_queued"
+
+
+async def test_BATCH_STEPS_18_status_shows_the_running_chunk(db: AppDB) -> None:
+    park(db, "a1")
+    s = scheduler(db, Clock())
+    await s.tick()
+    assert db.claim_next("main") is not None
+    (b,) = s.status("main")
+    assert b.running
+    assert b.chunk is not None
+    assert (b.chunk.n, b.chunk.of, b.blocked_by) == (1, 1, "none")
+
+
+async def test_BATCH_STEPS_18_pipeline_lists_batches(api: Api) -> None:
+    park(api.state.db, "a1")
+    r = await api.client.get("/api/pipeline?profile=main")
+    assert r.status_code == 200
+    (b,) = r.json()["batches"]
+    assert (b["workflow"], b["step_id"], b["albums"], b["blocked_by"]) == (
+        "tagging",
+        "rg",
+        1,
+        "none",
+    )
+    r = await api.client.get("/api/pipeline?profile=main&workflow=other")
+    assert r.json()["batches"] == []
+
+
+def test_BATCH_STEPS_19_batch_events_go_on_api_events() -> None:
+    event = Event(seq=1, ts=T0, run_id=profile_stream("main"), type="batch.started", data={})
+    assert on_all_stream(event)

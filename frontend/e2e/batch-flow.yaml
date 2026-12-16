@@ -1,0 +1,34 @@
+# Workflow for the batch steps e2e test (F-BATCH-STEPS): two runs each park an album at
+# the batch step `rg`. A review gate holds "Twelve Tracks", so the review queue is busy
+# and the batch waits for `idle_after` (1h) until Run now.
+name: batch-flow
+description: Two runs park albums at a batch step; Run now runs them together.
+vars:
+  inbox:
+    description: Folder with album folders to import
+steps:
+  - id: import
+    uses: beets.import
+    with:
+      path: "{{ vars.inbox }}"
+      # A different album artist keeps these albums from being duplicates of other tests'.
+      set: { albumartist: Batch Artist }
+      options: { duplicate_action: keep }
+  - id: hold
+    uses: review
+    when: "album:Twelve"
+    with:
+      message: Hold $album
+      show: [album]
+  - id: rg
+    uses: shell
+    batch: { idle_after: 1h }
+    with:
+      run: ["true"]
+  - id: final-move
+    uses: tags.script
+    apply: auto
+    with:
+      actions:
+        - name: mark
+          set: { batch_e2e: done }

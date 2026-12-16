@@ -1,5 +1,5 @@
 """F-BATCH-STEPS in the worker: a ``batch`` job runs one chunk across runs and resumes
-them (BATCH-STEPS-7, -9, -10 stub, -15)."""
+them (BATCH-STEPS-7, -9, -15, -19)."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ import pytest
 from rifferr.api.batch_scheduler import BatchScheduler
 from rifferr.appdb_batch import AppParks
 from rifferr.backends.base import RUN_MARKER
+from rifferr.engine.events import profile_stream
 from rifferr.worker.protocol import WorkerCommand
 from tests.conftest import wf
 from tests.engine.steps import BatchSeenStep
@@ -117,3 +118,25 @@ async def test_BATCH_STEPS_7_without_run_now_only_one_chunk_runs(h: Harness) -> 
     await h.until(lambda: state(h, RUNS[0]) == "succeeded")
     assert state(h, RUNS[1]) == "waiting_batch"
     assert len(BatchSeenStep.calls) == 1
+
+
+async def test_BATCH_STEPS_19_batch_events_on_the_profile_stream(h: Harness) -> None:
+    source = wf("{id: rg, uses: test.batch, batch: {chunk: 2}}", SEEN)
+    await parked(h, RUNS[0], source, "A", "B")
+    await parked(h, RUNS[1], source, "C")
+    batch_job(h)
+    await h.until(lambda: state(h, RUNS[0]) == "succeeded")
+    await BatchScheduler(h.db, h.supervisor.wake).tick()
+    await h.until(lambda: state(h, RUNS[1]) == "succeeded")
+    events = [
+        (e.type, e.data)
+        for e in h.db.events_since(profile_stream("main"), 0)
+        if e.type.startswith("batch.")
+    ]
+    base = {"profile": "main", "workflow": "t", "step_id": "rg", "batch_id": "01BATCH"}
+    assert events == [
+        ("batch.started", {**base, "chunks": 2, "albums": 3}),
+        ("batch.chunk.finished", {**base, "chunk": 1, "failed": []}),
+        ("batch.chunk.finished", {**base, "chunk": 2, "failed": []}),
+        ("batch.finished", {**base, "albums": 3}),
+    ]

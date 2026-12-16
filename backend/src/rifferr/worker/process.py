@@ -147,6 +147,7 @@ from rifferr.tagscript.models import TagScript
 from rifferr.trust import workflow_hash
 from rifferr.worker import editions, variants
 from rifferr.worker.ai import WorkerAI
+from rifferr.worker.batch_events import BatchEvents
 from rifferr.worker.cleanup import busy_folders, watched_folders
 from rifferr.worker.gates import (
     ReopenError,
@@ -586,10 +587,8 @@ class Worker:
         next chunk (-8, -9)."""
         p = job.payload
         where = (self.profile.name, str(p["workflow"]), str(p["step_id"]), str(p["params_hash"]))
-        parked = self.parks.parked(*where)
-        if not parked:  # e.g. the runs were cancelled meanwhile
-            self._finish_job(job, "succeeded", result={"albums": 0})
-            return
+        if not (parked := self.parks.parked(*where)):  # e.g. the runs were cancelled meanwhile
+            return self._finish_job(job, "succeeded", result={"albums": 0})
         try:
             jobs = {x.run_id: self.db.job_for_run(x.run_id) for x in parked}
             first = jobs[parked[0].run_id]
@@ -605,8 +604,9 @@ class Worker:
                 lanes=tuple((x.run_id, x.key) for x in parked[:size]),
             )
             runs = list(dict.fromkeys(r for r, _ in chunk.lanes))
-            ids = iter(runs)
-            settings = self._current_settings()
+            ids, settings = iter(runs), self._current_settings()
+            events = BatchEvents(self._changeset_emitter(None, where[2]), self.db, where)
+            events.started(chunk, parked, size)
             engine = self._new_engine(BatchEngine, settings, lambda: next(ids))
             for run_id in runs:
                 run_job = jobs[run_id]
@@ -614,10 +614,10 @@ class Worker:
                 self._create_run(engine, run_job, settings)
             for run_id in await engine.run_chunk(chunk):
                 self.db.requeue(run_id)  # LANES-8: the serve loop claims it next
+            events.finished(chunk, int(str(p.get("done", 0))))  # BATCH-STEPS-19
         except Exception as exc:  # a bug: the albums stay parked for a later chunk
             log.exception("batch %s failed", p.get("batch_id"))
-            self._finish_job(job, "failed", f"internal error: {type(exc).__name__}: {exc}")
-            return
+            return self._finish_job(job, "failed", f"internal error: {type(exc).__name__}: {exc}")
         self._finish_job(job, "succeeded", result={"albums": len(chunk.lanes)})
 
     def _fail_unstarted(self, job: Job, error: str) -> None:

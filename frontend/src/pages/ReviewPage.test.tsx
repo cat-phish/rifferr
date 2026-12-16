@@ -1857,3 +1857,59 @@ test("REVIEW_CONTEXT_8 album gone shows a note, not an error", async () => {
     "Album no longer in the library",
   );
 });
+
+test("BATCH_STEPS_19 batch line on the Pipeline tab with Run now, refreshed by batch events", async () => {
+  let batch: S["PipelineBatch"] = {
+    workflow: "tagging",
+    step_id: "write",
+    albums: 2,
+    runs: 2,
+    idle_after: "5m",
+    running: false,
+    blocked_by: "review_active",
+    starts_at: new Date().toISOString(),
+  };
+  const { calls } = setup({
+    queue: () => [csItem("cs1", NEW_RUN)],
+    extra: {
+      ...WORKFLOWS,
+      "GET /api/pipeline": () => ({
+        lanes: [pipelineLane("A", "write", [{ kind: "batch", ref: "tagging:write" }])],
+        starting: [],
+        batches: [batch],
+      }),
+      "POST /api/pipeline/batch": () => ({ status: 202, body: { job_id: "J1", job_ids: ["J1"] } }),
+    },
+  });
+  renderApp("/workflows/tagging?profile=main");
+  await screen.findByTestId("queue-item");
+  // On another stage, the line shows above the stages (the Review banner).
+  expect(await screen.findByTestId("batch-text")).toHaveTextContent(
+    "Waiting for batch: write, 2 albums, runs after 5m with no changes",
+  );
+  fireEvent.click(screen.getByRole("tab", { name: /write/ }));
+  fireEvent.click(await screen.findByTestId("batch-run-now"));
+  await waitFor(() => {
+    expect(calls.find((c) => c.path === "/api/pipeline/batch")?.body).toEqual({
+      profile: "main",
+      workflow: "tagging",
+      step_id: "write",
+    });
+  });
+  batch = { ...batch, running: true, chunk: { n: 2, of: 3 }, blocked_by: "none" };
+  await act(async () => {
+    FakeEventSource.last("/api/events").emit("batch.chunk.finished", {
+      seq: 9,
+      run_id: "profile:main",
+      type: "batch.chunk.finished",
+      data: {},
+    });
+    await Promise.resolve();
+  });
+  await waitFor(() => {
+    expect(screen.getByTestId("batch-text")).toHaveTextContent(
+      "write, 2 albums, running chunk 2 of 3",
+    );
+  });
+  expect(screen.getAllByTestId("batch-banner")).toHaveLength(1);
+});

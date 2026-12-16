@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import textwrap
+from pathlib import Path
 
 import pytest
 
@@ -144,3 +145,13 @@ def test_BATCH_STEPS_4_waiting_batch_goes_to_queued_or_cancelled() -> None:
 def run_lane(h: Harness, run: object) -> str:
     (key,) = h.engine.lanes.load(run.id)  # type: ignore[attr-defined]
     return key
+
+
+def test_BATCH_STEPS_20_reference_replaygain_is_a_batch_before_the_move() -> None:
+    path = Path(__file__).parents[3] / "examples" / "workflows" / "main.yaml"
+    workflow, _ = load_workflow(path.read_text(), str(path))
+    ids = [s.id for s in workflow.steps]
+    assert ids.index("final-write") + 1 == ids.index("replaygain") == ids.index("final-move") - 1
+    step = workflow.steps[ids.index("replaygain")]
+    assert step.batch is not None
+    assert step.batch.model_dump(exclude_unset=True) == {}

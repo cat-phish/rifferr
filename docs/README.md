@@ -19,6 +19,12 @@ human review.
   the browser can't play are converted to MP3 by `ffmpeg` on the server (at most 2 at
   once per profile). Without `ffmpeg` on `PATH` those tracks are skipped. The Docker image
   includes it.
+- A step marked `batch:` waits until albums from several runs have reached it, then runs
+  once for all of them, for example `beets.command replaygain -a` across many albums. The
+  batch starts when the review queue is empty, after `idle_after` (default 5 minutes)
+  with no changes, or with **Run now** on the Pipeline tab. A failed chunk runs again
+  album by album, so a batch `beets.command` must be safe to run twice: `replaygain`,
+  `fetchart` and `mbsync` are, `move` is not.
 
 ## Architecture at a Glance
 See [architecture.md](architecture.md) and [glossary.md](glossary.md).

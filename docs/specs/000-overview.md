@@ -74,7 +74,7 @@ A row gets a link once its spec file exists. Build order: [docs/roadmap.md](../r
 | [F-WORKFLOW-EDIT](features/F-WORKFLOW-EDIT.md) | Edit workflow YAML in the browser | 1, 8 | M4 | Implemented |
 | F-AI-CHAT | Chat panel and tools | 7 | M4 | Planned |
 | [F-ARTIST-VARIANTS](features/F-ARTIST-VARIANTS.md) | Catch variant spellings of an artist | 4, 8 | M5 | Implemented |
-| [F-BATCH-STEPS](features/F-BATCH-STEPS.md) | Batch steps across runs; earliest-step-first job order | 2, 2a | M5 | Approved |
+| [F-BATCH-STEPS](features/F-BATCH-STEPS.md) | Batch steps across runs; earliest-step-first job order | 2, 2a | M5 | Implemented |
 | [F-CHOICE-GROUPS](features/F-CHOICE-GROUPS.md) | Decide choice reviews by album artist; matching tracks on a card | 2a, 4 | M5 | Implemented |
 | [F-CHOICE-MEMORY](features/F-CHOICE-MEMORY.md) | Remembered choices, current values and AI on group cards | 2a, 4, 7 | M5 | Implemented |
 | [F-CHOICE-SCOPE](features/F-CHOICE-SCOPE.md) | "No change" choice options; match counts and highlights on choice cards | 2a, 4 | M5 | Implemented |

@@ -414,20 +414,10 @@ steps:
     apply: auto
     with:
       script: path-characters.yaml
-  # ReplayGain (album and track gain) while the album is still in staging, before it
-  # moves into the library (author, 2026-11-23). Needs the plugin in the profile's beets
-  # config:
-  #   plugins: [replaygain]
-  #   replaygain: { backend: ffmpeg, auto: no }
-  - id: replaygain
-    uses: beets.command
-    with:
-      command: replaygain
-      args: ["-a"]
   # The final check before the library, in two steps. final-write (REVIEW-13): the album's
   # cover, fields and tracks, each editable, with the value before the run on hover. The
   # edits and a changed cover are held until Continue, which writes them in one journaled
-  # ChangeSet. final-move then plans the move from the written tags.
+  # ChangeSet. final-move then plans the move from the written tags, after replaygain.
   - id: final-write
     uses: review
     with:
@@ -436,6 +426,21 @@ steps:
       show: [albumartist, albumartists, albumartist_sort, album, albumtype, albumtypes,
              year, original_year, label, catalognum, country, media, albumstatus, genre,
              comp, disctotal, mb_albumid, mb_releasegroupid]
+  # ReplayGain (album and track gain) while the album is still in staging, before it
+  # moves into the library (author, 2026-11-23). It comes after final-write, so every
+  # manual edit is done first, and before final-move, whose review follows it.
+  # `batch: {}` (F-BATCH-STEPS): albums from several runs wait here and share one
+  # `beet replaygain -a` call per chunk, so ffmpeg uses several cores. The batch starts
+  # once the review queue is empty or nothing has changed for 5 minutes, or with
+  # Run now on the Pipeline tab. Needs the plugin in the profile's beets config:
+  #   plugins: [replaygain]
+  #   replaygain: { backend: ffmpeg, auto: no }
+  - id: replaygain
+    uses: beets.command
+    batch: {}
+    with:
+      command: replaygain
+      args: ["-a"]
   # Checklist lines 5, 13, 15, 17, 18, 19: rename and move each album from staging into
   # the library, only once a person accepts the move in the review queue (`apply`
   # defaults to review): one decision per album, showing the old and new

@@ -21,16 +21,10 @@ from rifferr.api.models import (
     LaneHold,
     LaneOut,
     PipelineFailed,
-    PipelineLane,
-    PipelineOut,
-    PipelineRetried,
-    PipelineRetryBody,
-    PipelineStart,
     Retried,
     RetryBody,
     RetryCheck,
     RetryCurrent,
-    RetrySkipped,
     RunCreate,
     RunCreated,
     RunDetail,
@@ -39,6 +33,7 @@ from rifferr.api.models import (
     StepState,
     StepStatusOut,
 )
+from rifferr.api.pipeline_models import PipelineRetried, PipelineRetryBody, RetrySkipped
 from rifferr.api.routes.workflows import Checked, check, error_out, find_workflow, get_profile
 from rifferr.api.state import ServerState, State
 from rifferr.appdb import AppChangeSets, AppJournal, AppLanes, Job
@@ -145,43 +140,6 @@ async def list_runs(
     jobs = state.db.list_runs(profile, limit, workflow)
     counts = AppLanes(state.db).counts(job.run for job in jobs)
     return [summary(job, counts.get(job.run)) for job in jobs]
-
-
-@router.get("/pipeline", response_model=PipelineOut)
-async def get_pipeline(
-    state: State,
-    profile: Annotated[str | None, Query()] = None,
-    workflow: Annotated[
-        str | None, Query(max_length=200, description="Only this workflow's albums")
-    ] = None,
-) -> PipelineOut:
-    """Every live album and the step it is at, plus runs with no lanes yet (UI-REFRESH-24),
-    and the albums that failed (UI-REFRESH-27)."""
-    lanes, starting = AppLanes(state.db).live(profile, workflow)
-    failed = AppLanes(state.db).failed(profile, workflow)
-    jobs: dict[str, Job | None] = {}
-    return PipelineOut(
-        failed=[failed_entry(state, run_id, lane, at, jobs) for run_id, lane, at in failed],
-        lanes=[
-            PipelineLane(
-                run_id=run_id,
-                key=lane.key,
-                label=lane.label,
-                state=lane.state,
-                position=lane.position,
-                holds=[LaneHold(kind=h.kind, ref=h.ref) for h in lane.holds],
-                steps=dict(lane.steps),
-                updated_at=at,
-            )
-            for run_id, lane, at in lanes
-        ],
-        starting=[
-            PipelineStart(
-                run_id=job.run, state=job.state, input=job.input, created_at=job.created_at
-            )
-            for job in starting
-        ],
-    )
 
 
 def failed_entry(

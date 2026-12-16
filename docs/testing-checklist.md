@@ -44,3 +44,10 @@ What is on `testing` and still needs trying on the test server before it goes to
 ## 2026-12-09 — dev 8d8e4fc..6f31404
 
 - [ ] New workflow: create one. The starter comment should point to `docs/specs/steps/`. (8d8e4fc, 2026-12-09)
+
+## 2026-12-16 — dev 4e956f4.. (batch steps)
+
+- [ ] Batch steps: start two runs of `main.yaml` and decide both albums at `final-write`. Each album should wait at `replaygain`, and its run should show `waiting_batch` with no notification. (4e956f4, 2026-12-16)
+- [ ] Batch steps: on the Pipeline tab, the `replaygain` stage should say "Waiting for batch: replaygain, 2 albums, …". While a review item waits, it should say "runs after 5m with no changes". The Review page should show the same line. (2026-12-16)
+- [ ] Batch steps: press Run now. One `beet replaygain -a` call should cover both albums, each run's log should show it, and both albums should reach the `final-move` review. (63eff9b, 2026-12-16)
+- [ ] Batch steps: park an album, then leave the review queue alone for 5 minutes. The batch should start on its own. With the review queue empty, it should start at once. (3318d87, 2026-12-16)

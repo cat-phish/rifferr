@@ -66,3 +66,4 @@ export type ImportedAlbum = S["ImportedAlbum"];
 export type AIPreview = S["AIPreview"];
 export type AIReviewStatus = S["AIReviewStatus"];
 export type AIWorkflowReview = S["AIWorkflowReview"];
+export type PipelineBatch = S["PipelineBatch"];

@@ -734,7 +734,8 @@ export interface paths {
         /**
          * Get Pipeline
          * @description Every live album and the step it is at, plus runs with no lanes yet (UI-REFRESH-24),
-         *     and the albums that failed (UI-REFRESH-27).
+         *     the albums that failed (UI-REFRESH-27) and batch steps with parked albums
+         *     (BATCH-STEPS-18).
          */
         get: operations["get_pipeline_api_pipeline_get"];
         put?: never;
@@ -2608,6 +2609,16 @@ export interface components {
             message?: string | null;
             /** Names */
             names: string[];
+        };
+        /** BatchChunk */
+        BatchChunk: {
+            /** N */
+            n: number;
+            /**
+             * Of
+             * @description Chunks in the batch, counting the albums still parked
+             */
+            of: number;
         };
         /** BatchNowBody */
         BatchNowBody: {
@@ -5511,6 +5522,37 @@ export interface components {
             variant_step_id: string;
         };
         /**
+         * PipelineBatch
+         * @description A batch step with parked albums (F-BATCH-STEPS BATCH-STEPS-18).
+         */
+        PipelineBatch: {
+            /** Albums */
+            albums: number;
+            /**
+             * Blocked By
+             * @description Why the batch hasn't started: other jobs go first, or a person is reviewing and something changed less than idle_after ago
+             * @enum {string}
+             */
+            blocked_by: "jobs_queued" | "review_active" | "none";
+            /** @description The chunk running now */
+            chunk?: components["schemas"]["BatchChunk"] | null;
+            /** Idle After */
+            idle_after: string;
+            /** Running */
+            running: boolean;
+            /** Runs */
+            runs: number;
+            /**
+             * Starts At
+             * @description With review_active: when it starts if nothing changes
+             */
+            starts_at?: string | null;
+            /** Step Id */
+            step_id: string;
+            /** Workflow */
+            workflow: string;
+        };
+        /**
          * PipelineFailed
          * @description An album whose lane failed, at the step it failed at (UI-REFRESH-27).
          */
@@ -5595,6 +5637,8 @@ export interface components {
         };
         /** PipelineOut */
         PipelineOut: {
+            /** Batches */
+            batches?: components["schemas"]["PipelineBatch"][];
             /**
              * Failed
              * @description Failed albums of finished runs, newest first (UI-REFRESH-27)

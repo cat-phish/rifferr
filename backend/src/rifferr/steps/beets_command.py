@@ -46,7 +46,9 @@ class BeetsCommandParams(BaseModel):
     command: str = Field(
         pattern=SUBCOMMAND_PATTERN,
         description="One beet subcommand, e.g. move, replaygain, fetchart, mbsync "
-        "(https://beets.readthedocs.io/en/stable/reference/cli.html). Options go in args.",
+        "(https://beets.readthedocs.io/en/stable/reference/cli.html). Options go in args. "
+        "As a batch step, a failed chunk runs again album by album, so pick a subcommand "
+        "that is safe to run twice (replaygain, fetchart, mbsync; not move).",
     )
     args: list[str] = Field(
         default_factory=list[str],

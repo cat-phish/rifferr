@@ -25,7 +25,7 @@ Route code is in `backend/src/rifferr/api/routes/`.
 | `library.py` | [F-LIBRARY-HUB](../specs/features/F-LIBRARY-HUB.md), [F-TAG-GRID](../specs/features/F-TAG-GRID.md) | Library browsing and edits |
 | `covers.py` | [F-COVER-PICKER](../specs/features/F-COVER-PICKER.md) | Cover search and selection |
 | `audio.py` | [F-REVIEW-AUDIO](../specs/features/F-REVIEW-AUDIO.md) | A library item's audio for the review card player (`GET /api/items/{item_id}/audio`, HTTP Range) |
-| `pipeline.py` | [F-BATCH-STEPS](../specs/features/F-BATCH-STEPS.md) | Run now for a batch step: queue a `batch` job for the albums parked there (`POST /api/pipeline/batch`, 202; 404 unknown step; 409 nothing parked) |
+| `pipeline.py` | [F-UI-REFRESH](../specs/features/F-UI-REFRESH.md), [F-BATCH-STEPS](../specs/features/F-BATCH-STEPS.md) | `GET /api/pipeline`: every live album and its step, failed albums, and batch steps with parked albums (`batches[]`: counts, the running chunk, `blocked_by`, `starts_at`). Run now for a batch step: queue a `batch` job for the albums parked there (`POST /api/pipeline/batch`, 202; 404 unknown step; 409 nothing parked) |
 | `ai.py` | [F-AI-SUGGEST](../specs/features/F-AI-SUGGEST.md) | AI suggestions |
 | `triggers.py`, `hooks.py` | [F-TRIGGERS](../specs/features/F-TRIGGERS.md) | Folder watch, schedule and webhook triggers |
 | `dashboard.py` | [F-DASHBOARD](../specs/features/F-DASHBOARD.md) | Dashboard data |

@@ -1762,7 +1762,7 @@
           "type": "array"
         },
         "command": {
-          "description": "One beet subcommand, e.g. move, replaygain, fetchart, mbsync (https://beets.readthedocs.io/en/stable/reference/cli.html). Options go in args.",
+          "description": "One beet subcommand, e.g. move, replaygain, fetchart, mbsync (https://beets.readthedocs.io/en/stable/reference/cli.html). Options go in args. As a batch step, a failed chunk runs again album by album, so pick a subcommand that is safe to run twice (replaygain, fetchart, mbsync; not move).",
           "pattern": "^[a-z][a-z0-9_-]*$",
           "title": "Command",
           "type": "string"

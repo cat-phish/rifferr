@@ -15,6 +15,7 @@ from pydantic import (
     model_validator,
 )
 
+from rifferr.api.pipeline_models import PipelineBatch
 from rifferr.appdb import JobState
 from rifferr.core.changeset import ChangeSet, ChangeSetState, FieldName
 from rifferr.core.choices import ChoiceDecision, ChoiceReview
@@ -356,32 +357,10 @@ class Retried(_Model):
     steps: list[str]
 
 
-class PipelineRetryBody(_Model):
-    """Retry every retryable failed album at one step (LANE-RETRY-8)."""
-
-    profile: str = Field(max_length=200)
-    workflow: str = Field(max_length=200)
-    step_id: str = Field(max_length=200)
-    workflow_text: Literal["stored", "current"] = "stored"
-    note: str | None = Field(default=None, max_length=2000)
-
-
-class RetrySkipped(_Model):
-    run_id: str
-    album: str
-    label: str
-    reason: str
-
-
-class PipelineRetried(_Model):
-    runs: list[str] = Field(description="Runs queued again")
-    albums: list[str] = Field(description="Albums retried")
-    skipped: list[RetrySkipped]
-
-
 class PipelineOut(_Model):
     lanes: list[PipelineLane]
     starting: list[PipelineStart]
+    batches: list[PipelineBatch] = Field(default_factory=list[PipelineBatch])  # -18
     failed: list[PipelineFailed] = Field(
         default_factory=list[PipelineFailed],
         description="Failed albums of finished runs, newest first (UI-REFRESH-27)",

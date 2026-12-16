@@ -1,4 +1,5 @@
-"""Batch steps on the Pipeline page (F-BATCH-STEPS): Run now (BATCH-STEPS-10).
+"""The Pipeline page: every live album and the step it is at (UI-REFRESH-24), and batch
+steps (F-BATCH-STEPS): their parked albums (BATCH-STEPS-18) and Run now (-10).
 
 Run now queues a ``batch`` job for the albums parked at a step, whatever the start rule
 says. With one already queued or running for those albums, it adds the albums parked now
@@ -7,13 +8,23 @@ to that job's ``run_now`` list instead, so their later chunks start too (-10, -1
 
 from __future__ import annotations
 
-from fastapi import APIRouter
+from typing import Annotated
+
+from fastapi import APIRouter, Query
 from pydantic import Field, JsonValue
 
 from rifferr.api.errors import ERROR_RESPONSES, ApiError, not_found
-from rifferr.api.models import _Model  # pyright: ignore[reportPrivateUsage]
+from rifferr.api.models import (
+    LaneHold,
+    PipelineLane,
+    PipelineOut,
+    PipelineStart,
+    _Model,  # pyright: ignore[reportPrivateUsage]
+)
+from rifferr.api.routes.runs import failed_entry
 from rifferr.api.routes.workflows import get_profile, workflow_files
 from rifferr.api.state import State
+from rifferr.appdb import AppLanes, Job
 from rifferr.appdb_batch import AppParks
 from rifferr.core.ids import new_ulid
 from rifferr.core.workflow import load_workflow
@@ -93,3 +104,44 @@ def _batch_step(state: State, body: BatchNowBody) -> bool:
             ):
                 return True
     return False
+
+
+@router.get("", response_model=PipelineOut)
+async def get_pipeline(
+    state: State,
+    profile: Annotated[str | None, Query()] = None,
+    workflow: Annotated[
+        str | None, Query(max_length=200, description="Only this workflow's albums")
+    ] = None,
+) -> PipelineOut:
+    """Every live album and the step it is at, plus runs with no lanes yet (UI-REFRESH-24),
+    the albums that failed (UI-REFRESH-27) and batch steps with parked albums
+    (BATCH-STEPS-18)."""
+    lanes, starting = AppLanes(state.db).live(profile, workflow)
+    failed = AppLanes(state.db).failed(profile, workflow)
+    jobs: dict[str, Job | None] = {}
+    sched = state.batches
+    profiles = [profile] if profile else sched.parks.profiles() if sched else []
+    return PipelineOut(
+        batches=[b for p in profiles for b in sched.status(p, workflow)] if sched else [],
+        failed=[failed_entry(state, run_id, lane, at, jobs) for run_id, lane, at in failed],
+        lanes=[
+            PipelineLane(
+                run_id=run_id,
+                key=lane.key,
+                label=lane.label,
+                state=lane.state,
+                position=lane.position,
+                holds=[LaneHold(kind=h.kind, ref=h.ref) for h in lane.holds],
+                steps=dict(lane.steps),
+                updated_at=at,
+            )
+            for run_id, lane, at in lanes
+        ],
+        starting=[
+            PipelineStart(
+                run_id=job.run, state=job.state, input=job.input, created_at=job.created_at
+            )
+            for job in starting
+        ],
+    )

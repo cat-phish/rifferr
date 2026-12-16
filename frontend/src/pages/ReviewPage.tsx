@@ -22,6 +22,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { Link, Navigate, useSearchParams } from "react-router";
 import { api, ok } from "../api/client";
 import { AlbumCheckView } from "../components/AlbumCheck";
+import { AtThisStep } from "../components/AtThisStep";
+import { BatchBanners } from "../components/BatchBanner";
 import { CoverPicker } from "../components/CoverPicker";
 import { ChoiceGroupCard, groupChoices, type ChoiceGroup } from "../components/ChoiceGroupView";
 import { ChoiceReviewView } from "../components/ChoiceReviewView";
@@ -50,7 +52,6 @@ import { AIRequestPreview, SuggestAllButton, suggestable } from "../components/A
 import { useAppEventListener } from "../lib/appEvents";
 import { runDuration, sameValue, time } from "../lib/format";
 import { fromHeld, toRequest, type Pending } from "../lib/grid";
-import { StatusBadge } from "../components/StatusBadge";
 import {
   AlbumLocation,
   ImportAgainButton,
@@ -70,7 +71,6 @@ import {
   groupByStep,
   laneOf,
   pipelineByStep,
-  type PipelineEntry,
   reviewWorkflows,
   stageTabs,
   type ReviewWorkflow,
@@ -252,6 +252,7 @@ export function ReviewPage({
   // Failed albums stay at the step they failed at (UI-REFRESH-27).
   const failedAt = failedByStep(workflow.steps, pipeline.data?.failed ?? []);
   const failuresAt = (value: string) => failedAt.get(value) ?? [];
+  const batches = pipeline.data?.batches ?? []; // BATCH-STEPS-19
   const tabs = stageTabs(workflow, sections, embedded);
   if (
     embedded &&
@@ -368,6 +369,7 @@ export function ReviewPage({
         </Group>
       )}
       {queue.error && <Alert color="red">{queue.error.message}</Alert>}
+      <BatchBanners batches={batches.filter((b) => !embedded || b.step_id !== stage)} />
       {suggestable(items).length > 0 && (
         <Group justify="flex-end" data-testid="ai-bulk">
           <SuggestAllButton items={items} />
@@ -496,6 +498,7 @@ export function ReviewPage({
                       Nothing waiting at this step.
                     </Text>
                   )}
+                  <BatchBanners batches={batches.filter((b) => embedded && b.step_id === stage)} />
                   {embedded && failuresAt(stage).length > 0 && (
                     <FailedHere entries={failuresAt(stage)} workflow={fixed} step={stage} />
                   )}
@@ -713,40 +716,6 @@ function FailedHere({
                 {!e.retryable && e.importInput && workflow && (
                   <ImportAgainButton workflow={workflow} input={e.importInput} />
                 )}
-              </Table.Td>
-            </Table.Tr>
-          ))}
-        </Table.Tbody>
-      </Table>
-    </Stack>
-  );
-}
-
-/** The albums at a step that don't wait on review (UI-REFRESH-24); read-only. */
-function AtThisStep({ entries }: { entries: readonly PipelineEntry[] }) {
-  const { profile } = useProfile();
-  return (
-    <Stack gap="xs" mt="md" data-testid="at-this-step">
-      <Text size="sm" fw={600}>
-        At this step
-      </Text>
-      <Table>
-        <Table.Tbody>
-          {entries.map((e) => (
-            <Table.Tr key={e.key} data-testid="pipeline-album">
-              <Table.Td>{e.label}</Table.Td>
-              <Table.Td>
-                <StatusBadge status={e.state} />
-              </Table.Td>
-              <Table.Td>
-                <Text size="xs" c="dimmed">
-                  {runDuration(e.since)}
-                </Text>
-              </Table.Td>
-              <Table.Td>
-                <Anchor component={Link} to={withProfile(`/runs/${e.runId}`, profile)} size="sm">
-                  Run
-                </Anchor>
               </Table.Td>
             </Table.Tr>
           ))}

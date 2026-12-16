@@ -50,6 +50,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     variants: join(root, "variants-inbox"),
     scope: join(root, "scope-inbox"),
     audio: join(root, "audio-inbox"),
+    batch: join(root, "batch-inbox"),
     home: join(root, "home"),
   };
   for (const d of Object.values(dirs)) mkdirSync(d, { recursive: true, mode: 0o700 });
@@ -295,6 +296,26 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     });
   }
 
+  // Two runs that park albums at a batch step (F-BATCH-STEPS): one album in `one`, and in
+  // `two` an album plus one a review gate holds.
+  cpSync(
+    join(here, "batch-flow.yaml"),
+    join(dirs.config, "profiles", "main", "workflows", "batch-flow.yaml"),
+  );
+  for (const [folder, fixture] of [
+    ["one", "album-flac"],
+    ["two", "single-mp3"],
+    ["two", "album-12-mp3"],
+  ]) {
+    cpSync(
+      join(backend, "tests", "fixtures", "audio", fixture),
+      join(dirs.batch, folder, fixture),
+      {
+        recursive: true,
+      },
+    );
+  }
+
   // A 12-track album with one holiday title (F-CHOICE-SCOPE).
   cpSync(
     join(here, "scope-flow.yaml"),
@@ -418,6 +439,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   process.env.RIFFERR_E2E_MOVED_LIBRARY = dirs.moved;
   process.env.RIFFERR_E2E_VARIANTS_INBOX = dirs.variants;
   process.env.RIFFERR_E2E_SCOPE_INBOX = dirs.scope;
+  process.env.RIFFERR_E2E_BATCH_INBOX = dirs.batch;
   process.env.RIFFERR_E2E_AUDIO_INBOX = dirs.audio;
   process.env.RIFFERR_E2E_LIBRARY = dirs.library;
   process.env.RIFFERR_E2E_FIXTURE = join(backend, "tests", "fixtures", "audio", "album-flac");

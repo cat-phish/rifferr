@@ -670,6 +670,26 @@
         "title": "ArtistNamesOut",
         "type": "object"
       },
+      "BatchChunk": {
+        "additionalProperties": false,
+        "properties": {
+          "n": {
+            "title": "N",
+            "type": "integer"
+          },
+          "of": {
+            "description": "Chunks in the batch, counting the albums still parked",
+            "title": "Of",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "n",
+          "of"
+        ],
+        "title": "BatchChunk",
+        "type": "object"
+      },
       "BatchNowBody": {
         "additionalProperties": false,
         "properties": {
@@ -7669,6 +7689,81 @@
         "title": "PendingVariantRename",
         "type": "object"
       },
+      "PipelineBatch": {
+        "additionalProperties": false,
+        "description": "A batch step with parked albums (F-BATCH-STEPS BATCH-STEPS-18).",
+        "properties": {
+          "albums": {
+            "title": "Albums",
+            "type": "integer"
+          },
+          "blocked_by": {
+            "description": "Why the batch hasn't started: other jobs go first, or a person is reviewing and something changed less than idle_after ago",
+            "enum": [
+              "jobs_queued",
+              "review_active",
+              "none"
+            ],
+            "title": "Blocked By",
+            "type": "string"
+          },
+          "chunk": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BatchChunk"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The chunk running now"
+          },
+          "idle_after": {
+            "title": "Idle After",
+            "type": "string"
+          },
+          "running": {
+            "title": "Running",
+            "type": "boolean"
+          },
+          "runs": {
+            "title": "Runs",
+            "type": "integer"
+          },
+          "starts_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With review_active: when it starts if nothing changes",
+            "title": "Starts At"
+          },
+          "step_id": {
+            "title": "Step Id",
+            "type": "string"
+          },
+          "workflow": {
+            "title": "Workflow",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workflow",
+          "step_id",
+          "albums",
+          "runs",
+          "idle_after",
+          "running",
+          "blocked_by"
+        ],
+        "title": "PipelineBatch",
+        "type": "object"
+      },
       "PipelineFailed": {
         "additionalProperties": false,
         "description": "An album whose lane failed, at the step it failed at (UI-REFRESH-27).",
@@ -7837,6 +7932,13 @@
       "PipelineOut": {
         "additionalProperties": false,
         "properties": {
+          "batches": {
+            "items": {
+              "$ref": "#/components/schemas/PipelineBatch"
+            },
+            "title": "Batches",
+            "type": "array"
+          },
           "failed": {
             "description": "Failed albums of finished runs, newest first (UI-REFRESH-27)",
             "items": {
@@ -15453,7 +15555,7 @@
     },
     "/api/pipeline": {
       "get": {
-        "description": "Every live album and the step it is at, plus runs with no lanes yet (UI-REFRESH-24),\nand the albums that failed (UI-REFRESH-27).",
+        "description": "Every live album and the step it is at, plus runs with no lanes yet (UI-REFRESH-24),\nthe albums that failed (UI-REFRESH-27) and batch steps with parked albums\n(BATCH-STEPS-18).",
         "operationId": "get_pipeline_api_pipeline_get",
         "parameters": [
           {
@@ -15516,7 +15618,7 @@
         },
         "summary": "Get Pipeline",
         "tags": [
-          "runs"
+          "pipeline"
         ]
       }
     },

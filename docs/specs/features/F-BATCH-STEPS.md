@@ -1,5 +1,5 @@
 # F-BATCH-STEPS: Batch steps across runs, and earliest-step-first job order
-Status: Approved
+Status: Implemented
 Milestone: M5
 
 ## Context
@@ -258,7 +258,7 @@ never sees runs; it sees a selection, as today.
   journal; resolve holds (-12 to -15).
 - [x] Lanes leaving a batch: cancel, gone, send-back (-16).
 - [x] Job order by next step index (-17).
-- [ ] API + UI: pipeline batches, Pipeline stage, Review banner, `batch.*` events (-18, -19).
-- [ ] `main.yaml` replaygain move and `batch: {}`; `docs/coverage.md` (-20).
-- [ ] Regenerate schemas and the TS client; ADR-001 status to Accepted.
-- [ ] Playwright: park two albums from two runs, press Run now, both reach `final-move`.
+- [x] API + UI: pipeline batches, Pipeline stage, Review banner, `batch.*` events (-18, -19).
+- [x] `main.yaml` replaygain move and `batch: {}`; `docs/coverage.md` (-20).
+- [x] Regenerate schemas and the TS client; ADR-001 status to Accepted.
+- [x] Playwright: park two albums from two runs, press Run now, both reach `final-move`.

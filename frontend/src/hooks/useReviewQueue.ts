@@ -11,6 +11,7 @@ import { useEventStream } from "./useEventStream";
 const APP_EVENTS = [
   "run.started",
   "run.waiting_review",
+  "run.waiting_batch",
   "run.resumed",
   "run.finished",
   "review.requested",
@@ -49,6 +50,10 @@ const APP_EVENTS = [
   "trigger.skipped",
   "trigger.error",
   "inbox.changed",
+  // Batch steps on the Pipeline tab and the Review banner (F-BATCH-STEPS BATCH-STEPS-19).
+  "batch.started",
+  "batch.chunk.finished",
+  "batch.finished",
 ] as const;
 
 /** What waits for a decision in ``profile`` (REVIEW-QUEUE-1). Items a decision job
@@ -113,7 +118,12 @@ export function useAppEvents(onEvent?: (event: RunEvent) => void): void {
       // The review queue's album blocks follow their run's lanes (UI-REFRESH-14).
       const jobKind = type === "job.finished" ? event.data.kind : undefined;
       const undoJob = jobKind === "undo" || jobKind === "reopen" || jobKind === "import_undo";
-      if (type.startsWith("lane.") || type.startsWith("run.") || undoJob) {
+      if (
+        type.startsWith("lane.") ||
+        type.startsWith("run.") ||
+        type.startsWith("batch.") ||
+        undoJob
+      ) {
         invalidate(["run", event.run_id]);
         // Albums move between the Pipeline tab's stages (UI-REFRESH-24).
         invalidate(["pipeline"]);
