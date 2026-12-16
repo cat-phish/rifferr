@@ -16,5 +16,8 @@ export async function trustWorkflow(page: Page, button?: Locator): Promise<void>
   });
   if (await trusted.isVisible()) return;
   await (button ?? page.getByRole("button", { name: "Trust this workflow" })).click();
-  await page.getByRole("button", { name: "Trust anyway" }).click();
+  // A click while the AI status refetches trusts at once, without the question (B-206).
+  const anyway = page.getByRole("button", { name: "Trust anyway" });
+  await expect(anyway.or(trusted)).toBeVisible({ timeout: AI_STATUS_WAIT });
+  if (await anyway.isVisible()) await anyway.click();
 }
