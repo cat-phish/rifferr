@@ -78,6 +78,7 @@ A row gets a link once its spec file exists. Build order: [docs/roadmap.md](../r
 | [F-CHOICE-GROUPS](features/F-CHOICE-GROUPS.md) | Decide choice reviews by album artist; matching tracks on a card | 2a, 4 | M5 | Implemented |
 | [F-CHOICE-MEMORY](features/F-CHOICE-MEMORY.md) | Remembered choices, current values and AI on group cards | 2a, 4, 7 | M5 | Implemented |
 | [F-CHOICE-SCOPE](features/F-CHOICE-SCOPE.md) | "No change" choice options; match counts and highlights on choice cards | 2a, 4 | M5 | Implemented |
+| [F-COVER-SIZES](features/F-COVER-SIZES.md) | Resolve real pixel dimensions for cover search candidates | 6 | M5 | Approved |
 | [F-EDITION-COMPARE](features/F-EDITION-COMPARE.md) | Tell duplicate copies apart and propose album titles | 6, 7, 8 | M5 | Approved |
 | [F-GENRE-FETCH](features/F-GENRE-FETCH.md) | Fetch genres for a choice review without AI | 4 | M5 | Draft |
 | [F-IMPORT-EXTRAS](features/F-IMPORT-EXTRAS.md) | Import matches with files the release doesn't list | 2a, 8 | M5 | Implemented |
@@ -87,6 +88,7 @@ A row gets a link once its spec file exists. Build order: [docs/roadmap.md](../r
 | [F-PACKAGING](features/F-PACKAGING.md) | PyPI package with the frontend, Docker image | 8, 10 | M5 | Approved |
 | [F-REVIEW-AUDIO](features/F-REVIEW-AUDIO.md) | Play an album's tracks on its review card | 2a, 8 | M5 | Implemented |
 | [F-REVIEW-CONTEXT](features/F-REVIEW-CONTEXT.md) | Show why a ChangeSet was proposed and which album it affects | 2, 4 | M5 | Implemented |
+| [F-REVIEW-POLISH](features/F-REVIEW-POLISH.md) | Review-card readability, opt-in grouping, multi-list search links, and final-write polish | 2a, 3, 6 | M5 | Approved |
 | [F-SEARCH-LINKS](features/F-SEARCH-LINKS.md) | Search links on review fields and settings to manage them | 2, 6 | M5 | Implemented |
 | [F-UNDO-STEP](features/F-UNDO-STEP.md) | Undo a review decision or send an album back to an earlier step | 2, 2a | M5 | Implemented |
 
