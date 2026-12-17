@@ -564,3 +564,22 @@ test("CHOICE_SCOPE_1 and CHOICE_SCOPE_7 previews say what an option covers", asy
   expect(keep).toHaveTextContent("Changes nothing");
   expect(keep).not.toHaveTextContent("whole album");
 });
+
+test("REVIEW_POLISH_7 shown rows the suggestion matched are highlighted in a compact table", async () => {
+  setup(
+    review({
+      shown: { albumartist: "A & B", media: "Vinyl" },
+      matched_shown: ["media"],
+    }),
+  );
+  renderApp("/review?profile=main");
+  const card = await screen.findByTestId("choice-review");
+  const table = within(card).getByTestId("choice-shown");
+  expect(table).toHaveStyle({ width: "auto" });
+  const [artist, media] = within(table).getAllByRole("row");
+  expect(artist).toHaveAttribute("data-with-row-border", "true");
+  expect(media).toHaveAttribute("data-matched", "true");
+  expect(within(media as HTMLElement).getByText("matched")).toBeInTheDocument();
+  expect(artist).not.toHaveAttribute("data-matched");
+  expect(within(artist as HTMLElement).queryByText("matched")).toBeNull();
+});

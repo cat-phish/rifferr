@@ -121,6 +121,32 @@ async def test_TAGS_CHOOSE_1_an_option_that_changes_nothing_is_left_out(
     assert "Compilation" not in [o.label for o in review.options]
 
 
+async def test_REVIEW_POLISH_6_review_lists_shown_fields_the_suggestion_matched(
+    h: ChooseHarness,
+) -> None:
+    h.album_with("V", [{"title": "a"}], albumartist="X", media="Vinyl", label="Sub Pop")
+    options = (
+        "{label: Vinyl, suggest: {when: '^label:Matador media:Vinyl'}, "
+        "actions: [{set: {comments: vinyl}}]}, "
+        "{label: Other, actions: [{set: {comments: other}}]}"
+    )
+    step = "{id: pick, uses: tags.choose, with: {show: [label, media], options: [%s]}}"
+    review = await waiting(h, wf(step % options, AFTER))
+    assert review.suggested == "o0"
+    assert review.matched_shown == ["media"]
+
+
+async def test_REVIEW_POLISH_6_no_suggestion_no_matched_shown(h: ChooseHarness) -> None:
+    h.album_with("V", [{"title": "a"}], albumartist="X", media="Vinyl")
+    step = (
+        "{id: pick, uses: tags.choose, with: {show: [media], options: ["
+        "{label: Vinyl, suggest: {when: 'media:CD'}, actions: [{set: {comments: v}}]}]}}"
+    )
+    review = await waiting(h, wf(step, AFTER))
+    assert review.suggested is None
+    assert review.matched_shown == []
+
+
 async def test_TAGS_CHOOSE_2_first_matching_suggestion_with_album_facts(h: ChooseHarness) -> None:
     split_album(h)
     review = await waiting(h, kind())

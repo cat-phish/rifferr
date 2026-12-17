@@ -7,6 +7,7 @@ from __future__ import annotations
 from rifferr.backends.beets import BeetsBackend
 from rifferr.core.selection import Selection
 from rifferr.core.snapshot import AlbumSnapshot
+from rifferr.steps.choose_scope import matched_shown
 from rifferr.steps.tags_choose import with_facts
 from tests.backends.beets.conftest import BeetsEnv, seed
 
@@ -47,3 +48,13 @@ def test_REVIEW_CONTEXT_3_an_or_is_one_term(beets_env: BeetsEnv) -> None:
     query = "albumtype:single , albumtype:45"
     (term,) = backend.explain_query(query, album)
     assert (term.term, term.fields, term.matched) == (query, ["albumtype"], True)
+
+
+def test_REVIEW_POLISH_6_on_beets_only_the_or_alternative_that_matched(
+    beets_env: BeetsEnv,
+) -> None:
+    album, backend = _album(beets_env)
+    query = "albumtype:single , rf_items:3.. , ^album:Karma"
+    album = with_facts(backend, album, query)
+    show = ["album", "albumtype", "rf_items"]
+    assert matched_shown(backend, query, album, show) == ["rf_items"]

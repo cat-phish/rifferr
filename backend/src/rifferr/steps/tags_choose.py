@@ -59,7 +59,7 @@ from rifferr.core.workflow.validation import ALBUM_FACTS_REF
 from rifferr.engine import StepContext, StepFailure, StepResult
 from rifferr.engine.steps import AIUnavailableError, ChoiceRequest
 from rifferr.steps import variant_offers
-from rifferr.steps.choose_scope import matched_tracks
+from rifferr.steps.choose_scope import matched_shown, matched_tracks, suggest_when
 from rifferr.steps.tagscript import proposal
 from rifferr.tagscript.evaluator import ScriptResult, run_script
 from rifferr.tagscript.models import Action, TagScript, script_path_problem
@@ -813,8 +813,9 @@ class TagsChooseStep:
                 unmatched=unmatched,
             )
         # shown fields may name album facts (rf_items, rf_length, ...)
-        facts = with_facts(backend, album, " ".join(params.show), extra_known).fields
-        shown: dict[str, FieldValue] = {f: facts.get(f) for f in params.show}
+        when = suggest_when(params.options, suggested)  # REVIEW-POLISH-6
+        facts = with_facts(backend, album, " ".join([*params.show, when or ""]), extra_known)
+        shown: dict[str, FieldValue] = {f: facts.fields.get(f) for f in params.show}
         ai_input: ChoiceSuggestInput | None = None
         ask: Coroutine[Any, Any, ChoiceAI] | None = None
         if params.ai is not None and ctx.ai_configured:
@@ -838,6 +839,7 @@ class TagsChooseStep:
                     message=message,
                     shown=shown,
                     shown_kinds=dict(backend.field_kinds(list(shown))),
+                    matched_shown=matched_shown(backend, when, facts, params.show),
                     suggested=suggested,
                     custom=custom,
                     known_name=params.known_name if known_value is not None else None,

@@ -213,6 +213,6 @@ Resolved (author, 2026-12-17):
 
 ## Tasks
 - [x] PR 1 (B-198, B-199): opt-in `group_by`, list-valued `search_links`, `main.yaml`, schema/TS regen (REVIEW-POLISH-1 to -5)
-- [ ] PR 2 (B-200): `matched_shown` backend extraction, choice-card highlight badge, compact columns & row borders (REVIEW-POLISH-6, -7)
+- [x] PR 2 (B-200): `matched_shown` backend extraction, choice-card highlight badge, compact columns & row borders (REVIEW-POLISH-6, -7)
 - [ ] PR 3 (B-202..B-205): HiDPI cover preview `size`, final-write grouping consistency, uncollapsed side-by-side track list, `gateChanges` wording (REVIEW-POLISH-8 to -11)
 - [ ] Move B-198, B-199, B-200, B-202..B-205 to Done in `BACKLOG.md`; update `docs/CHANGELOG.md` and `docs/testing-checklist.md`

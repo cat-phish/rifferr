@@ -297,6 +297,10 @@ class ChoiceReview(BaseModel):
     matched_facts: list[str] = Field(
         default_factory=list[str], description="Facts any track matched, in show_tracks order"
     )
+    matched_shown: list[str] = Field(
+        default_factory=list[str],
+        description="Shown fields the suggested option's suggest.when matched (REVIEW-POLISH-6)",
+    )
     tracks: int = Field(default=0, description="The album's track count (CHOICE-SCOPE-5)")
     artist: str | None = Field(
         default=None, description="albumartist, else artist: fills {artist} (SEARCH-LINKS-4)"

@@ -705,3 +705,17 @@ test("CHOICE_SCOPE_1 and CHOICE_SCOPE_7 the group card says what each option cov
   expect(none).toHaveTextContent("Changes nothing");
   expect(none).not.toHaveTextContent("changes 2 of 2");
 });
+
+test("REVIEW_POLISH_6 a group card marks each album's matched shown fields", async () => {
+  setup([
+    review("c1", "Bad Religion", [offer("r0", "Punk")], { matched_shown: ["subgenres"] }),
+    review("c2", "Bad Religion", [offer("r0", "Punk")]),
+  ]);
+  grouped();
+  renderApp("/review?profile=main");
+  const group = await screen.findByTestId("choice-group");
+  const marked = within(group)
+    .getAllByText("subgenres")
+    .map((el) => el.parentElement?.getAttribute("data-matched") ?? null);
+  expect(marked).toEqual(["true", null]);
+});

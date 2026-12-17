@@ -3375,6 +3375,11 @@ export interface components {
              */
             matched_more: number;
             /**
+             * Matched Shown
+             * @description Shown fields the suggested option's suggest.when matched (REVIEW-POLISH-6)
+             */
+            matched_shown?: string[];
+            /**
              * Matched Tracks
              * @description Tracks show_tracks matched, at most MATCHED_TRACKS_MAX (CHOICE-GROUPS-12)
              */
