@@ -27,7 +27,8 @@ from rifferr.api.state import State
 from rifferr.appdb import AppLanes, Job
 from rifferr.appdb_batch import AppParks
 from rifferr.core.ids import new_ulid
-from rifferr.core.workflow import load_workflow
+from rifferr.core.workflow import expand, load_workflow
+from rifferr.workflow_calls import read_calls
 
 router = APIRouter(prefix="/api/pipeline", tags=["pipeline"])
 
@@ -85,6 +86,13 @@ async def run_batch_now(body: BatchNowBody, state: State) -> BatchNowOut:
             "batch_id": new_ulid(),
             "run_now": covered,
         }
+        only_now = (
+            state.batches.only_run_now(body.profile, body.workflow, body.step_id, group)
+            if state.batches is not None
+            else bool(state.db.jobs(body.profile, "waiting_review"))
+        )
+        if only_now:
+            payload["only_run_now"] = True
         index = state.db.step_index(parked[0].run_id, body.step_id)  # BATCH-STEPS-17
         job_ids.append(state.db.submit_job(body.profile, "batch", payload, None, index).id)
     await state.supervisor.wake(body.profile)
@@ -93,10 +101,13 @@ async def run_batch_now(body: BatchNowBody, state: State) -> BatchNowOut:
 
 def _batch_step(state: State, body: BatchNowBody) -> bool:
     """Whether a workflow of the profile named ``body.workflow`` has the batch step."""
+    profile = get_profile(state, body.profile)
+    wf_dir = profile.root / "workflows"
     for paths in workflow_files(state, body.profile).values():
         for path in paths:
             try:
-                workflow, _ = load_workflow(path.read_text(encoding="utf-8"), path.name)
+                workflow, doc = load_workflow(path.read_text(encoding="utf-8"), path.name)
+                workflow = expand(workflow, read_calls(wf_dir, workflow, doc, caller=path))
             except Exception:  # a broken file has no batch step we could run
                 continue
             if workflow.name == body.workflow and any(

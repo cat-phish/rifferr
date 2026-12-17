@@ -96,7 +96,9 @@ class BeetsCommandStep:
             )
         if sys.platform == "win32":
             raise StepRefused("beets.command needs Linux or macOS; on Windows use the Docker image")
-        if ctx.selection.runs is None:  # never the whole library (BEETS-COMMAND-4)
+        if (
+            ctx.selection.runs is None and not ctx.selection.album_ids
+        ):  # never the whole library (BEETS-COMMAND-4)
             raise StepFailure("beets.command needs a run to select albums from")
         before = ctx.albums()
         if not before:

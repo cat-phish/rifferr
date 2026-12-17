@@ -341,6 +341,7 @@ def _rewritten(
         with_=_rewrite_values(step.with_, fn),  # pyright: ignore[reportCallIssue]
         when=rewrite(step.when, fn) if step.when is not None else None,
         on_error=step.on_error,
+        batch=step.batch,
         call_path=path,
         workflow=file[0],
         workflow_name=file[1],

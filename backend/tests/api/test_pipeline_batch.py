@@ -79,3 +79,38 @@ async def test_BATCH_STEPS_10_unknown_step_or_profile_is_404(api: Api) -> None:
     assert r.status_code == 404
     r = await post(api, "/api/pipeline/batch", {**BODY, "profile": "nope"})
     assert r.status_code == 404
+
+
+async def test_BATCH_STEPS_10_run_now_sets_only_run_now_when_review_active(api: Api) -> None:
+    run = park(api.state.db, "a1")
+    # Another run waiting for review keeps the normal start rule blocked.
+    rev = api.state.db.submit("main", {"source": WF, "vars": {}}, workflow="tagging")
+    while (claimed := api.state.db.claim_next("main")) is not None and claimed.run_id != rev.run:
+        pass
+    assert api.state.db.suspend(rev.run, "p", [], [], "waiting_review")
+    r = await post(api, "/api/pipeline/batch", BODY)
+    assert r.status_code == 202, r.text
+    job = api.state.db.job(r.json()["job_id"])
+    assert job is not None
+    assert job.payload["run_now"] == [f"{run}/a1"]
+    assert job.payload.get("only_run_now") is True
+
+
+async def test_BATCH_STEPS_10_called_workflow_nothing_parked_is_409(api: Api) -> None:
+    """POST /api/pipeline/batch on a called batch step with nothing parked returns 409,
+    not 404."""
+    api.add_workflow(
+        "child",
+        "name: child\nsteps:\n  - {id: rg, uses: shell, batch: {}, with: {run: [ls]}}\n",
+    )
+    api.add_workflow(
+        "parent",
+        "name: parent\nsteps:\n  - {id: sub, uses: workflow, with: {workflow: child.yaml}}\n",
+    )
+    r = await post(
+        api,
+        "/api/pipeline/batch",
+        {"profile": "main", "workflow": "parent", "step_id": "sub/rg"},
+    )
+    assert r.status_code == 409, r.text
+    assert r.json()["error"]["code"] == "nothing_parked"

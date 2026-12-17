@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import textwrap
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 
@@ -246,3 +247,234 @@ async def test_BATCH_STEPS_12_a_step_that_is_not_shared_runs_once_per_run(h: Har
         {"albums": 1},
     ]
     assert logs(h, one)[0] == ("batch: A,B", None, None)  # its own call: not marked
+
+
+@pytest.mark.parametrize("order", [("auto", "review"), ("review", "auto")])
+async def test_BATCH_STEPS_14_shared_chunk_honors_each_runs_apply_policy(
+    h: Harness, order: tuple[str, str]
+) -> None:
+    first_apply, second_apply = order
+    src_first = wf(
+        f"{{id: rg, uses: test.batch, apply: {first_apply}, batch: {{}},"
+        " with: {label: L, apply_now: false}}",
+        SEEN,
+    )
+    src_second = wf(
+        f"{{id: rg, uses: test.batch, apply: {second_apply}, batch: {{}},"
+        " with: {label: L, apply_now: false}}",
+        SEEN,
+    )
+    one = await parked(h, src_first, "A")
+    two = await parked(h, src_second, "B")
+    await run_chunk(h, [(one, src_first), (two, src_second)])
+    expected = {
+        "auto": ("active", "seen"),
+        "review": ("waiting", "seen"),
+    }
+    assert lanes(h, one) == {"Artist - A": expected[first_apply]}
+    assert lanes(h, two) == {"Artist - B": expected[second_apply]}
+
+
+@pytest.mark.parametrize("order", [("continue", "stop"), ("stop", "continue")])
+async def test_BATCH_STEPS_13_shared_chunk_honors_each_runs_on_error_policy(
+    h: Harness, order: tuple[str, str]
+) -> None:
+    first_err, second_err = order
+    src_first = wf(
+        f"{{id: rg, uses: test.batch, on_error: {first_err}, batch: {{}}, with: {{fail_on: X}}}}",
+        SEEN,
+    )
+    src_second = wf(
+        f"{{id: rg, uses: test.batch, on_error: {second_err}, batch: {{}}, with: {{fail_on: X}}}}",
+        SEEN,
+    )
+    one = await parked(h, src_first, "X")
+    two = await parked(h, src_second, "X")
+    await run_chunk(h, [(one, src_first), (two, src_second)])
+    expected = {
+        "continue": ("active", "seen"),
+        "stop": ("failed", None),
+    }
+    assert lanes(h, one) == {"Artist - X": expected[first_err]}
+    assert lanes(h, two) == {"Artist - X": expected[second_err]}
+
+
+async def test_IN_PLACE_3_batch_shell_runs_on_albums_with_older_run_marker(
+    h: Harness, tmp_path: Path
+) -> None:
+    """In-place runs keep their original rifferr_run marker (IN-PLACE-3); a batched
+    non-shared step (shell) must still match those albums by album_ids."""
+    import sys
+
+    from rifferr.backends.base import RUN_MARKER
+    from rifferr.steps.library_select import LibrarySelectStep
+    from rifferr.steps.shell import ShellStep
+
+    registry = StepTypeRegistry([*ALL, LibrarySelectStep(), ShellStep()])
+    h.engine.registry = registry
+    dir_a, dir_b = tmp_path / "OldA", tmp_path / "OldB"
+    dir_a.mkdir()
+    dir_b.mkdir()
+    h.backend.add_album(
+        {
+            "album": "OldA",
+            "albumartist": "Artist",
+            "path": str(dir_a),
+            RUN_MARKER: "01OLD",
+            "items": [{"title": "t", "path": str(dir_a / "1.flac")}],
+        }
+    )
+    h.backend.add_album(
+        {
+            "album": "OldB",
+            "albumartist": "Artist",
+            "path": str(dir_b),
+            RUN_MARKER: "01OLD",
+            "items": [{"title": "t", "path": str(dir_b / "1.flac")}],
+        }
+    )
+    cmd = f"['{sys.executable}', '-c', 'import sys; print(sys.argv[1])', '$album']"
+    src = wf(
+        "{id: select, uses: library.select, with: {query: ''}}",
+        f"{{id: rg, uses: shell, batch: {{}}, with: {{run: {cmd}}}}}",
+        SEEN,
+    )
+    text = textwrap.dedent(src)
+    workflow, doc = load_workflow(text, "wf.yaml")
+    run = h.engine.create_run(
+        workflow,
+        text.encode(),
+        profile_name="main",
+        profile_vars={},
+        backend=h.backend,
+        doc=doc,
+        redactor=Redactor([]),
+        trusted=True,
+    )
+    await h.engine.execute(run)
+    ids = iter([run.id])
+    engine = BatchEngine(
+        registry,
+        h.sink,
+        clock=h.clock,
+        new_id=lambda: next(ids),
+        journal=h.engine.journal,
+        changesets=h.engine.changesets,
+        gates=h.engine.gates,
+        lanes=h.engine.lanes,
+    )
+    again = engine.create_run(
+        workflow,
+        text.encode(),
+        profile_name="main",
+        profile_vars={},
+        backend=h.backend,
+        doc=doc,
+        redactor=Redactor([]),
+        trusted=True,
+        last_seq=run.last_seq,
+    )
+    engine.restore_steps(again, {r.id: r for r in run.steps if r.passes})
+    first = parks(h)[0]
+    chunk = Chunk(
+        id="01BATCH",
+        number=1,
+        step_id="rg",
+        params=first.params,
+        query=first.query,
+        lanes=tuple((p.run_id, p.key) for p in parks(h)),
+    )
+    await engine.run_chunk(chunk)
+    lines = [line for line, _, _ in logs(h, run)]
+    assert "OldA" in lines
+    assert "OldB" in lines
+    assert "nothing to do" not in lines
+
+
+async def test_IN_PLACE_8_batch_beets_command_and_retry_match_albums_with_older_run_marker(
+    h: Harness,
+) -> None:
+    """In-place runs running beets.command in a batch (both shared call and per-album
+    failed-chunk retry) must omit run markers and succeed using album_ids."""
+    import sys
+
+    from rifferr.backends.base import RUN_MARKER
+    from rifferr.core.selection import Selection
+    from rifferr.steps.beets_command import BeetsCommandStep
+    from rifferr.steps.library_select import LibrarySelectStep
+
+    registry = StepTypeRegistry([*ALL, LibrarySelectStep(), BeetsCommandStep()])
+    h.engine.registry = registry
+    a_id = h.backend.add_album(
+        {"album": "OldA", "albumartist": "Artist", RUN_MARKER: "01OLD", "items": [{"title": "t"}]}
+    ).id
+    b_id = h.backend.add_album(
+        {"album": "OldB", "albumartist": "Artist", RUN_MARKER: "01OLD", "items": [{"title": "t"}]}
+    ).id
+    seen_selections: list[Selection] = []
+
+    def cli_command(subcommand: str, args: list[str], selection: Selection) -> list[str]:
+        seen_selections.append(selection)
+        # Fail the multi-album shared call and OldB's individual retry; succeed on OldA.
+        ids = selection.album_ids or ()
+        if len(ids) > 1 or b_id in ids:
+            return [sys.executable, "-c", "import sys; sys.exit(1)"]
+        return [sys.executable, "-c", "print('ok')"]
+
+    h.backend.cli_command = cli_command  # type: ignore[method-assign]
+    src = wf(
+        "{id: select, uses: library.select, with: {query: ''}}",
+        "{id: rg, uses: beets.command, batch: {}, with: {command: replaygain, args: [-a]}}",
+        SEEN,
+    )
+    text = textwrap.dedent(src)
+    workflow, doc = load_workflow(text, "wf.yaml")
+    run = h.engine.create_run(
+        workflow,
+        text.encode(),
+        profile_name="main",
+        profile_vars={},
+        backend=h.backend,
+        doc=doc,
+        redactor=Redactor([]),
+        trusted=True,
+    )
+    await h.engine.execute(run)
+    ids = iter([run.id])
+    engine = BatchEngine(
+        registry,
+        h.sink,
+        clock=h.clock,
+        new_id=lambda: next(ids),
+        journal=h.engine.journal,
+        changesets=h.engine.changesets,
+        gates=h.engine.gates,
+        lanes=h.engine.lanes,
+    )
+    again = engine.create_run(
+        workflow,
+        text.encode(),
+        profile_name="main",
+        profile_vars={},
+        backend=h.backend,
+        doc=doc,
+        redactor=Redactor([]),
+        trusted=True,
+        last_seq=run.last_seq,
+    )
+    engine.restore_steps(again, {r.id: r for r in run.steps if r.passes})
+    first = parks(h)[0]
+    chunk = Chunk(
+        id="01BATCH",
+        number=1,
+        step_id="rg",
+        params=first.params,
+        query=first.query,
+        lanes=tuple((p.run_id, p.key) for p in parks(h)),
+    )
+    await engine.run_chunk(chunk)
+    # 1 shared call + 2 per-album retries; all omit run markers and carry album_ids.
+    assert len(seen_selections) == 3
+    assert all(s.runs is None for s in seen_selections)
+    assert lanes(h, run) == {"Artist - OldA": ("active", "seen"), "Artist - OldB": ("failed", None)}
+    assert a_id in (seen_selections[0].album_ids or ())

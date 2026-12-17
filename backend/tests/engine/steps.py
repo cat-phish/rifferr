@@ -316,6 +316,7 @@ class BatchParams(BaseModel):
     model_config = ConfigDict(extra="forbid")
     label: str = ""
     fail_on: str = ""
+    apply_now: bool = True
 
 
 class BatchSeenStep:
@@ -353,7 +354,7 @@ class BatchSeenStep:
                             ]
                         }
                     ),
-                    apply_now=True,
+                    apply_now=p.apply_now,
                 )
         return StepResult(
             outputs={"albums": len(albums)},

@@ -12,13 +12,14 @@ from typing import Any
 
 from pydantic import JsonValue
 
-from rifferr.appdb import AppDB, Job
+from rifferr.appdb import LIVE, AppDB, Job
 from rifferr.engine.batch import Parked
 
-#: Rows whose lane still waits at the step with a batch hold.
+#: Rows whose run is still live and whose lane still waits at the step with a batch hold.
 _LIVE = (
     "FROM batch_parks p JOIN run_lanes l ON l.run_id = p.run_id AND l.key = p.key"
-    " WHERE l.state = 'waiting' AND l.position = p.step_id"
+    " JOIN jobs j ON j.run_id = p.run_id AND j.kind = 'run'"
+    f" WHERE j.state IN {LIVE} AND l.state = 'waiting' AND l.position = p.step_id"
     " AND EXISTS (SELECT 1 FROM json_each(l.holds) h"
     "  WHERE json_extract(h.value, '$.kind') = 'batch')"
 )
@@ -69,6 +70,26 @@ class AppParks:
         rows = self._conn.execute(sql + " ORDER BY p.parked_at, p.rowid", args).fetchall()
         return [_parked(row) for row in rows]
 
+    def eligible(
+        self, where: tuple[str, str, str, str], payload: dict[str, JsonValue]
+    ) -> list[Parked]:
+        """Parked lanes eligible for this batch job (filtering to ``run_now`` when
+        ``only_run_now`` is set, BATCH-STEPS-10)."""
+        parked = self.parked(*where)
+        if payload.get("only_run_now") is not True:
+            return parked
+        raw = payload.get("run_now")
+        allowed = {str(x) for x in raw} if isinstance(raw, list) else set[str]()
+        return [x for x in parked if f"{x.run_id}/{x.key}" in allowed]
+
+    def is_live(self, run_id: str) -> bool:
+        """Whether ``run_id``'s run job is still in ``LIVE`` (not finished/cancelled)."""
+        row = self._conn.execute(
+            f"SELECT 1 FROM jobs WHERE run_id = ? AND kind = 'run' AND state IN {LIVE}",
+            (run_id,),
+        ).fetchone()
+        return row is not None
+
     def batches(self, profile: str) -> list[tuple[str, str, str]]:
         """(workflow, step id, params hash) of every batch with parked lanes, oldest
         first."""
@@ -105,18 +126,6 @@ class AppParks:
             (profile, workflow, step_id, group),
         ).fetchone()
         return self.db.job(row["id"]) if row is not None else None
-
-    def job_mark(self) -> int:
-        """The newest job's row id, to find jobs a request queued (BATCH-STEPS-8)."""
-        row = self._conn.execute("SELECT COALESCE(MAX(rowid), 0) AS n FROM jobs").fetchone()
-        return int(row["n"])
-
-    def profiles_since(self, mark: int) -> set[str]:
-        """Profiles of the jobs queued after ``mark``."""
-        rows = self._conn.execute(
-            "SELECT DISTINCT profile FROM jobs WHERE rowid > ?", (mark,)
-        ).fetchall()
-        return {row["profile"] for row in rows}
 
 
 def _parked(row: sqlite3.Row) -> Parked:

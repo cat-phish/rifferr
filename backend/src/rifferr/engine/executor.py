@@ -375,6 +375,9 @@ class Engine:
             imported,
             watched,
         )
+        self._state[run.id].in_place = any(
+            getattr(self.registry.step_type(s.uses), "selects", False) for s in wf.steps
+        )
         self._state[run.id].run_supplied = run_supplied
         self._state[run.id].settings = dict(settings) if settings is not None else None
         self._state[run.id].previous_settings = (
@@ -417,9 +420,6 @@ class Engine:
         state = self._state[run.id]
         state.retried = list(retried or [])
         specs = state.workflow.steps
-        state.in_place = any(
-            getattr(self.registry.step_type(s.uses), "selects", False) for s in specs
-        )
         ids = [s.id for s in specs]
         if resume_after is not None and resume_after not in ids:
             raise ValueError(f"run {run.id} has no step {resume_after!r} to resume after")

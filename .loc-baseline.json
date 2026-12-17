@@ -1,11 +1,10 @@
 {
-  "backend/src/rifferr/api/models.py": 1170,
+  "backend/src/rifferr/api/models.py": 1149,
   "backend/src/rifferr/api/routes/covers.py": 651,
   "backend/src/rifferr/api/routes/library.py": 788,
   "backend/src/rifferr/api/routes/review.py": 962,
-  "backend/src/rifferr/api/routes/runs.py": 641,
   "backend/src/rifferr/api/security.py": 1063,
-  "backend/src/rifferr/appdb.py": 2765,
+  "backend/src/rifferr/appdb.py": 2769,
   "backend/src/rifferr/backends/beets/__init__.py": 1263,
   "backend/src/rifferr/backends/fake.py": 1520,
   "backend/src/rifferr/engine/changesets.py": 794,
@@ -14,8 +13,8 @@
   "backend/src/rifferr/steps/tags_choose.py": 1122,
   "backend/src/rifferr/tagscript/evaluator.py": 649,
   "backend/src/rifferr/triggers/manager.py": 913,
-  "backend/src/rifferr/worker/process.py": 3037,
-  "backend/src/rifferr/worker/supervisor.py": 1520,
+  "backend/src/rifferr/worker/process.py": 3039,
+  "backend/src/rifferr/worker/supervisor.py": 1521,
   "frontend/src/components/AlbumCheck.tsx": 605,
   "frontend/src/components/CoverPicker.tsx": 1135,
   "frontend/src/components/ImportDecisionView.tsx": 714,
@@ -23,6 +22,6 @@
   "frontend/src/components/LibraryBrowse.tsx": 1566,
   "frontend/src/components/TagGrid.tsx": 898,
   "frontend/src/components/UndoAlbum.tsx": 608,
-  "frontend/src/pages/ReviewPage.tsx": 2117,
+  "frontend/src/pages/ReviewPage.tsx": 2086,
   "frontend/src/pages/SettingsPage.tsx": 1154
 }

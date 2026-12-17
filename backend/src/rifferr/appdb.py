@@ -20,6 +20,7 @@ from rifferr.api.security import SessionRecord
 from rifferr.appdb_migrate import migrate
 from rifferr.appdb_migrate import migrations as migrations  # re-exported
 from rifferr.appdb_migrate import schema_version as schema_version  # re-exported
+from rifferr.change_tracker import note_profile_change
 from rifferr.core.changeset import ApplyResult, ChangeSet, ChangeSetState, JournalEntry
 from rifferr.core.choices import ChoiceAI, ChoiceReview, with_ai
 from rifferr.core.covers import CoverReview
@@ -192,6 +193,7 @@ class AppDB:
         )
         job = self.job_for_run(run_id)
         assert job is not None
+        note_profile_change(profile)
         return job
 
     def submit_job(
@@ -212,6 +214,7 @@ class AppDB:
             " next_step_index) VALUES (?, ?, ?, ?, 'queued', ?, ?, ?) RETURNING *",
             (job_id, profile, kind, run_id, json.dumps(payload), _now(), next_step_index),
         ).fetchone()
+        note_profile_change(profile)
         return _job(row)
 
     def job(self, job_id: str) -> Job | None:
@@ -1097,6 +1100,7 @@ class AppReviewGates:
             raise KeyError(gate_id)
         if cur.rowcount != 1:
             raise GateResolvedError(gate_id, gate.state)
+        note_profile_change(gate.profile)
         return gate
 
     def decide_albums(

@@ -30,10 +30,12 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from rifferr.api.pipeline_models import BatchChunk, PipelineBatch
 from rifferr.appdb import AppDB, Job
 from rifferr.appdb_batch import AppParks
+from rifferr.change_tracker import track_profile_changes
 from rifferr.core.ids import new_ulid
-from rifferr.core.workflow import load_workflow
+from rifferr.core.workflow import expand, load_workflow
 from rifferr.core.workflow.models import BatchSpec, Workflow
 from rifferr.engine.batch import Parked, chunk_size
+from rifferr.workflow_calls import stored_calls
 
 log = logging.getLogger(__name__)
 
@@ -91,6 +93,8 @@ class BatchScheduler:
             "batch_id": new_ulid(),
             "run_now": lanes,
         }
+        if w.only_run_now:
+            payload["only_run_now"] = True
         last = w.last
         if last is not None and last.state == "succeeded" and _continues(last, w.parked):
             payload["batch_id"] = last.payload.get("batch_id")
@@ -159,18 +163,41 @@ class BatchScheduler:
             spec = next((s for s in wf.steps if s.id == step_id), None) if wf else None
             batch = spec.batch if spec else None
             idle_after = float(batch.idle_seconds) if batch else DEFAULT_IDLE
-            wait = idle_after - idle if reviewing and not covered else 0.0
+            normal_wait = idle_after - idle if reviewing else 0.0
+            wait = 0.0 if covered else normal_wait
             size = chunk_size(wf, step_id) if wf else 1
             index = self.db.step_index(parked[0].run_id, step_id)
             found.append(
-                _Waiting(workflow, step_id, group, parked, last, covered, batch, wait, size, index)
+                _Waiting(
+                    workflow,
+                    step_id,
+                    group,
+                    parked,
+                    last,
+                    covered,
+                    batch,
+                    wait,
+                    size,
+                    index,
+                    normal_wait > 0,
+                )
             )
         return sorted(found, key=lambda w: w.index)
 
+    def only_run_now(self, profile: str, workflow: str, step_id: str, group: str) -> bool:
+        """Whether the normal start rule is still blocked for this batch group (BATCH-STEPS-10)."""
+        for w in self._waiting(profile):
+            if (w.workflow, w.step_id, w.group) == (workflow, step_id, group):
+                return w.only_run_now
+        return False
+
     def _workflow(self, run_id: str) -> Workflow | None:
         job = self.db.job_for_run(run_id)
+        if job is None:
+            return None
         try:
-            return load_workflow(str(job.payload.get("source", "")) if job else "", "wf")[0]
+            wf, doc = load_workflow(str(job.payload.get("source", "")), "wf")
+            return expand(wf, stored_calls(wf, doc, job.payload))
         except Exception:
             return None
 
@@ -204,6 +231,7 @@ class _Waiting:
     wait: float
     size: int
     index: int
+    only_run_now: bool = False
 
 
 def _run_now(job: Job | None) -> set[str]:
@@ -232,7 +260,7 @@ class ChangeTracker:
         if scheduler is None:
             await self.app(scope, receive, send)
             return
-        mark, status = scheduler.parks.job_mark(), 500
+        status = 500
 
         async def watch(message: Message) -> None:
             nonlocal status
@@ -240,7 +268,8 @@ class ChangeTracker:
                 status = int(message["status"])
             await send(message)
 
-        await self.app(scope, receive, watch)
+        with track_profile_changes() as touched:
+            await self.app(scope, receive, watch)
         if status < 400:
-            for profile in scheduler.parks.profiles_since(mark):
+            for profile in touched:
                 scheduler.changed(profile)

@@ -100,7 +100,7 @@ from rifferr.core.profile import Profile, ProfileError, ProfileLoadError, Redact
 from rifferr.core.review import ReviewGate
 from rifferr.core.selection import Selection
 from rifferr.core.snapshot import AlbumSnapshot, label
-from rifferr.core.workflow import WorkflowLoadError, load_workflow
+from rifferr.core.workflow import WorkflowLoadError, expand, load_workflow
 from rifferr.credentials import ProfileSecrets, SecretResolver
 from rifferr.engine import (
     Engine,
@@ -587,14 +587,16 @@ class Worker:
         next chunk (-8, -9)."""
         p = job.payload
         where = (self.profile.name, str(p["workflow"]), str(p["step_id"]), str(p["params_hash"]))
-        if not (parked := self.parks.parked(*where)):  # e.g. the runs were cancelled meanwhile
+        if not (parked := self.parks.eligible(where, p)):  # e.g. runs cancelled meanwhile
             return self._finish_job(job, "succeeded", result={"albums": 0})
         try:
             jobs = {x.run_id: self.db.job_for_run(x.run_id) for x in parked}
             first = jobs[parked[0].run_id]
             assert first is not None, f"run {parked[0].run_id} has no job"
-            workflow, _ = load_workflow(str(first.payload.get("source", "")), where[1])
-            size = chunk_size(workflow, where[2])
+            workflow, doc = load_workflow(str(first.payload.get("source", "")), where[1])
+            size = chunk_size(
+                expand(workflow, stored_calls(workflow, doc, first.payload)), where[2]
+            )
             chunk = Chunk(
                 id=str(p["batch_id"]),
                 number=int(str(p.get("chunk", 1))),
@@ -612,8 +614,8 @@ class Worker:
                 run_job = jobs[run_id]
                 assert run_job is not None, f"run {run_id} has no job"
                 self._create_run(engine, run_job, settings)
-            for run_id in await engine.run_chunk(chunk):
-                self.db.requeue(run_id)  # LANES-8: the serve loop claims it next
+            for run_id in await engine.run_chunk(chunk, is_live=self.parks.is_live):
+                self.db.requeue(run_id)  # LANES-8: the serve loop claims it next (no-op if ended)
             events.finished(chunk, int(str(p.get("done", 0))))  # BATCH-STEPS-19
         except Exception as exc:  # a bug: the albums stay parked for a later chunk
             log.exception("batch %s failed", p.get("batch_id"))

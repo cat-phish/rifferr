@@ -39,6 +39,7 @@ from rifferr.appdb import (
     ImportResolvedError,
     Job,
 )
+from rifferr.change_tracker import note_profile_change
 from rifferr.core.changeset import ChangeSet
 from rifferr.core.choices import ChoiceDecision, ChoiceReview
 from rifferr.core.covers import CoverChoice
@@ -538,6 +539,7 @@ class WorkerSupervisor:
             if wrong:
                 raise GateAlbumsError(f"not undecided albums of gate {gate_id}: {', '.join(wrong)}")
         final = set(targets) == set(undecided)
+        note_profile_change(gate.profile)
         self._log_decision(
             "gate", gate.profile, gate.run_id, targets, gate.step_id, decision.capitalize(), by
         )
@@ -614,6 +616,7 @@ class WorkerSupervisor:
         settled = send_lane_back(
             self.db, run_id, key, to_step, lambda t, step, d: self._emit_run(run_id, t, step, d)
         )
+        note_profile_change(job.profile)
         if settled == "requeued":
             await self.wake(job.profile)
 
@@ -651,6 +654,7 @@ class WorkerSupervisor:
             workflow="current" if current is not None else "stored",
             old_hash=old_hash,
         )
+        note_profile_change(job.profile)
         await self.wake(job.profile)
         return steps
 
@@ -1233,22 +1237,19 @@ class WorkerSupervisor:
         job = self.db.job_for_run(run_id)
         if job is None:
             raise KeyError(run_id)
-        if self.db.cancel_queued(run_id):
-            seq = self._last_seq(run_id) + 1
-            self._persist(self._event(run_id, seq, "run.finished", {"status": "cancelled"}))
-            return
-        if self.db.cancel_waiting(run_id):
+        if self.db.cancel_queued(run_id) or self.db.cancel_waiting(run_id):
             self._reject_holds(run_id)
             cancel_lanes(self.db, run_id, lambda t, step, d: self._emit_run(run_id, t, step, d))
             cancel_pending_items(self.db, run_id)
             seq = self._last_seq(run_id) + 1
             self._persist(self._event(run_id, seq, "run.finished", {"status": "cancelled"}))
-            return
-        handle = self._workers.get(job.profile)
-        if job.state == "running" and handle is not None:
+        elif job.state == "running" and (handle := self._workers.get(job.profile)) is not None:
             await self._send(
                 handle, WorkerCommand(kind="cancel_run", profile=job.profile, run_id=run_id)
             )
+        else:
+            return
+        note_profile_change(job.profile)
 
     def _reject_holds(self, run_id: str) -> None:
         """A run cancelled while waiting rejects its pending ChangeSets (CHANGESET-7)."""

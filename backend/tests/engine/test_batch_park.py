@@ -155,3 +155,43 @@ def test_BATCH_STEPS_20_reference_replaygain_is_a_batch_before_the_move() -> Non
     step = workflow.steps[ids.index("replaygain")]
     assert step.batch is not None
     assert step.batch.model_dump(exclude_unset=True) == {}
+
+
+async def test_BATCH_STEPS_1_called_workflow_preserves_batch_and_parks(h: Harness) -> None:
+    """A batch step inside a called workflow must keep its batch config after expansion
+    and park its lanes instead of running immediately."""
+    from rifferr.core.profile import Redactor
+    from rifferr.core.workflow import resolve_calls, stored_reader
+    from rifferr.engine import StepTypeRegistry
+    from rifferr.engine.batch import InMemoryParks
+    from rifferr.steps.workflow_call import WorkflowCallStep
+    from tests.engine.steps import ALL
+
+    h.engine.registry = StepTypeRegistry([*ALL, WorkflowCallStep()])
+
+    parent_src = (
+        "name: parent\nsteps:\n  - {id: sub, uses: workflow, with: {workflow: child.yaml}}\n"
+    )
+    child_src = (
+        "name: child\nsteps:\n  - {id: rg, uses: test.batch, batch: {chunk: 2, idle_after: 15s}}\n"
+    )
+    wf_parent, doc = load_workflow(parent_src, "parent.yaml")
+    calls = resolve_calls(wf_parent, doc, stored_reader({"child.yaml": child_src}))
+    run = h.engine.create_run(
+        wf_parent,
+        parent_src.encode(),
+        profile_name="main",
+        profile_vars={},
+        backend=h.backend,
+        doc=doc,
+        redactor=Redactor([]),
+        trusted=True,
+        calls=calls,
+    )
+    album(h, run, "A")
+    await h.engine.execute(run)
+    assert run.state is RunState.waiting_batch
+    store = h.engine.parks
+    assert isinstance(store, InMemoryParks)
+    (p,) = store.by_lane.values()
+    assert p.step_id == "sub/rg"

@@ -184,3 +184,175 @@ async def test_BATCH_STEPS_18_pipeline_lists_batches(api: Api) -> None:
 def test_BATCH_STEPS_19_batch_events_go_on_api_events() -> None:
     event = Event(seq=1, ts=T0, run_id=profile_stream("main"), type="batch.started", data={})
     assert on_all_stream(event)
+
+
+async def test_BATCH_STEPS_8_called_workflow_batch_uses_child_idle_after(db: AppDB) -> None:
+    """BatchScheduler._workflow must expand stored_calls to read a called step's
+    idle_after instead of falling back to DEFAULT_IDLE (300s)."""
+    parent_src = (
+        "name: parent\nsteps:\n  - {id: sub, uses: workflow, with: {workflow: child.yaml}}\n"
+    )
+    child_src = (
+        "name: child\n"
+        "steps:\n"
+        "  - {id: rg, uses: shell, batch: {idle_after: 15s}, with: {run: [ls]}}\n"
+    )
+    payload = {
+        "source": parent_src,
+        "vars": {},
+        "called": [{"path": "child.yaml", "source": child_src, "sha256": "0" * 64}],
+    }
+    job = db.submit("main", payload, workflow="parent")
+    while (claimed := db.claim_next("main")) is not None and claimed.id != job.id:
+        pass
+    db.set_step_order(job.run, ["sub/rg"])
+    hold = Hold("batch", "parent:sub/rg")
+    AppLanes(db).save(job.run, [Lane("a1", "a1", "waiting", "sub/rg", [hold])])
+    assert db.suspend(job.run, "sub/rg", [], [], "waiting_batch")
+    AppParks(db).park([Parked(job.run, "a1", "main", "parent", "sub/rg", {}, "", T0)])
+    # A waiting_review run forces idle_after to apply.
+    park(db, "r1", state="waiting_review")
+    clock = Clock()
+    s = scheduler(db, clock)
+    clock.t += 16
+    queued = await s.tick()
+    assert len(queued) == 1
+    batch = db.job(queued[0])
+    assert batch is not None
+    assert batch.payload["step_id"] == "sub/rg"
+
+
+async def test_BATCH_STEPS_8_review_actions_reset_only_their_profiles_idle_clock(
+    api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Gate edits, gate continue, send-back, and lane retry must reset the idle clock for
+    their own profile while leaving other profiles unaffected (BATCH-STEPS-8)."""
+    from rifferr.appdb import AppReviewGates
+    from rifferr.core.changeset import TargetRef
+    from rifferr.core.review import GateAlbum, ReviewGate
+
+    def gate_album(key: str) -> list[GateAlbum]:
+        return [GateAlbum(target=TargetRef(scope="album", id=key), label=key)]
+
+    async def no_wake(profile: str) -> None:
+        return None
+
+    monkeypatch.setattr(api.state.supervisor, "wake", no_wake)
+    batches = api.state.batches
+    assert batches is not None
+    clock = Clock()
+    batches._clock = clock
+    batches.started = clock.t
+    batches.last_change.clear()
+    db = api.state.db
+
+    gate_wf = (
+        "name: gated\n"
+        "steps:\n"
+        "  - {id: g1, uses: review, with: {message: check, edit: true}}\n"
+        "  - {id: rg, uses: shell, batch: {idle_after: 60s}, with: {run: [ls]}}\n"
+    )
+    # 1. Held gate edits (PUT /api/reviews/{gate_id}/edits)
+    run_edit = db.submit("main", {"source": gate_wf, "vars": {}}, workflow="gated")
+    assert db.claim_next("main") is not None
+    AppLanes(db).save(run_edit.run, [Lane("a1", "A1", "waiting", "g1", [Hold("gate", "G1")])])
+    assert db.suspend(run_edit.run, "g1", [], ["G1"], "waiting_review")
+    AppReviewGates(db).add(
+        ReviewGate(
+            id="G1",
+            profile="main",
+            run_id=run_edit.run,
+            step_id="g1",
+            edit=True,
+            albums=gate_album("a1"),
+            created_at=T0,
+        )
+    )
+    clock.t += 59
+    r = await api.client.put(
+        "/api/reviews/G1/edits",
+        json={
+            "edits": [
+                {
+                    "target": {"scope": "album", "id": "a1"},
+                    "album": "a1",
+                    "changes": [{"field": "genre", "old": "Pop", "new": "Rock"}],
+                }
+            ]
+        },
+        headers={"Origin": str(api.client.base_url)},
+    )
+    assert r.status_code == 200, r.text
+    assert batches.last_change.get("main") == clock.t
+    assert "other" not in batches.last_change
+
+    # 2. Gate continue without edits (POST /api/reviews/{gate_id}/decision)
+    run_cont = db.submit("main", {"source": gate_wf, "vars": {}}, workflow="gated")
+    assert db.claim_next("main") is not None
+    AppLanes(db).save(run_cont.run, [Lane("a2", "A2", "waiting", "g1", [Hold("gate", "G2")])])
+    assert db.suspend(run_cont.run, "g1", [], ["G2"], "waiting_review")
+    AppReviewGates(db).add(
+        ReviewGate(
+            id="G2",
+            profile="main",
+            run_id=run_cont.run,
+            step_id="g1",
+            albums=gate_album("a2"),
+            created_at=T0,
+        )
+    )
+    clock.t += 59
+    r = await post(api, "/api/reviews/G2/decision", {"decision": "continue"})
+    assert r.status_code == 200, r.text
+    assert batches.last_change.get("main") == clock.t
+    assert "other" not in batches.last_change
+
+    # 3. Send-back (POST /api/runs/{run_id}/lanes/{key}/back)
+    run_back = db.submit("main", {"source": gate_wf, "vars": {}}, workflow="gated")
+    while (c := db.claim_next("main")) is not None and c.run_id != run_back.run:
+        pass
+    AppLanes(db).save(
+        run_back.run,
+        [
+            Lane(
+                "a3",
+                "A3",
+                "waiting",
+                "rg",
+                [Hold("batch", "gated:rg")],
+                steps={"g1": "succeeded"},
+            )
+        ],
+    )
+    assert db.suspend(run_back.run, "rg", [], [], "waiting_batch")
+    AppReviewGates(db).add(
+        ReviewGate(
+            id="G3",
+            profile="main",
+            run_id=run_back.run,
+            step_id="g1",
+            albums=gate_album("a3"),
+            state="continued",
+            created_at=T0,
+        )
+    )
+    clock.t += 59
+    r = await post(api, f"/api/runs/{run_back.run}/lanes/a3/back", {"to_step": "g1"})
+    assert r.status_code == 200, r.text
+    assert batches.last_change.get("main") == clock.t
+    assert "other" not in batches.last_change
+
+    # 4. Lane retry / reopen (POST /api/runs/{run_id}/lanes/{key}/retry)
+    run_retry = db.submit("main", {"source": WF, "vars": {}}, workflow="tagging")
+    while (c := db.claim_next("main")) is not None and c.run_id != run_retry.run:
+        pass
+    AppLanes(db).save(
+        run_retry.run,
+        [Lane("a4", "A4", "failed", None, [], steps={"early": "failed"})],
+    )
+    assert db.finish(run_retry.run, "failed", "boom")
+    clock.t += 59
+    r = await post(api, f"/api/runs/{run_retry.run}/lanes/a4/retry", {})
+    assert r.status_code == 202, r.text
+    assert batches.last_change.get("main") == clock.t
+    assert "other" not in batches.last_change
