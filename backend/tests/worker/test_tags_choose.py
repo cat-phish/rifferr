@@ -590,19 +590,29 @@ def test_TAGS_CHOOSE_1_parameter_validation(params: dict[str, Any], problem: str
 async def test_SEARCH_LINKS_4_step_names_list_and_review_keeps_artist(h: ChooseHarness) -> None:
     split_album(h)
     review = await waiting(h, kind(", search_links: artist"))
-    assert (review.link_list, review.artist) == ("artist", "A & B")
+    assert (review.link_lists, review.artist) == (["artist"], "A & B")
 
 
 async def test_SEARCH_LINKS_4_no_list_by_default_and_artist_falls_back(h: ChooseHarness) -> None:
     h.album_with("S", [{"title": "a", "artist": "A"}], artist="Solo", albumartist="")
     review = await waiting(h, kind())
-    assert (review.link_list, review.artist) == (None, "Solo")
+    assert (review.link_lists, review.artist) == ([], "Solo")
 
 
 async def test_SEARCH_LINKS_5_unknown_list_warns_and_still_asks(h: ChooseHarness) -> None:
     split_album(h)
     review = await waiting(h, kind(", search_links: nope"))
-    assert review.link_list == "nope"
+    assert review.link_lists == ["nope"]
     (line,) = [x for x in h.logs() if "nope" in x]
     assert line.startswith("warning:")
     assert "artist" in line
+
+
+async def test_REVIEW_POLISH_3_each_missing_list_warns_and_the_rest_stay(h: ChooseHarness) -> None:
+    split_album(h)
+    review = await waiting(h, kind(", search_links: [nope, artist, gone]"))
+    assert review.link_lists == ["nope", "artist", "gone"]
+    warned = [x for x in h.logs() if x.startswith("warning: search_links")]
+    assert len(warned) == 2
+    assert "'nope'" in warned[0]
+    assert "'gone'" in warned[1]

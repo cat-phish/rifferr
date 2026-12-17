@@ -226,12 +226,17 @@ test("TAGS_CHOOSE_6 skip, and errors show", async () => {
 test("SEARCH_LINKS_4 the card links search the artist, opening a new tab", async () => {
   setup(
     review({
-      link_list: "artist",
+      link_lists: ["artist"],
       artist: "GBH",
       album: "Punk Junkies",
-      search_links: [
-        { name: "Discogs", url: "https://www.discogs.com/search/?q={artist}&type=artist" },
-        { name: "Mix", url: "https://x.example/?q={query}&c={catalognum}" },
+      search_link_groups: [
+        {
+          name: "artist",
+          links: [
+            { name: "Discogs", url: "https://www.discogs.com/search/?q={artist}&type=artist" },
+            { name: "Mix", url: "https://x.example/?q={query}&c={catalognum}" },
+          ],
+        },
       ],
     }),
   );
@@ -243,6 +248,35 @@ test("SEARCH_LINKS_4 the card links search the artist, opening a new tab", async
   expect(discogs).toHaveAttribute("target", "_blank");
   expect(discogs).toHaveAttribute("rel", "noopener noreferrer");
   expect(mix).toHaveAttribute("href", "https://x.example/?q=GBH%20Punk%20Junkies&c=");
+});
+
+test("REVIEW_POLISH_4 each link list gets its own labelled row", async () => {
+  const discogs = (url: string) => [{ name: "Discogs", url }];
+  setup(
+    review({
+      link_lists: ["artist", "release"],
+      artist: "GBH",
+      album: "Punk Junkies",
+      search_link_groups: [
+        { name: "artist", links: discogs("https://d.example/artist?q={artist}") },
+        { name: "release", links: discogs("https://d.example/release?q={query}") },
+      ],
+    }),
+  );
+  renderApp("/review?profile=main");
+  const card = await screen.findByTestId("choice-review");
+  const rows = within(card).getAllByTestId("search-links");
+  expect(rows.map((r) => r.textContent)).toEqual([
+    "Artist:Search Discogs",
+    "Release:Search Discogs",
+  ]);
+  const hrefs = within(card)
+    .getAllByTestId("search-link")
+    .map((a) => a.getAttribute("href"));
+  expect(hrefs).toEqual([
+    "https://d.example/artist?q=GBH",
+    "https://d.example/release?q=GBH%20Punk%20Junkies",
+  ]);
 });
 
 test("SEARCH_LINKS_4 no links without a list", async () => {

@@ -293,7 +293,7 @@ class ChoiceRequest:
     matched_facts: list[str] = field(default_factory=list[str])
     tracks: int = 0  # CHOICE-SCOPE-5
     artist: str | None = None
-    link_list: str | None = None
+    link_lists: list[str] = field(default_factory=list[str])  # REVIEW-POLISH-3
     remember: RememberSettings | None = None  # F-CHOICE-MEMORY CHOICE-MEMORY-3
     group_default: bool = False  # CHOICE-MEMORY-9
     variant_field: str | None = None  # F-ARTIST-VARIANTS

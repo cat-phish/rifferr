@@ -20,7 +20,7 @@ import { display, type FieldValue, show } from "../lib/grid";
 import { AI_PREFIX, AISuggestionsSection } from "./AISuggestions";
 import { jobOf, useMarkDecided } from "./Decided";
 import { NoteField } from "./NoteField";
-import { SearchLinks } from "./SearchLinks";
+import { SearchLinkGroups } from "./SearchLinks";
 import { VariantDetails, pairKey } from "./VariantDetails";
 
 const CUSTOM = "custom";
@@ -140,7 +140,7 @@ export function ChoiceReviewView({ review }: { review: ChoiceReview }) {
     <Stack gap="sm" data-testid="choice-review">
       <Text size="sm">{review.label}</Text>
       {review.message && <Text size="sm">{review.message}</Text>}
-      <SearchLinks links={review.search_links} query={choiceLinkQuery(review)} />
+      <SearchLinkGroups groups={review.search_link_groups} query={choiceLinkQuery(review)} />
       {shown.length > 0 && (
         <Table withRowBorders={false} verticalSpacing={2} data-testid="choice-shown">
           <Table.Tbody>

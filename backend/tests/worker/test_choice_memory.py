@@ -110,9 +110,10 @@ def test_CHOICE_MEMORY_3_the_file_stays_under_rules() -> None:
     base = {"options_from": "g.yaml", "rank_by": "subgenres", "custom": ["genres"]}
     with pytest.raises(ValidationError):
         TagsChooseParams.model_validate(base | {"remember": {"file": "../x.yaml"}})
-    params = TagsChooseParams.model_validate(base | {"remember": {"file": "m.yaml"}})
+    grouped = base | {"group_by": "albumartist", "remember": {"file": "m.yaml"}}
+    params = TagsChooseParams.model_validate(grouped)
     assert params.remember is not None
-    assert params.remember.by is None  # group_by, albumartist by default
+    assert params.remember.by is None  # falls back to group_by
 
 
 async def test_CHOICE_MEMORY_4_a_choice_is_counted_and_moved_last(h: ChooseHarness) -> None:
@@ -276,7 +277,7 @@ def test_CHOICE_MEMORY_8a_the_prompt_lists_earlier_choices() -> None:
 
 async def test_CHOICE_MEMORY_9_the_review_carries_the_grouping_default(h: ChooseHarness) -> None:
     album(h, [], "Punk")
-    review = await waiting(h, bucket(", group_default: true"))
+    review = await waiting(h, bucket(", group_by: albumartist, group_default: true"))
     assert review.group_default
 
 

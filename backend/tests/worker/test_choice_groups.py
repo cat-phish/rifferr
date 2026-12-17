@@ -46,7 +46,7 @@ async def waiting_all(h: ChooseHarness, source: str, count: int) -> list[Any]:
 
 async def test_CHOICE_GROUPS_1_group_value_is_stored_with_the_review(h: ChooseHarness) -> None:
     genre_albums(h, ("A", "Bad Religion", ["Punk"]), ("B", "", ["Techno"]))
-    a, b = await waiting_all(h, bucket(), 2)
+    a, b = await waiting_all(h, bucket(", group_by: albumartist"), 2)
     assert (a.group_by, a.group_value, a.album) == ("albumartist", "Bad Religion", "A")
     assert b.group_value is None  # empty forms its own group (CHOICE-GROUPS-3)
 
@@ -60,9 +60,13 @@ async def test_CHOICE_GROUPS_1_group_by_another_field(h: ChooseHarness) -> None:
     assert (review.group_by, review.group_value) == ("label", "Epitaph")
 
 
-def test_CHOICE_GROUPS_1_group_by_defaults_to_albumartist() -> None:
-    p = TagsChooseParams.model_validate({"custom": ["genres"]})
-    assert p.group_by == "albumartist"
+async def test_REVIEW_POLISH_1_no_group_by_stores_none(h: ChooseHarness) -> None:
+    genre_albums(h, ("A", "Bad Religion", ["Punk"]))
+    (review,) = await waiting_all(h, bucket(), 1)
+    assert (review.group_by, review.group_value) == (None, None)
+
+
+def test_CHOICE_GROUPS_1_group_by_another_field_param() -> None:
     assert TagsChooseParams.model_validate(
         {"custom": ["genres"], "group_by": "label"}
     ).group_by == ("label")
@@ -88,7 +92,7 @@ async def test_CHOICE_GROUPS_15_a_step_query_stores_unmatched_albums_ungrouped(
     h: ChooseHarness,
 ) -> None:
     kinds(h)
-    a, b = await waiting_all(h, bucket(", group_when: '^albumkind::.'"), 2)
+    a, b = await waiting_all(h, bucket(", group_by: albumartist, group_when: '^albumkind::.'"), 2)
     assert (a.grouped, a.group_value) == (False, "Collaboration")
     assert b.grouped is True
 

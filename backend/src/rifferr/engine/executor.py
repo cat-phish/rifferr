@@ -808,7 +808,7 @@ class Engine:
             matched_facts=list(request.matched_facts),
             tracks=request.tracks,
             artist=request.artist,
-            link_list=request.link_list,
+            link_lists=list(request.link_lists),
             remember=request.remember,
             group_default=request.group_default,
             variant_field=request.variant_field,

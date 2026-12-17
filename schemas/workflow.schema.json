@@ -2885,10 +2885,17 @@
           "type": "array"
         },
         "group_by": {
-          "default": "albumartist",
-          "description": "Album field the review queue can group these reviews by (CHOICE-GROUPS-1)",
-          "title": "Group By",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Album field the review queue can group these reviews by (CHOICE-GROUPS-1, REVIEW-POLISH-1); unset: no grouping",
+          "title": "Group By"
         },
         "group_default": {
           "default": false,
@@ -3062,11 +3069,19 @@
               "type": "string"
             },
             {
+              "items": {
+                "pattern": "^[a-z][a-z0-9_-]{0,39}$",
+                "type": "string"
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            {
               "type": "null"
             }
           ],
           "default": null,
-          "description": "A list of the profile's choices.search_links shown as search buttons on each card (SEARCH-LINKS-4); unset: none",
+          "description": "One or more lists of the profile's choices.search_links shown as search buttons on each card (SEARCH-LINKS-4, REVIEW-POLISH-3); unset: none",
           "title": "Search Links"
         },
         "show": {

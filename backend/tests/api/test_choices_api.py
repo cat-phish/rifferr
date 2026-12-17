@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from rifferr.appdb import AppChoiceReviews, AppDB
 from rifferr.core.changeset import TargetRef
 from rifferr.core.choices import ChoiceOffer, ChoicePreview, ChoiceReview, CustomField
@@ -95,7 +97,7 @@ async def test_SEARCH_LINKS_6_routes_fill_links_from_the_profile_now(api: Api) -
     run_id = waiting_run(api.state.db, holds=[]).run
     store = AppChoiceReviews(api.state.db)
 
-    def add(review_id: str, link_list: str | None = None, artist: str | None = None) -> None:
+    def add(review_id: str, link_lists: list[str] | None = None, artist: str | None = None) -> None:
         store.add(
             ChoiceReview(
                 id=review_id,
@@ -106,24 +108,56 @@ async def test_SEARCH_LINKS_6_routes_fill_links_from_the_profile_now(api: Api) -
                 label="A - B",
                 options=[],
                 created_at=T0,
-                link_list=link_list,
+                link_lists=link_lists or [],
                 artist=artist,
             )
         )
 
-    add("c1", link_list="artist", artist="A")
-    add("c2", link_list="gone")
+    def names(review: Any) -> list[list[str]]:
+        return [[x["name"] for x in g["links"]] for g in review["search_link_groups"]]
+
+    add("c1", link_lists=["artist"], artist="A")
+    add("c2", link_lists=["gone"])
     add("c3")
     one = (await api.client.get("/api/choices/c1")).json()
-    assert [x["name"] for x in one["search_links"]] == ["Discogs", "RateYourMusic", "Last.fm"]
+    assert names(one) == [["Discogs", "RateYourMusic", "Last.fm"]]
     items = {i["id"]: i["choice_review"] for i in (await api.client.get("/api/review")).json()}
-    assert len(items["c1"]["search_links"]) == 3
-    assert items["c2"]["search_links"] == []
-    assert items["c3"]["search_links"] == []
+    assert len(names(items["c1"])[0]) == 3
+    assert items["c2"]["search_link_groups"] == []
+    assert items["c3"]["search_link_groups"] == []
     path = profile_dir(config_root(), "main") / "profile.yaml"
     path.write_text(
         path.read_text()
         + "choices:\n  search_links:\n    artist: [{name: X, url: 'https://x.example/{artist}'}]\n"
     )
     one = (await api.client.get("/api/choices/c1")).json()
-    assert [x["name"] for x in one["search_links"]] == ["X"]
+    assert names(one) == [["X"]]
+
+
+async def test_REVIEW_POLISH_4_lists_resolve_in_order_grouped_by_name(api: Api) -> None:
+    run_id = waiting_run(api.state.db, holds=[]).run
+    store = AppChoiceReviews(api.state.db)
+    review = ChoiceReview(
+        id="c1",
+        profile="main",
+        run_id=run_id,
+        step_id="s",
+        album_id="a1",
+        label="A - B",
+        options=[],
+        created_at=T0,
+        link_lists=["release", "gone", "artist"],
+    )
+    store.add(review)
+    groups = (await api.client.get("/api/choices/c1")).json()["search_link_groups"]
+    assert [g["name"] for g in groups] == ["release", "artist"]
+    discogs = [link["url"] for g in groups for link in g["links"] if link["name"] == "Discogs"]
+    assert len(set(discogs)) == 2
+
+
+def test_REVIEW_POLISH_4_a_stored_single_link_list_still_loads() -> None:
+    old = {"id": "c1", "profile": "main", "run_id": "r", "step_id": "s", "album_id": "a1"}
+    old |= {"label": "A", "options": [], "created_at": T0.isoformat()}
+    old |= {"link_list": "artist", "search_links": []}
+    assert ChoiceReview.model_validate(old).link_lists == ["artist"]
+    assert ChoiceReview.model_validate({**old, "link_list": None}).link_lists == []
