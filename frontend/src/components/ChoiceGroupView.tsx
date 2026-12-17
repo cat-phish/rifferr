@@ -27,7 +27,7 @@ import { hint, OptionScope } from "./ChoiceReviewView";
 import { DecidedContext } from "./Decided";
 import { NoteField } from "./NoteField";
 import { ReviewPlayer } from "./ReviewPlayer";
-import { SearchLinks } from "./SearchLinks";
+import { SearchLinkGroups } from "./SearchLinks";
 import { VariantDetails } from "./VariantDetails";
 
 const CUSTOM = "custom";
@@ -105,16 +105,23 @@ const AI = "ai:";
 
 type Decision = "choose" | "skip" | "reject";
 
-/** A group card's search links: only when every review has the same list and artist,
- * filled from that artist alone (SEARCH-LINKS-7). */
+/** A group card's search links: only when every review has the same lists and artist,
+ * filled from that artist alone, so lists searching one album (`{album}`, `{query}`) are
+ * left out (SEARCH-LINKS-7, REVIEW-POLISH-4). */
 export function groupLinks(reviews: readonly ChoiceReview[]): {
-  links: ChoiceReview["search_links"];
+  groups: ChoiceReview["search_link_groups"];
   query: SearchLinkQuery;
 } | null {
   const first = reviews[0];
-  if (!first?.link_list || !first.artist || !first.search_links?.length) return null;
-  const same = reviews.every((r) => r.link_list === first.link_list && r.artist === first.artist);
-  return same ? { links: first.search_links, query: { artist: first.artist, album: "" } } : null;
+  if (!first?.link_lists?.length || !first.artist) return null;
+  const names = first.link_lists.join("\n");
+  const same = reviews.every(
+    (r) => r.link_lists?.join("\n") === names && r.artist === first.artist,
+  );
+  const groups = (first.search_link_groups ?? []).filter(
+    (g) => !g.links.some((l) => l.url.includes("{album}") || l.url.includes("{query}")),
+  );
+  return same && groups.length > 0 ? { groups, query: { artist: first.artist, album: "" } } : null;
 }
 
 /** A whole group decided at once (CHOICE-GROUPS-4 to -7, -9, -10): the albums with a box
@@ -282,7 +289,7 @@ export function ChoiceGroupCard({
               .join(", ")}
           </Alert>
         )}
-        {links && <SearchLinks links={links.links} query={links.query} />}
+        {links && <SearchLinkGroups groups={links.groups} query={links.query} />}
         <Table withRowBorders verticalSpacing={4} data-testid="choice-group-albums">
           <Table.Tbody>
             {group.items.map((item) => {

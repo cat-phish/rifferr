@@ -17,10 +17,10 @@ from pydantic_core import PydanticCustomError
 
 from rifferr.core.ai import AISettings
 from rifferr.core.changeset import FieldName
-from rifferr.core.choices import ChoiceSettings
 from rifferr.core.covers import CoverSettings
 from rifferr.core.duration import Duration
 from rifferr.core.notify import NotifySettings
+from rifferr.core.search_links import ChoiceSettings
 from rifferr.core.workflow import VarDecl, substitute
 from rifferr.core.workflow.errors import ValidationError
 from rifferr.core.workflow.interpolation import InterpolationError

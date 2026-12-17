@@ -22,7 +22,6 @@ from typing import Any, Protocol, Self
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from rifferr.core.ai import AISettings
-from rifferr.core.choices import LinkList, LinkListName, builtin_link_lists
 from rifferr.core.covers import SearchLink
 from rifferr.core.profile import (
     LibraryCommand,
@@ -32,6 +31,7 @@ from rifferr.core.profile import (
     ScriptSettings,
     parse_profile,
 )
+from rifferr.core.search_links import LinkList, LinkListName, builtin_link_lists
 from rifferr.profile_store import (
     PROFILE_FILE,
     ProfileChanged,

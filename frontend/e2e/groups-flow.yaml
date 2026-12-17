@@ -18,6 +18,7 @@ steps:
     uses: tags.choose
     with:
       show: [album]
+      group_by: albumartist
       options:
         - label: Punk
           suggest: { when: "albumartist:Group" }

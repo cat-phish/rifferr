@@ -3353,10 +3353,10 @@ export interface components {
              */
             learned?: string | null;
             /**
-             * Link List
-             * @description The step's with.search_links list name (SEARCH-LINKS-4)
+             * Link Lists
+             * @description The step's with.search_links list names, in order (REVIEW-POLISH-3)
              */
-            link_list?: string | null;
+            link_lists?: string[];
             /**
              * Matched All
              * @description Every track matched
@@ -3402,10 +3402,10 @@ export interface components {
             /** Run Id */
             run_id: string;
             /**
-             * Search Links
-             * @description link_list's entries, filled from the profile when served (SEARCH-LINKS-6)
+             * Search Link Groups
+             * @description link_lists' entries, one group per list the profile has, filled when served (SEARCH-LINKS-6, REVIEW-POLISH-4)
              */
-            search_links?: components["schemas"]["SearchLink"][];
+            search_link_groups?: components["schemas"]["SearchLinkGroup"][];
             /** Shown */
             shown?: {
                 [key: string]: boolean | number | string | string[] | null;
@@ -6799,6 +6799,16 @@ export interface components {
              * @description http(s) URL; {artist}, {album}, {year}, {catalognum}, {barcode} and {query} are filled in, percent-encoded
              */
             url: string;
+        };
+        /**
+         * SearchLinkGroup
+         * @description One named list of search links on a choice card (REVIEW-POLISH-4).
+         */
+        SearchLinkGroup: {
+            /** Links */
+            links: components["schemas"]["SearchLink"][];
+            /** Name */
+            name: string;
         };
         /** SectionInfo */
         SectionInfo: {

@@ -165,6 +165,8 @@ steps:
             - copy: { from: albumartist, to: albumartists }
             - split: { field: albumartists, by_joiners: true }
       custom: [albumartists]
+      # "Group by albumartist" is offered on the review tab, off until switched on.
+      group_by: albumartist
   # Variant spellings of an artist (author, 2026-12-04): "Merle Haggard and The Strangers"
   # next to "Merle Haggard & The Strangers" in the library splits the discography into
   # two folders. Every album whose album artist (or track artist) has another spelling in
@@ -183,6 +185,7 @@ steps:
       move_with: final-move
       show: [albumartist, albumartist_sort, mb_albumartistid, artist]
       custom: [albumartist]
+      group_by: albumartist
   # Checklist lines 7, 9, 10, 18, second question: every album with several album artists
   # and every soundtrack or compilation waits in the review queue for its kind (author,
   # 2026-11-23). The likely one is preselected:
@@ -337,10 +340,11 @@ steps:
       remember:
         file: artist-genres.yaml
         by: albumartist
-      # Search buttons on each card for the artist: the profile's `artist` list of
-      # choices.search_links (Discogs, RateYourMusic, Last.fm unless you change it in
-      # Settings, F-SEARCH-LINKS).
-      search_links: artist
+      # Search buttons on each card, one row per list of the profile's
+      # choices.search_links (edit them in Settings, F-SEARCH-LINKS): `artist` (Discogs,
+      # RateYourMusic, Last.fm) and `release`. On a group card only `artist` shows, as
+      # `release` searches for one album.
+      search_links: [artist, release]
   # Holiday albums: deciding a whole artist at once would put a seasonal album into the
   # artist's usual bucket. An album whose name or any track title has a holiday keyword
   # waits here, with the matching tracks listed; picking the holiday replaces the bucket
@@ -365,6 +369,7 @@ steps:
           suggest: { when: "rf_christmas_hits:1.. , rf_halloween_hits:1.." }
           actions: []
       custom: [genres]
+      group_by: albumartist
   - id: vinyl
     uses: tags.choose
     with:
@@ -386,6 +391,7 @@ steps:
             - when: "^album::[(]Vinyl[)]$"
               set: { album: "$album (Vinyl)" }
       custom: [album]
+      search_links: [artist, release]
   # Checklist line 6, album art: albums without art get a cover from the providers in
   # the profile's `covers` settings (Cover Art Archive, local images, iTunes and Deezer
   # by default). Every such album waits in the review queue with the ranked covers, best

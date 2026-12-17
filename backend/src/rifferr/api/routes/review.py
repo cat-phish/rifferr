@@ -77,12 +77,12 @@ from rifferr.appdb import (
 )
 from rifferr.core.changeset import ChangeSet, ChangeSetState
 from rifferr.core.choices import CUSTOM, ChoiceReview
-from rifferr.core.covers import SearchLink
 from rifferr.core.files import CleanupDecision
 from rifferr.core.imports import ImportDecision
 from rifferr.core.moves import MoveConflict
 from rifferr.core.profile import ProfileLoadError
 from rifferr.core.review import ReviewGate
+from rifferr.core.search_links import ChoiceSettings
 from rifferr.engine.changesets import StoredChangeSet, TrackList
 from rifferr.engine.choices import ChoiceDecisionError
 from rifferr.profile_store import ProfileError, load_profile
@@ -260,7 +260,7 @@ async def review_queue(
                 cover_review=cover,
             )
         )
-    links: dict[tuple[str, str], list[SearchLink]] = {}
+    links: dict[str, ChoiceSettings | None] = {}
     for choice in AppChoiceReviews(state.db).pending(profile=profile, run_id=run):
         choice = with_search_links(state, choice, links)
         items.append(
@@ -615,20 +615,20 @@ async def get_choice(review_id: str, state: State) -> ChoiceReview:
 
 
 def with_search_links(
-    state: ServerState, review: ChoiceReview, cache: dict[tuple[str, str], list[SearchLink]]
+    state: ServerState, review: ChoiceReview, cache: dict[str, ChoiceSettings | None]
 ) -> ChoiceReview:
-    """The review with its step's link list as the profile has it now (SEARCH-LINKS-6). A
-    list gone since, or a profile that no longer loads, serves no links."""
-    if review.link_list is None:
+    """The review with its step's link lists as the profile has them now (SEARCH-LINKS-6,
+    REVIEW-POLISH-4). A list gone since, or a profile that no longer loads, is left out."""
+    if not review.link_lists:
         return review
-    key = (review.profile, review.link_list)
-    if key not in cache:
+    if review.profile not in cache:
         try:
-            p = load_profile(state.config_root, review.profile)
-            cache[key] = p.choices.link_list(review.link_list) or []
+            cache[review.profile] = load_profile(state.config_root, review.profile).choices
         except (ProfileError, ProfileLoadError):
-            cache[key] = []
-    return review.model_copy(update={"search_links": cache[key]})
+            cache[review.profile] = None
+    lists = cache[review.profile]
+    groups = lists.link_groups(review.link_lists) if lists else []
+    return review.model_copy(update={"search_link_groups": groups})
 
 
 @router.post(

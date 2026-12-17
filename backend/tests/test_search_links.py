@@ -7,8 +7,8 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from rifferr.core.choices import ChoiceSettings, builtin_link_lists
 from rifferr.core.profile import ProfileLoadError
+from rifferr.core.search_links import ChoiceSettings, builtin_link_lists
 from rifferr.profile_store import create_profile, load_profile
 from rifferr.settings import SECTIONS, SearchLinksSettings, file_hash, save_section
 

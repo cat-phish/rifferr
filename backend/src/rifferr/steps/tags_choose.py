@@ -14,7 +14,7 @@ from collections import deque
 from collections.abc import Callable, Coroutine, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator, model_validator
 
@@ -34,14 +34,12 @@ from rifferr.core.changeset import (
 )
 from rifferr.core.choices import (
     CUSTOM,
-    LINK_LIST_PATTERN,
     SUGGEST_TASK,
     ChoiceAI,
     ChoiceAISuggestion,
     ChoiceOffer,
     ChoicePreview,
     ChoiceReview,
-    ChoiceSettings,
     ChoiceSuggestInput,
     CustomField,
     CustomKind,
@@ -54,6 +52,7 @@ from rifferr.core.choices import (
 )
 from rifferr.core.facts import referenced
 from rifferr.core.moves import MoveSettings
+from rifferr.core.search_links import ChoiceSettings, LinkListName, link_names
 from rifferr.core.snapshot import AlbumSnapshot, FieldValue, label
 from rifferr.core.workflow.template_fields import TEMPLATE_EXTRA
 from rifferr.core.workflow.validation import ALBUM_FACTS_REF
@@ -212,9 +211,10 @@ class TagsChooseParams(BaseModel):
     ai: ChoiceAIParams | None = Field(
         default=None, description="Offer AI suggestions on the review (F-AI-SUGGEST)"
     )
-    group_by: FieldName = Field(
-        default="albumartist",
-        description="Album field the review queue can group these reviews by (CHOICE-GROUPS-1)",
+    group_by: FieldName | None = Field(
+        default=None,
+        description="Album field the review queue can group these reviews by (CHOICE-GROUPS-1, "
+        "REVIEW-POLISH-1); unset: no grouping",
     )
     group_when: str | None = Field(
         default=None,
@@ -226,11 +226,10 @@ class TagsChooseParams(BaseModel):
         description="List the album's tracks a query or named facts match (CHOICE-GROUPS-12)",
         json_schema_extra={"x-rifferr-ref": ALBUM_FACTS_REF},
     )
-    search_links: str | None = Field(
+    search_links: LinkListName | Annotated[list[LinkListName], Field(min_length=1)] | None = Field(
         default=None,
-        pattern=LINK_LIST_PATTERN,
-        description="A list of the profile's choices.search_links shown as search buttons on "
-        "each card (SEARCH-LINKS-4); unset: none",
+        description="One or more lists of the profile's choices.search_links shown as "
+        "search buttons on each card (SEARCH-LINKS-4, REVIEW-POLISH-3); unset: none",
     )
     offer_unchanged: bool = Field(
         default=False,
@@ -297,6 +296,10 @@ class TagsChooseParams(BaseModel):
             raise ValueError("option labels must be unique")
         if self.known_name_option is not None and self.known_name is None:
             raise ValueError("known_name_option needs known_name")
+        if self.group_default and self.group_by is None:  # REVIEW-POLISH-1
+            raise ValueError("group_default needs group_by")
+        if self.remember is not None and self.remember.by is None and self.group_by is None:
+            raise ValueError("remember needs by when group_by is unset")
         if self.ai is not None and self.when_single == "auto":  # AI-SUGGEST-15
             raise ValueError(
                 "ai can't be combined with when_single: auto; AI suggestions always wait "
@@ -535,14 +538,9 @@ class TagsChooseStep:
                 raise StepFailure(str(exc)) from None
             if params.learn and rules.target is None:
                 raise StepFailure(f"rules file {params.options_from}: learn needs a target")
-        if params.search_links is not None:
-            lists = ctx.profile_settings.choices if ctx.profile_settings else ChoiceSettings()
-            if lists.link_list(params.search_links) is None:
-                ctx.log(
-                    f"warning: search_links: the profile has no list '{params.search_links}' "
-                    f"in choices.search_links (it has: {', '.join(sorted(lists.link_lists()))}); "
-                    "the cards show no search links"
-                )
+        lists = ctx.profile_settings.choices if ctx.profile_settings else ChoiceSettings()
+        for warning in lists.missing_list_warnings(link_names(params.search_links)):
+            ctx.log(warning)
         memory: dict[str, Counts] | None = None
         if params.remember is not None:  # CHOICE-MEMORY-3, read once per step
             if ctx.profile_dir is None:
@@ -853,13 +851,13 @@ class TagsChooseStep:
                     ai_input=ai_input,
                     ai=ai,
                     group_by=params.group_by,
-                    group_value=_group_value(album.fields.get(params.group_by)),
+                    group_value=_group_value(album.fields.get(params.group_by or "")),
                     grouped=grouped,
                     album=_text(album.fields.get("album")),
                     year=_year(album.fields.get("year")),
                     artist=_text(album.fields.get("albumartist"))
                     or _text(album.fields.get("artist")),
-                    link_list=params.search_links,
+                    link_lists=link_names(params.search_links),
                     matched_tracks=matched.tracks,
                     matched_more=matched.more,
                     matched_all=matched.all,
@@ -931,7 +929,7 @@ def _remember(
     spec = params.remember
     if spec is None or memory is None:
         return None
-    by = spec.by or params.group_by
+    by = spec.by or params.group_by or ""  # one is set (REVIEW-POLISH-1)
     value = _group_value(album.fields.get(by))
     when = spec.when if spec.when is not None else group_when
     if value is None or (when is not None and not _matches(backend, when, album, extra_known)):

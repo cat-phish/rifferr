@@ -2491,17 +2491,13 @@
             "description": "What the decision added to a rules file (TAGS-CHOOSE-10, -13)",
             "title": "Learned"
           },
-          "link_list": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The step's with.search_links list name (SEARCH-LINKS-4)",
-            "title": "Link List"
+          "link_lists": {
+            "description": "The step's with.search_links list names, in order (REVIEW-POLISH-3)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Link Lists",
+            "type": "array"
           },
           "matched_all": {
             "default": false,
@@ -2599,12 +2595,12 @@
             "title": "Run Id",
             "type": "string"
           },
-          "search_links": {
-            "description": "link_list's entries, filled from the profile when served (SEARCH-LINKS-6)",
+          "search_link_groups": {
+            "description": "link_lists' entries, one group per list the profile has, filled when served (SEARCH-LINKS-6, REVIEW-POLISH-4)",
             "items": {
-              "$ref": "#/components/schemas/SearchLink"
+              "$ref": "#/components/schemas/SearchLinkGroup"
             },
-            "title": "Search Links",
+            "title": "Search Link Groups",
             "type": "array"
           },
           "shown": {
@@ -10834,6 +10830,29 @@
           "url"
         ],
         "title": "SearchLink",
+        "type": "object"
+      },
+      "SearchLinkGroup": {
+        "additionalProperties": false,
+        "description": "One named list of search links on a choice card (REVIEW-POLISH-4).",
+        "properties": {
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/SearchLink"
+            },
+            "title": "Links",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "links"
+        ],
+        "title": "SearchLinkGroup",
         "type": "object"
       },
       "SectionInfo": {

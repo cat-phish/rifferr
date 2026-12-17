@@ -494,15 +494,38 @@ test("CHOICE_GROUPS_9 a review that arrives later joins unticked, marked new", a
   expect(posted(calls)[0]).toMatchObject({ ids: ["c1", "c2"], decision: "skip" });
 });
 
-test("SEARCH_LINKS_7 a group card links only when list and artist agree", () => {
-  const links = [{ name: "Discogs", url: "https://www.discogs.com/search/?q={artist}" }];
-  const on = { link_list: "artist", artist: "Bad Religion", search_links: links };
+test("SEARCH_LINKS_7 REVIEW_POLISH_4 a group card links only when lists and artist agree", () => {
+  const artist = {
+    name: "artist",
+    links: [{ name: "Discogs", url: "https://d.example/?q={artist}" }],
+  };
+  const release = {
+    name: "release",
+    links: [{ name: "Discogs", url: "https://d.example/?q={query}" }],
+  };
+  const on = {
+    link_lists: ["artist", "release"],
+    artist: "Bad Religion",
+    search_link_groups: [artist, release],
+  };
   const a = review("c1", "Bad Religion", [offer("o0", "Punk")], on);
   const b = review("c2", "Bad Religion", [offer("o0", "Punk")], on);
-  expect(groupLinks([a, b])).toEqual({ links, query: { artist: "Bad Religion", album: "" } });
+  // release searches one album ({query}), so only artist shows on the group card.
+  expect(groupLinks([a, b])).toEqual({
+    groups: [artist],
+    query: { artist: "Bad Religion", album: "" },
+  });
   expect(groupLinks([a, { ...b, artist: "Other" }])).toBeNull();
-  expect(groupLinks([a, { ...b, link_list: "labels" }])).toBeNull();
-  expect(groupLinks([{ ...a, link_list: null }])).toBeNull();
+  expect(groupLinks([a, { ...b, link_lists: ["artist"] }])).toBeNull();
+  expect(groupLinks([{ ...a, link_lists: [] }])).toBeNull();
+  expect(groupLinks([{ ...a, search_link_groups: [release] }])).toBeNull();
+});
+
+test("REVIEW_POLISH_1 a step without group_by shows no group switch", async () => {
+  setup(THREE.map((r) => ({ ...r, group_by: null, group_value: null })));
+  renderApp("/review?profile=main");
+  expect(await screen.findAllByTestId("choice-review")).toHaveLength(4);
+  expect(screen.queryByRole("switch", { name: /Group by/ })).toBeNull();
 });
 
 test("CHOICE_GROUPS_14 an album suggesting something else than the group is flagged", async () => {

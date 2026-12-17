@@ -19,6 +19,7 @@ steps:
     with:
       show: [album]
       offer_unchanged: true
+      group_by: albumartist
       group_default: true
       remember: { file: memory-flow.yaml, by: albumartist }
       options:
