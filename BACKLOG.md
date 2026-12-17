@@ -140,7 +140,7 @@ are **not** part of the current task. Append here instead of acting on them.
 - B-211 [debt] (2026-12-16, from slop-audit) Preserve successful album history in a partially failed pass at backend/src/rifferr/engine/executor.py:631. Assert both lane histories after a batch retry.
 - B-212 [debt] (2026-12-16, from slop-audit) Slice match spans by Unicode code point at frontend/src/components/ChoiceReviewView.tsx:464. Test a title with an emoji before the match.
 - B-213 [debt] (2026-12-16, from slop-audit) Remove route-to-route imports at backend/src/rifferr/api/routes/pipeline.py:24 by moving shared profile, expanded-workflow and failed-lane lookups into non-route API helpers.
-- B-214 [debt] (2026-12-17, from slop-audit) Sync M5 docs and spec interfaces: fix library URL and items.audio length in docs/specs/features/F-REVIEW-AUDIO.md:25,:79, batch payload/response shape in docs/specs/features/F-BATCH-STEPS.md:178,:182, stale "not built yet" text in docs/glossary.md:14 and docs/CHANGELOG.md:7 (plus trailing space on :8), and tick F-CHOICE-SCOPE / F-REVIEW-AUDIO in docs/roadmap.md:237-239.
+- B-214 [debt] (2026-12-17, from slop-audit) Sync M5 docs and spec interfaces: fix library URL and items.audio length in docs/specs/features/F-REVIEW-AUDIO.md:25,:79, batch payload/response shape in docs/specs/features/F-BATCH-STEPS.md:178,:182, and stale "not built yet" text in docs/glossary.md:14 and docs/CHANGELOG.md:7 (plus trailing space on :8).
 
 ## Questions
 - B-038 [question] (2026-11-12, from S-REVIEW) Cancelling a waiting run sets its gates to `cancelled` (REVIEW-10) but emits no gate event, only `run.finished`. Should F-REVIEW-QUEUE get a `review.cancelled` event (or `review.resolved` with decision `cancelled`) so an open queue drops the gate live?

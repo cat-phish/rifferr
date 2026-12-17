@@ -234,9 +234,9 @@ frontend, Docker image with PUID/PGID).
   Implemented 2026-11-28.
 - [x] F-BATCH-STEPS: Drafted 2026-12-15, Approved 2026-12-15, Implemented 2026-12-16 (author's testing notes, ADR-001: ReplayGain once for
   albums from several runs, earliest-step-first job order).
-- [ ] F-CHOICE-SCOPE: Drafted 2026-12-15, Approved 2026-12-15 (holiday-check preselects by share of tracks; "no
+- [x] F-CHOICE-SCOPE: Drafted 2026-12-15, Approved 2026-12-15, Implemented 2026-12-15 (holiday-check preselects by share of tracks; "no
   change" options; match counts and highlights on choice cards).
-- [ ] F-REVIEW-AUDIO: Drafted 2026-12-15, Approved 2026-12-15 (play an album's tracks on its review card).
+- [x] F-REVIEW-AUDIO: Drafted 2026-12-15, Approved 2026-12-15, Implemented 2026-12-15 (play an album's tracks on its review card).
 - [x] S-LIBRARY-MOVE (ahead of the main order): Implemented 2026-11-18. Journaled
   rename, move and copy into the library; conflicts wait in review; undo restores moved files.
 

@@ -396,6 +396,37 @@ def lint_overview(cfg: Config, specs: list[Spec], errors: list[str]) -> None:
             )
 
 
+ROADMAP_ITEM_RE = re.compile(
+    r"^- \[(?P<box>[ xX])\] (?P<ids>[A-Z]-[A-Z0-9-]+(?:,\s*[A-Z]-[A-Z0-9-]+)*)\b"
+)
+
+
+def lint_roadmap(cfg: Config, specs: list[Spec], errors: list[str]) -> None:
+    roadmap_path = ROOT / "docs" / "roadmap.md"
+    if not roadmap_path.is_file():
+        return
+    rel = str(roadmap_path.relative_to(ROOT))
+    real_specs = {s.id: s for s in specs if s.path.name != cfg.overview_file and s.id}
+    done_statuses = ("Implemented", "Verified")
+    for lineno, line in enumerate(roadmap_path.read_text(encoding="utf-8").splitlines(), 1):
+        m = ROADMAP_ITEM_RE.match(line.strip())
+        if not m:
+            continue
+        ids = [part.strip() for part in m["ids"].split(",")]
+        known = [real_specs[sid] for sid in ids if sid in real_specs]
+        if len(known) != len(ids):
+            continue
+        ticked = m["box"].lower() == "x"
+        all_done = all(s.status in done_statuses for s in known)
+        if all_done and not ticked:
+            errors.append(
+                f"{rel}:{lineno}: {', '.join(ids)} is Implemented/Verified but unticked in roadmap"
+            )
+        elif ticked and not all_done:
+            pending = [f"{s.id} ({s.status})" for s in known if s.status not in done_statuses]
+            errors.append(f"{rel}:{lineno}: ticked in roadmap but still {', '.join(pending)}")
+
+
 def cmd_lint(cfg: Config, _args: argparse.Namespace) -> int:
     errors: list[str] = []
     specs = load_all(cfg)
@@ -418,6 +449,8 @@ def cmd_lint(cfg: Config, _args: argparse.Namespace) -> int:
                 errors.append(f"{s.rel}: behavior {bid} also defined in {other}")
     if cfg.check_overview and specs:
         lint_overview(cfg, specs, errors)
+    if specs:
+        lint_roadmap(cfg, specs, errors)
     backlog_count = lint_backlog(cfg, errors)
     if errors:
         for e in errors:

@@ -292,3 +292,34 @@ def test_SUBWORKFLOW_12_calls_keep_the_texts_read() -> None:
     calls = resolve_calls(wf, doc, stored_reader(texts))
     assert isinstance(calls, Calls)
     assert calls.texts() == texts
+
+
+def test_SUBWORKFLOW_expand_preserves_all_step_spec_fields() -> None:
+    """Every StepSpec field must be forwarded by calls._rewritten (catches dropped fields)."""
+    called = textwrap.dedent("""\
+        name: c
+        steps:
+          - id: s
+            uses: shell
+            name: Run tool
+            with: {run: [echo, ok]}
+            when: "genre:Rock"
+            apply: auto
+            on_error: continue
+            batch: {idle_after: 10s, chunk: 4}
+    """)
+    child_wf, _ = load_workflow(called, "c.yaml")
+    child = child_wf.steps[0]
+    missing_from_test = set(StepSpec.model_fields) - child.model_fields_set
+    assert not missing_from_test, (
+        f"New StepSpec field(s) {sorted(missing_from_test)} must be set in this test "
+        "and forwarded in core/workflow/calls.py:_rewritten"
+    )
+    wf, doc = load_workflow(call("{workflow: c.yaml}"), "inbox.yaml")
+    calls = resolve_calls(wf, doc, stored_reader({"c.yaml": called}), name="inbox.yaml")
+    got = expand(wf, calls).steps[0]
+    for field in StepSpec.model_fields:
+        expected = f"t/{child.id}" if field == "id" else getattr(child, field)
+        assert getattr(got, field) == expected, (
+            f"calls._rewritten dropped or altered StepSpec.{field}"
+        )

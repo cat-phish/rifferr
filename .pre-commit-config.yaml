@@ -46,5 +46,5 @@ repos:
         name: spec lint
         entry: python3 scripts/spec.py lint
         language: system
-        files: ^(docs/specs/.*\.md|BACKLOG\.md)$
+        files: ^(docs/specs/.*\.md|docs/roadmap\.md|BACKLOG\.md)$
         pass_filenames: false
