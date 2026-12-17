@@ -45,9 +45,12 @@ What is on `testing` and still needs trying on the test server before it goes to
 
 - [ ] New workflow: create one. The starter comment should point to `docs/specs/steps/`. (8d8e4fc, 2026-12-09)
 
-## 2026-12-16 — dev 4e956f4.. (batch steps)
+## 2026-12-17 — dev 0b1755e..b08c860
 
+- [ ] Choice scope, no-change options: open a `tags.choose` card with an `actions: []` option (such as `holiday-check` in `main.yaml`). It should offer "Not a holiday album" / "Changes nothing", show "Applies to the whole album (N tracks)" on album-changing options, and only preselect a holiday when at least half the tracks match. (1b59baa, 2026-12-15)
+- [ ] Choice scope, matching tracks: open a choice card with `show_tracks` enabled. It should say how many tracks match (e.g. "1 of 12 tracks match") and highlight the matched part of each track title. (d9aa1e7, 2026-12-15)
+- [ ] Review audio: on a choice card, group row, review gate, or library move card, press play. It should load tracks only when played, play one card at a time, support seek / "+30 s" / next / previous, skip missing files, and transcode unsupported formats (e.g. `.wma` on iPhone) via `ffmpeg`. (d698630..20d22df, 2026-12-15)
 - [ ] Batch steps: start two runs of `main.yaml` and decide both albums at `final-write`. Each album should wait at `replaygain`, and its run should show `waiting_batch` with no notification. (4e956f4, 2026-12-16)
-- [ ] Batch steps: on the Pipeline tab, the `replaygain` stage should say "Waiting for batch: replaygain, 2 albums, …". While a review item waits, it should say "runs after 5m with no changes". The Review page should show the same line. (2026-12-16)
+- [ ] Batch steps: on the Pipeline tab, the `replaygain` stage should say "Waiting for batch: replaygain, 2 albums, …". While a review item waits, it should say "runs after 5m with no changes". The Review page should show the same line. (7c3af7e, 2026-12-16)
 - [ ] Batch steps: press Run now. One `beet replaygain -a` call should cover both albums, each run's log should show it, and both albums should reach the `final-move` review. (63eff9b, 2026-12-16)
 - [ ] Batch steps: park an album, then leave the review queue alone for 5 minutes. The batch should start on its own. With the review queue empty, it should start at once. (3318d87, 2026-12-16)
