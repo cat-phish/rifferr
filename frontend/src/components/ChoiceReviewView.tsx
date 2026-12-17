@@ -142,20 +142,34 @@ export function ChoiceReviewView({ review }: { review: ChoiceReview }) {
       {review.message && <Text size="sm">{review.message}</Text>}
       <SearchLinkGroups groups={review.search_link_groups} query={choiceLinkQuery(review)} />
       {shown.length > 0 && (
-        <Table withRowBorders={false} verticalSpacing={2} data-testid="choice-shown">
+        <Table w="auto" withRowBorders verticalSpacing={2} data-testid="choice-shown">
           <Table.Tbody>
-            {shown.map(([field, value]) => (
-              <Table.Tr key={field}>
-                <Table.Td>
-                  <Text size="sm" c="dimmed" ff="monospace">
-                    {field}
-                  </Text>
-                </Table.Td>
-                <Table.Td>
-                  <Text size="sm">{display(value, review.shown_kinds?.[field])}</Text>
-                </Table.Td>
-              </Table.Tr>
-            ))}
+            {shown.map(([field, value]) => {
+              const matched = review.matched_shown?.includes(field) === true; // REVIEW-POLISH-7
+              return (
+                <Table.Tr
+                  key={field}
+                  data-matched={matched || undefined}
+                  bg={matched ? "var(--mantine-color-teal-light)" : undefined}
+                >
+                  <Table.Td>
+                    <Text size="sm" c="dimmed" ff="monospace">
+                      {field}
+                    </Text>
+                  </Table.Td>
+                  <Table.Td>
+                    <Group gap="xs" wrap="nowrap">
+                      <Text size="sm">{display(value, review.shown_kinds?.[field])}</Text>
+                      {matched && (
+                        <Badge size="xs" color="teal" variant="light">
+                          matched
+                        </Badge>
+                      )}
+                    </Group>
+                  </Table.Td>
+                </Table.Tr>
+              );
+            })}
           </Table.Tbody>
         </Table>
       )}

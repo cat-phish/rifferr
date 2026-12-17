@@ -806,6 +806,7 @@ class Engine:
             matched_more=request.matched_more,
             matched_all=request.matched_all,
             matched_facts=list(request.matched_facts),
+            matched_shown=list(request.matched_shown),
             tracks=request.tracks,
             artist=request.artist,
             link_lists=list(request.link_lists),

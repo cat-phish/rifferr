@@ -2519,6 +2519,14 @@
             "title": "Matched More",
             "type": "integer"
           },
+          "matched_shown": {
+            "description": "Shown fields the suggested option's suggest.when matched (REVIEW-POLISH-6)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Matched Shown",
+            "type": "array"
+          },
           "matched_tracks": {
             "description": "Tracks show_tracks matched, at most MATCHED_TRACKS_MAX (CHOICE-GROUPS-12)",
             "items": {

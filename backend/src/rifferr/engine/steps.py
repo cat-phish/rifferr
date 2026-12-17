@@ -291,6 +291,7 @@ class ChoiceRequest:
     matched_more: int = 0  # CHOICE-GROUPS-12
     matched_all: bool = False
     matched_facts: list[str] = field(default_factory=list[str])
+    matched_shown: list[str] = field(default_factory=list[str])  # REVIEW-POLISH-6
     tracks: int = 0  # CHOICE-SCOPE-5
     artist: str | None = None
     link_lists: list[str] = field(default_factory=list[str])  # REVIEW-POLISH-3

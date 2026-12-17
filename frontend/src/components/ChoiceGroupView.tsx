@@ -339,7 +339,12 @@ export function ChoiceGroupCard({
                       )}
                     </Group>
                     {shownFields.map((f) => (
-                      <Text key={f} size="xs" c="dimmed">
+                      <Text
+                        key={f}
+                        size="xs"
+                        c={r.matched_shown?.includes(f) === true ? "teal" : "dimmed"}
+                        data-matched={r.matched_shown?.includes(f) === true || undefined}
+                      >
                         <Text span ff="monospace" size="xs">
                           {f}
                         </Text>{" "}
