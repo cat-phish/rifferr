@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 import respx
 from pydantic import JsonValue
@@ -95,7 +96,13 @@ async def h(tmp_path: Path) -> AsyncIterator[CoverHarness]:
     harness = CoverHarness(tmp_path)
     with respx.mock(assert_all_called=False) as mock:
         mock.get("https://covers.test/big.jpg").respond(content=jpeg(1200, 1200))
-        mock.get("https://covers.test/small.jpg").respond(content=jpeg(300, 300))
+        mock.get("https://covers.test/small.jpg").mock(  # refuses size probes (Range)
+            side_effect=lambda r: (
+                httpx.Response(500)
+                if "range" in r.headers
+                else httpx.Response(200, content=jpeg(300, 300))
+            )
+        )
         mock.get("https://covers.test/mid.jpg").respond(content=jpeg(700, 700))
         async with serving(harness):
             yield harness
@@ -167,7 +174,7 @@ async def test_COVERS_SEARCH_12_adopt_local_false_only_skips(
 async def test_COVERS_SEARCH_13_filters_the_real_size_and_follows_on_none(h: CoverHarness) -> None:
     h.album("A")
     h.album("B")
-    h.shop.answers["A"] = [answer("small.jpg")]  # unknown size: downloaded, too small
+    h.shop.answers["A"] = [answer("small.jpg")]  # probe fails: downloaded, too small
     h.shop.answers["B"] = []
     h.submit(step(", on_none: skip"))
     await h.until(lambda: h.state() == "succeeded")

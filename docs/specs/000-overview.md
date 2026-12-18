@@ -78,7 +78,7 @@ A row gets a link once its spec file exists. Build order: [docs/roadmap.md](../r
 | [F-CHOICE-GROUPS](features/F-CHOICE-GROUPS.md) | Decide choice reviews by album artist; matching tracks on a card | 2a, 4 | M5 | Implemented |
 | [F-CHOICE-MEMORY](features/F-CHOICE-MEMORY.md) | Remembered choices, current values and AI on group cards | 2a, 4, 7 | M5 | Implemented |
 | [F-CHOICE-SCOPE](features/F-CHOICE-SCOPE.md) | "No change" choice options; match counts and highlights on choice cards | 2a, 4 | M5 | Implemented |
-| [F-COVER-SIZES](features/F-COVER-SIZES.md) | Resolve real pixel dimensions for cover search candidates | 6 | M5 | Approved |
+| [F-COVER-SIZES](features/F-COVER-SIZES.md) | Resolve real pixel dimensions for cover search candidates | 6 | M5 | Implemented |
 | [F-EDITION-COMPARE](features/F-EDITION-COMPARE.md) | Tell duplicate copies apart and propose album titles | 6, 7, 8 | M5 | Approved |
 | [F-GENRE-FETCH](features/F-GENRE-FETCH.md) | Fetch genres for a choice review without AI | 4 | M5 | Draft |
 | [F-IMPORT-EXTRAS](features/F-IMPORT-EXTRAS.md) | Import matches with files the release doesn't list | 2a, 8 | M5 | Implemented |

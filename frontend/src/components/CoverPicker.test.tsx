@@ -229,6 +229,58 @@ test("COVER_PICKER_4 COVER_PICKER_6 COVER_PICKER_7 an edited query streams candi
   expect(within(picker).getAllByTestId("cover-candidate")).toHaveLength(3);
 });
 
+test("COVER_SIZES_5 resolved sizes replace size unknown and re-filter a candidate", async () => {
+  const { calls } = setup(review({ candidates: [] }));
+  renderApp("/review?profile=main");
+  const picker = await openPicker();
+  fireEvent.click(within(picker).getByRole("button", { name: "Search" }));
+  await waitFor(() => {
+    expect(bodies(calls, "/api/covers/search")).toHaveLength(1);
+  });
+  const stream = FakeEventSource.last(STREAM);
+  const unknown = { width: null, height: null, score: 0.5, size_score: 0.5 };
+  act(() => {
+    stream.emit("covers.candidate", {
+      type: "covers.candidate",
+      data: { search_id: "s1", candidate: candidate("caa", { provider: "deezer", ...unknown }) },
+    });
+    stream.emit("covers.candidate", {
+      type: "covers.candidate",
+      data: { search_id: "s1", candidate: candidate("tiny", unknown) },
+    });
+  });
+  await waitFor(() => {
+    expect(within(picker).getAllByTestId("cover-candidate")).toHaveLength(2);
+  });
+  expect(picker).toHaveTextContent("size unknown");
+  act(() => {
+    stream.emit("covers.done", {
+      type: "covers.done",
+      data: {
+        search_id: "s1",
+        ranked: [candidate("caa", { provider: "deezer", width: 1500, height: 1500 })],
+        hidden: [
+          candidate("tiny", {
+            width: 400,
+            height: 400,
+            filtered: "small",
+            size_score: 0.4,
+            score: 0.4,
+          }),
+        ],
+        dropped: { itunes: { small: 1 } },
+      },
+    });
+  });
+  await waitFor(() => {
+    expect(within(picker).getAllByTestId("cover-candidate")).toHaveLength(1);
+  });
+  const [card] = within(picker).getAllByTestId("cover-candidate");
+  expect(card).toHaveTextContent("1500×1500");
+  expect(picker).not.toHaveTextContent("size unknown");
+  expect(picker).toHaveTextContent("1 too small hidden");
+});
+
 test("COVER_PICKER_5 a new search cancels the running one", async () => {
   const { calls } = setup(review({ candidates: [] }));
   renderApp("/review?profile=main");

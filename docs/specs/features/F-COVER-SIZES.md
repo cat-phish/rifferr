@@ -1,5 +1,5 @@
 # F-COVER-SIZES: Resolve real pixel dimensions for cover search candidates
-Status: Approved
+Status: Implemented
 Milestone: M5
 
 ## Context
@@ -130,9 +130,9 @@ Resolved (author, 2026-12-17):
    only when the first bytes are JPEG (`FF D8`) and the SOF marker wasn't reached yet.
 
 ## Tasks
-- [ ] Add bounded `CoverHttp.get_header_bytes` (`Range` + hard read cap) and `CoverCache` dimension cache (COVER-SIZES-1, -2)
-- [ ] Probe unknown-size candidates during search (respecting throttle, concurrency cap, cancellation, and error isolation) and recompute `size_score` / `filtered` (COVER-SIZES-1 to -4)
-- [ ] Populate dimension cache on full `download()` as well (COVER-SIZES-2)
-- [ ] Verify picker UI shows resolved dimensions and updated scores/filters (COVER-SIZES-5)
-- [ ] Add `respx` backend tests and frontend picker tests (COVER-SIZES-6)
-- [ ] Move B-201 to Done in `BACKLOG.md`; update `docs/CHANGELOG.md` and `docs/testing-checklist.md`
+- [x] Add bounded `CoverHttp.get_header_bytes` (`Range` + hard read cap) and `CoverCache` dimension cache (COVER-SIZES-1, -2)
+- [x] Probe unknown-size candidates during search (respecting throttle, concurrency cap, cancellation, and error isolation) and recompute `size_score` / `filtered` (COVER-SIZES-1 to -4)
+- [x] Populate dimension cache on full `download()` as well (COVER-SIZES-2)
+- [x] Verify picker UI shows resolved dimensions and updated scores/filters (COVER-SIZES-5)
+- [x] Add `respx` backend tests and frontend picker tests (COVER-SIZES-6)
+- [x] Move B-201 to Done in `BACKLOG.md`; update `docs/CHANGELOG.md` and `docs/testing-checklist.md`

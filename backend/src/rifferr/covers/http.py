@@ -147,16 +147,19 @@ class CoverHttp:
         url: str,
         params: Mapping[str, str] | None = None,
         headers: Mapping[str, str] | None = None,
+        *,
+        head: int | None = None,
     ) -> Reply:
         """GET with redirects checked hop by hop; the body is read up to ``max_bytes``.
         ``timeout`` is also the limit for the whole call, every hop and the body included.
         ``headers`` (e.g. a provider's auth) go only to ``url``'s own host. The wait for the
-        provider's throttle comes first and isn't part of the timeout."""
+        provider's throttle comes first and isn't part of the timeout. With ``head``, only
+        the body's first ``head`` bytes are read and the rest is never fetched."""
         if self._throttle is not None:
             await self._throttle.wait(self.min_interval)
         try:
             async with asyncio.timeout(self.timeout):
-                reply = await self._get(url, params, headers or {})
+                reply = await self._get(url, params, headers or {}, head)
         except TimeoutError:
             raise CoverHttpError(f"timed out after {self.timeout:g}s") from None
         if reply.status == 429:
@@ -167,7 +170,11 @@ class CoverHttp:
         return reply
 
     async def _get(
-        self, url: str, params: Mapping[str, str] | None, extra: Mapping[str, str]
+        self,
+        url: str,
+        params: Mapping[str, str] | None,
+        extra: Mapping[str, str],
+        head: int | None = None,
     ) -> Reply:
         current = url
         query: Mapping[str, str] | None = params
@@ -177,6 +184,8 @@ class CoverHttp:
             headers = dict(self._headers)
             if extra and urlsplit(current).hostname == origin:
                 headers.update(extra)
+            if head is not None:
+                headers["Range"] = f"bytes=0-{head - 1}"  # every hop: CAA redirects to archive.org
             try:
                 request = self._client.build_request(
                     "GET", current, params=query, headers=headers, timeout=self.timeout
@@ -202,7 +211,9 @@ class CoverHttp:
                 return Reply(
                     status=response.status_code,
                     url=redact_url(str(response.url), self.secret_params),
-                    content=b"" if response.status_code == 429 else await self._read(response),
+                    content=b""
+                    if response.status_code == 429
+                    else await self._read(response, head),
                     content_type=response.headers.get("content-type", ""),
                     retry_after=response.headers.get("retry-after"),
                 )
@@ -210,14 +221,16 @@ class CoverHttp:
                 await response.aclose()
         raise CoverHttpError("too many redirects")
 
-    async def _read(self, response: httpx.Response) -> bytes:
+    async def _read(self, response: httpx.Response, head: int | None = None) -> bytes:
         declared = response.headers.get("content-length")
-        if declared and declared.isdigit() and int(declared) > self.max_bytes:
+        if head is None and declared and declared.isdigit() and int(declared) > self.max_bytes:
             raise CoverHttpError(f"response is larger than {self.max_bytes} bytes")
         body = bytearray()
         try:
             async for chunk in response.aiter_bytes():
                 body += chunk
+                if head is not None and len(body) >= head:
+                    return bytes(body[:head])  # a server that ignored Range: stop reading
                 if len(body) > self.max_bytes:
                     raise CoverHttpError(f"response is larger than {self.max_bytes} bytes")
         except httpx.TimeoutException:
@@ -239,6 +252,18 @@ class CoverHttp:
             return response.json()
         except ValueError:
             raise CoverHttpError("the reply isn't JSON") from None
+
+    async def get_header_bytes(
+        self, url: str, *, max_bytes: int = 65536, headers: Mapping[str, str] | None = None
+    ) -> bytes:
+        """The first ``max_bytes`` of an image (never more than ``self.max_bytes``), asked
+        for with ``Range``; a server that replies ``200 OK`` with the whole image is read
+        only that far (F-COVER-SIZES COVER-SIZES-1)."""
+        cap = min(max_bytes, self.max_bytes)
+        response = await self.get(url, headers=headers, head=cap)
+        if response.status >= 400:
+            raise CoverHttpError(f"HTTP {response.status}")
+        return response.content
 
     async def get_bytes(self, url: str) -> bytes:
         response = await self.get(url)
