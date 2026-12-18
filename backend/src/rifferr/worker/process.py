@@ -2697,7 +2697,8 @@ class Worker:
     def _reject_at_review(self, job: Job) -> None:
         """``on_reject: undo``: undo the gate's albums' applied ChangeSets of this run
         newest first, log what happened, then end those albums' lanes ``rejected`` and
-        settle the run (LANES-11). A run without lanes is undone and ended as a whole."""
+        settle the run (LANES-11). A run without lanes is undone and ended as a whole.
+        A busy run's ``on_reject: stop`` lands here too and undoes nothing (REVIEW-POLISH-9)."""
         run_id = job.run
         gate_id = job.payload.get("gate_id")
         gate = self.gates.get(str(gate_id)) if isinstance(gate_id, str) else None
@@ -2708,10 +2709,19 @@ class Worker:
                 "run.step.log", {"stream": stream, "line": line}
             )
 
+        def emit(type: str, step: str | None, data: dict[str, JsonValue]) -> None:
+            self._changeset_emitter(run_id, step)(type, data)
+
         run_job = self.db.job_for_run(run_id)
-        if run_job is None or run_job.state not in ("waiting_review", "waiting_batch"):
+        if run_job is None or run_job.state not in ("waiting_review", "waiting_batch", "queued"):
             state = run_job.state if run_job is not None else "missing"
             self.db.finish_job(job.id, "failed", f"run {run_id} is {state}, not waiting")
+            return
+        chosen = job.payload.get("albums")
+        albums = [str(a) for a in chosen] if isinstance(chosen, list) else None
+        if gate is not None and gate.on_reject == "stop":
+            reject_gate_lanes(self.db, gate, emit, albums=albums)
+            self.db.finish_job(job.id, "succeeded")
             return
         by = job.payload.get("by")
         ctx = UndoContext(
@@ -2724,8 +2734,6 @@ class Worker:
             by=by if isinstance(by, str) else None,
         )
         result: dict[str, JsonValue] = {}
-        chosen = job.payload.get("albums")
-        albums = [str(a) for a in chosen] if isinstance(chosen, list) else None
         targets = self._gate_targets(run_id, gate, albums)
         try:
             outcome = undo_run(run_id, ctx, targets=targets)
@@ -2755,9 +2763,6 @@ class Worker:
             log.warning("undo of rejected run %s failed: %s", run_id, exc)
             log_line(f"undo failed: {type(exc).__name__}: {exc}", "error")
             result = {"error": f"{type(exc).__name__}: {exc}"}
-
-        def emit(type: str, step: str | None, data: dict[str, JsonValue]) -> None:
-            self._changeset_emitter(run_id, step)(type, data)
 
         if gate is not None:
             reject_gate_lanes(self.db, gate, emit, albums=albums)

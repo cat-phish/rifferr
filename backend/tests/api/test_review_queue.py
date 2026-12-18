@@ -248,7 +248,13 @@ async def test_REVIEW_QUEUE_6_gate_of_a_run_not_yet_waiting(api: Api) -> None:
     job = db.submit("main", {"source": ECHO, "vars": {}})
     assert db.claim_next("main") is not None  # running, not suspended yet
     AppReviewGates(db).add(gate("g2", job.run))
+    # REVIEW-POLISH-9: queued for the worker, which decides it once the run pauses.
     r = await post(api, "/api/reviews/g2/decision", {"decision": "continue"})
+    assert r.status_code == 200
+    assert [j.kind for j in db.jobs("main") if j.kind == "gate_apply"] == ["gate_apply"]
+    assert db.finish(job.run, "succeeded")
+    AppReviewGates(db).add(gate("g3", job.run).model_copy(update={"id": "g3"}))
+    r = await post(api, "/api/reviews/g3/decision", {"decision": "continue"})
     assert (r.status_code, r.json()["error"]["code"]) == (409, "not_waiting")
 
 

@@ -97,6 +97,8 @@ def matched_shown(
             terms = backend.explain_query(shlex.join(words_), album)
         except QueryError:
             continue
+        if not terms or not all(t.matched for t in terms):  # this alternative failed
+            continue
         for term in terms:
             if term.matched and not term.term.startswith(("^", "-")):  # negated: not a match
                 found.update(term.fields)

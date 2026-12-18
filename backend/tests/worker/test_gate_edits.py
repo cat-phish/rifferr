@@ -7,9 +7,11 @@ from pathlib import Path
 
 import pytest
 
+from rifferr.appdb import AppLanes, GateResolvedError
 from rifferr.core.changeset import FieldChange, TargetRef
 from rifferr.core.review import HeldEdit, ReviewGate
 from rifferr.core.selection import Selection
+from rifferr.worker.protocol import WorkerCommand
 from tests.conftest import wf
 from tests.worker.test_gates import AFTER, TAG, Harness, gate_with, serving
 
@@ -106,3 +108,77 @@ async def test_REVIEW_15_reject_discards_the_held_edits(h: Harness) -> None:
     await h.until(lambda: h.state() == "cancelled")
     assert field(h, "A", "label") == "L"
     assert not [j for j in h.db.jobs("main") if j.kind == "gate_apply"]
+
+
+# -- REVIEW-POLISH-9: one gate per album, decided while the run is busy ------------------
+
+
+async def two_gates(h: Harness, source: str) -> tuple[ReviewGate, ReviewGate]:
+    """A two-album run waiting on one `edit: true` gate per album, with the worker's
+    wake-ups held back so later decisions find the run queued, not waiting."""
+    h.album("A")
+    h.album("B")
+    h.submit(source)
+    await h.until(lambda: h.state() == "waiting_review")
+    a, b = sorted(h.gates.for_run(gate_run(h)), key=lambda g: g.albums[0].label)
+
+    async def held_back(profile: str) -> None:
+        pass
+
+    h.supervisor.wake = held_back  # type: ignore[method-assign]
+    return a, b
+
+
+def gate_run(h: Harness) -> str:
+    job = next(j for j in h.db.jobs("main") if j.kind == "run")
+    assert job.run is not None
+    return job.run
+
+
+async def resume(h: Harness) -> None:
+    h.queue.put_nowait(WorkerCommand(kind="start_run", profile="main"))
+    await h.until(lambda: "run.finished" in h.types())
+
+
+def lane_states(h: Harness) -> dict[str, str]:
+    return {lane.label: lane.state for lane in AppLanes(h.db).load(gate_run(h)).values()}
+
+
+async def test_REVIEW_POLISH_9_second_gate_continues_while_the_run_is_queued(h: Harness) -> None:
+    a, b = await two_gates(h, EDIT_GATE)
+    await h.supervisor.decide_gate(a.id, "continue", by="ui")
+    assert h.state() == "queued"
+    await h.supervisor.decide_gate(b.id, "continue", by="ui")  # was 409 not_waiting
+    await resume(h)
+    assert h.state() == "succeeded"
+    assert sum(line.endswith("after: continue") for line in h.logs()) >= 1
+    assert set(lane_states(h).values()) == {"done"}
+    assert not [g for g in h.gates.for_run(gate_run(h)) if g.state == "pending"]
+
+
+async def test_REVIEW_POLISH_9_undo_reject_then_continue_before_the_worker_runs(
+    h: Harness,
+) -> None:
+    a, b = await two_gates(h, wf(TAG, gate_with(edit="true", on_reject="undo"), AFTER))
+    await h.supervisor.decide_gate(b.id, "reject", by="ui")
+    await h.supervisor.decide_gate(a.id, "continue", by="ui")
+    assert h.state() == "queued"
+    await resume(h)
+    assert h.state() == "succeeded"  # not stranded in waiting_review
+    assert h.labels() == {"A": "L", "B": None}  # only B's changes were undone
+    states = lane_states(h)
+    assert sorted(states.values()) == ["done", "rejected"]
+    (reject_job,) = [j for j in h.db.jobs("main") if j.kind == "review_reject"]
+    assert reject_job.state == "succeeded"
+
+
+async def test_REVIEW_POLISH_9_stop_reject_while_the_run_is_queued(h: Harness) -> None:
+    a, b = await two_gates(h, EDIT_GATE)
+    await h.supervisor.decide_gate(a.id, "continue", by="ui")
+    await h.supervisor.decide_gate(b.id, "reject", by="ui")  # was 409 not_waiting
+    with pytest.raises(GateResolvedError):
+        await h.supervisor.decide_gate(b.id, "continue", by="ui")
+    await resume(h)
+    assert h.state() == "succeeded"
+    assert h.labels() == {"A": "L", "B": "L"}  # stop keeps what was applied (REVIEW-8)
+    assert sorted(lane_states(h).values()) == ["done", "rejected"]

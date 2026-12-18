@@ -1,8 +1,8 @@
 """Ending lanes rejected at a review gate (REVIEW-8, C-LANES LANES-11), shared by server
 and worker.
 
-The server does it directly for ``on_reject: stop``; the worker does it after undoing
-the gate's albums for ``on_reject: undo``.
+The server does it directly for ``on_reject: stop`` while the run waits; the worker does
+it after undoing the gate's albums for ``on_reject: undo``, or for a run that was busy.
 """
 
 from __future__ import annotations
@@ -64,7 +64,9 @@ def reject_gate_lanes(
     """
     run_id = gate.run_id
     job = db.job_for_run(run_id)
-    if job is None or job.state != "waiting_review":
+    # "queued": another album's gate let the run go on, and the worker runs this job
+    # before the run's, so the lanes aren't in use (REVIEW-POLISH-9).
+    if job is None or job.state not in ("waiting_review", "waiting_batch", "queued"):
         return RejectOutcome("not_waiting", [])
     store = AppLanes(db)
     lanes = store.load(run_id)
@@ -94,6 +96,8 @@ def reject_gate_lanes(
         emit("lane.finished", None, lane_json(lane))
     if rejected:
         AppChoiceReviews(db).drop_pending_variant_renames(run_id, rejected)
+    if job.state == "queued":  # the run's own job settles it when it resumes
+        return RejectOutcome("requeued", rejected)
     return RejectOutcome(settle(db, run_id, emit), rejected)
 
 

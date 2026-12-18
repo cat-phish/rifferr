@@ -58,3 +58,11 @@ def test_REVIEW_POLISH_6_on_beets_only_the_or_alternative_that_matched(
     album = with_facts(backend, album, query)
     show = ["album", "albumtype", "rf_items"]
     assert matched_shown(backend, query, album, show) == ["rf_items"]
+
+
+def test_REVIEW_POLISH_6_on_beets_a_failed_and_branch_marks_nothing(beets_env: BeetsEnv) -> None:
+    album, backend = _album(beets_env)
+    query = "albumtype:45 album:Nope , rf_items:3.."
+    album = with_facts(backend, album, query)
+    show = ["album", "albumtype", "rf_items"]
+    assert matched_shown(backend, query, album, show) == ["rf_items"]

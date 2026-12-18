@@ -26,10 +26,17 @@ def test_REVIEW_POLISH_6_or_alternatives_count_one_by_one() -> None:
     assert got == ["label"]
 
 
-def test_REVIEW_POLISH_6_negated_and_unmatched_terms_are_left_out() -> None:
+def test_REVIEW_POLISH_6_negated_terms_are_left_out() -> None:
     backend, a = album(media="Vinyl", label="Sub Pop", album="A")
-    got = matched_shown(backend, "^album::[(]Vinyl[)]$ label:Matador media:Vinyl", a, SHOW)
+    got = matched_shown(backend, "^album::[(]Vinyl[)]$ ^label:Matador media:Vinyl", a, SHOW)
     assert got == ["media"]
+
+
+def test_REVIEW_POLISH_6_an_and_branch_that_failed_marks_nothing() -> None:
+    backend, a = album(media="Vinyl", label="Sub Pop", country="US")
+    assert matched_shown(backend, "media:Vinyl label:Matador", a, SHOW) == []
+    got = matched_shown(backend, "media:Vinyl label:Matador , country:US", a, SHOW)
+    assert got == ["country"]
 
 
 def test_REVIEW_POLISH_6_fields_not_shown_are_left_out() -> None:

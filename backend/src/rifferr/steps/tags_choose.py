@@ -741,6 +741,7 @@ class TagsChooseStep:
                 and _matches(backend, option.suggest.when, album, extra_known)
             ):  # TAGS-CHOOSE-2
                 suggested = key
+        by_when = suggested  # REVIEW-POLISH-6: only this suggestion's terms are highlighted
         unmatched: list[str] = []
         if rules is not None:
             ranked, unmatched = rule_offers(
@@ -813,7 +814,7 @@ class TagsChooseStep:
                 unmatched=unmatched,
             )
         # shown fields may name album facts (rf_items, rf_length, ...)
-        when = suggest_when(params.options, suggested)  # REVIEW-POLISH-6
+        when = suggest_when(params.options, suggested if suggested == by_when else None)
         facts = with_facts(backend, album, " ".join([*params.show, when or ""]), extra_known)
         shown: dict[str, FieldValue] = {f: facts.fields.get(f) for f in params.show}
         ai_input: ChoiceSuggestInput | None = None

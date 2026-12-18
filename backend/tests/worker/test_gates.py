@@ -218,7 +218,7 @@ async def test_REVIEW_6_store_decides_once_even_when_racing(tmp_path: Path) -> N
     harness.db.close()
 
 
-async def test_REVIEW_6_decisions_wait_until_the_run_is_suspended(h: Harness) -> None:
+async def test_REVIEW_6_decisions_on_a_busy_run_go_to_the_worker(h: Harness) -> None:
     gate = ReviewGate(
         id="01GATEEARLY000000000000001",
         profile="main",
@@ -229,8 +229,10 @@ async def test_REVIEW_6_decisions_wait_until_the_run_is_suspended(h: Harness) ->
     )
     h.db.submit("main", {"source": "", "vars": {}}, run_id=RUN)  # queued, never claimed
     h.gates.add(gate)
-    with pytest.raises(ValueError, match="queued"):
-        await h.supervisor.decide_gate(gate.id, "continue")
+    h.supervisor.wake = lambda profile: asyncio.sleep(0)  # type: ignore[method-assign]
+    # REVIEW-POLISH-9: the worker decides it once the run pauses; the gate waits till then.
+    await h.supervisor.decide_gate(gate.id, "continue")
+    assert [j.kind for j in h.db.jobs("main") if j.kind == "gate_apply"] == ["gate_apply"]
     still = h.gates.get(gate.id)
     assert still is not None
     assert still.state == "pending"
