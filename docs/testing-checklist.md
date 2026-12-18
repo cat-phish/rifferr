@@ -72,3 +72,7 @@ What is on `testing` and still needs trying on the test server before it goes to
 ## 2026-12-18 — dev 035f779..76f2a80
 
 - [ ] Run order: with albums queued at `import` and imported albums queued at a later step (for example `to-staging`), the oldest run should go next, so imported albums keep moving to the library while new ones wait their turn. (76f2a80, 2026-12-18)
+
+## 2026-12-18 — dev b387208..f4a0d87
+
+- [ ] `%aunique` paths: keep both copies of an album with the same album artist and name (for example a standard and a deluxe edition). At `to-staging` and `final-move`, the copies should get different folders, such as `(2000) O Brother, Where Art Thou_ (deluxe edition) [FLAC]` next to `(2000) O Brother, Where Art Thou_ [FLAC]`, instead of a move conflict. (f4a0d87, 2026-12-18)
