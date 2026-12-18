@@ -1,8 +1,9 @@
 """The cover search cache (S-COVERS-SEARCH COVERS-SEARCH-11).
 
 Search results per provider and normalised query, for ``cache_ttl``; images and
-thumbnails by URL; and the URL of every candidate seen, so the API can serve a
-candidate's image by its id. The total size is capped, least recently used out first.
+thumbnails by URL; image sizes by URL, for ``cache_ttl`` (F-COVER-SIZES); and the URL
+of every candidate seen, so the API can serve a candidate's image by its id. The total size
+is capped, least recently used out first.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ import tempfile
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
 from pydantic import ValidationError
 
@@ -118,6 +120,33 @@ class CoverCache:
     def store_image(self, url: str, data: bytes) -> None:
         _write(self._image(url), data)
         self.prune()
+
+    # -- image sizes (F-COVER-SIZES COVER-SIZES-2) -----------------------------------------
+
+    def _dimensions(self, url: str) -> Path:
+        try:
+            parts = urlsplit(url)
+            url = urlunsplit(parts._replace(netloc=parts.netloc.lower(), fragment=""))
+        except ValueError:
+            pass
+        key = _key(url)
+        return self.root / "sizes" / key[:2] / f"{key}.json"
+
+    def dimensions(self, url: str) -> tuple[int, int] | None:
+        """The image's ``(width, height)`` once probed or downloaded, until ``cache_ttl``."""
+        try:
+            raw = json.loads(self._dimensions(url).read_bytes())
+            if self._clock() - datetime.fromisoformat(raw["stored_at"]) > self.ttl:
+                return None
+            width, height = int(raw["width"]), int(raw["height"])
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+        return (width, height) if width > 0 and height > 0 else None
+
+    def store_dimensions(self, url: str, width: int, height: int) -> None:
+        # Tiny files: the total cap is enforced by ``prune`` when images are stored.
+        body = {"stored_at": self._clock().isoformat(), "width": width, "height": height}
+        _write(self._dimensions(url), json.dumps(body).encode())
 
     # -- size cap ----------------------------------------------------------------------
 

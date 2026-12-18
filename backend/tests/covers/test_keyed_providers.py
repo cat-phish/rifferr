@@ -193,8 +193,8 @@ async def test_COVERS_SEARCH_29_fanarttv_most_liked_first() -> None:
 
 
 @respx.mock(assert_all_called=False)
-async def test_COVERS_SEARCH_29_fanarttv_needs_a_release_group() -> None:
-    route = respx.get(url__startswith="https://webservice.fanart.tv/")
+async def test_COVERS_SEARCH_29_fanarttv_needs_a_release_group(respx_mock: respx.Router) -> None:
+    route = respx_mock.get(url__startswith="https://webservice.fanart.tv/")
     assert await collect(FanartTv(), Q, {"token": TOKEN}) == []
     assert not route.called
 
