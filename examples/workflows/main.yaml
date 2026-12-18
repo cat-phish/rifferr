@@ -188,6 +188,7 @@ steps:
       options_from_variants: albumartist
       move_with: final-move
       show: [albumartist, albumartist_sort, mb_albumartistid, artist]
+      search_links: [artist, release]
       custom: [albumartist]
       group_by: albumartist
   # Checklist lines 7, 9, 10, 18, second question: every album with several album artists
@@ -212,7 +213,7 @@ steps:
         ^albumkind::. albumtypes:compilation ,
         ^albumkind::. rf_count_albumartists:2.. rf_known_albumartist:0
       show: [albumartist, albumartists, albumtypes]
-      search_links: release
+      search_links: [artist, release]
       known_name: albumartist
       known_name_option: One artist
       options:

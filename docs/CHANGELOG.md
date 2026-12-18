@@ -4,6 +4,7 @@
 > the author can write the public root `CHANGELOG.md` in their own voice.
 
 ## Unreleased
+- In the example `main.yaml`, the `artist-variants` and `album-kind` choice cards show artist and release search buttons (`search_links: [artist, release]`).
 - The example `main.yaml` adds beets' `%aunique{}` after `$album` in every path format of `to-staging` and `final-move`. When two albums share album artist and album name (for example a deluxe and a standard edition kept with Keep both), the folder name gets the first field that tells them apart, such as `(deluxe edition)`. Albums without a twin keep their folder names.
 - Queued runs are picked oldest first again. For a short time they were picked by earliest next step, so every new import went ahead of every album already imported, and on a large backlog nothing reached the library until all albums were imported. An album resumed after a review now keeps its place ahead of newer albums. Batch steps still gather their albums, because a batch only starts once nothing is queued.
 - After Search by ID or Search by artist and album, the import decision now says when the lookup finished and how many releases it found ("Lookup finished: found 1 release.", or why it failed). Before, "Looking it up" stayed on screen forever, even after the lookup had finished and its candidates were merged into the list. While it waits, the message says it runs after the album being imported now.
