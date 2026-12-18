@@ -54,3 +54,12 @@ What is on `testing` and still needs trying on the test server before it goes to
 - [ ] Batch steps: on the Pipeline tab, the `replaygain` stage should say "Waiting for batch: replaygain, 2 albums, …". While a review item waits, it should say "runs after 5m with no changes". The Review page should show the same line. (7c3af7e, 2026-12-16)
 - [ ] Batch steps: press Run now. One `beet replaygain -a` call should cover both albums, each run's log should show it, and both albums should reach the `final-move` review. (63eff9b, 2026-12-16)
 - [ ] Batch steps: park an album, then leave the review queue alone for 5 minutes. The batch should start on its own. With the review queue empty, it should start at once. (3318d87, 2026-12-16)
+
+## 2026-12-17 — dev 7c8af0a..03294d5
+
+- [ ] Choice grouping: open a `tags.choose` card from a step with no `group_by` (such as `vinyl` in `main.yaml`). It should have no "Group by albumartist" switch. Open `genre-bucket`, `holiday-check`, `artist-variants` or `artist-names`. They should have the switch, and only `genre-bucket` should start grouped. (7c8af0a, 2026-12-17)
+- [ ] Search links: open a `genre-bucket` or `vinyl` card. It should show "Artist:" and "Release:" as separate rows of buttons. A group card should show only the lists that don't search one album. (7c8af0a, 2026-12-17)
+- [ ] Matched fields: open a choice card with a suggested option picked by `suggest.when`. The shown fields that made it match should be highlighted and marked "matched". A suggestion picked by choice memory should highlight nothing. The shown-fields table should have row lines, and group cards should colour the fields per album. (c2cf911, 2026-12-17)
+- [ ] Final-write card: run two albums to `final-write`. Each album should have its own card. Decide one while the other run is still busy. The decision should go through with no `not_waiting` error. (560f490, 38e7f38, 2026-12-17)
+- [ ] Final-write card layout: the cover preview should be sharp on a high-DPI screen. Tracks should show at once, to the right of the album fields on a wide screen, with the same fields as `final-move`. "Changed by this run" should read "all 15 tracks (album field)" or "album field", not "album and all 15 tracks". (560f490, 2026-12-17)
+- [ ] Cover sizes: run a cover search on an album. Candidates from Cover Art Archive, iTunes or Discogs should show a size such as `600×600` instead of "size unknown" once the search finishes. A `min_size` filter should then drop small ones. (d837808, 2026-12-17)
