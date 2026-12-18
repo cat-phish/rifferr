@@ -26,16 +26,24 @@ export function candidateImage(
   return `/api/covers/image/${encodeURIComponent(id)}?${params.toString()}`;
 }
 
+/** How big to fetch art: the original, the 128 px thumbnail, or at most this many px on
+ * the longest side (REVIEW-POLISH-8). */
+export type ArtSize = boolean | number;
+
+function artQuery(size: ArtSize): string {
+  return size === true ? "thumb=1" : size === false ? "" : `size=${String(size)}`;
+}
+
 /** The current art of a library album (COVERS-SEARCH-22, LIBRARY-HUB-3). */
-export function albumArt(profile: string, albumId: string, thumb = false): string {
-  const params = new URLSearchParams({ profile });
-  if (thumb) params.set("thumb", "1");
-  return `/api/albums/${encodeURIComponent(albumId)}/art?${params.toString()}`;
+export function albumArt(profile: string, albumId: string, thumb: ArtSize = false): string {
+  const query = [new URLSearchParams({ profile }).toString(), artQuery(thumb)];
+  return `/api/albums/${encodeURIComponent(albumId)}/art?${query.filter(Boolean).join("&")}`;
 }
 
 /** Art stored by hash for a pending or previously applied cover change. */
-export function storedArt(profile: string, sha: string, thumb = false): string {
-  return `/api/profiles/${encodeURIComponent(profile)}/art/${encodeURIComponent(sha)}${thumb ? "?thumb=1" : ""}`;
+export function storedArt(profile: string, sha: string, thumb: ArtSize = false): string {
+  const query = artQuery(thumb);
+  return `/api/profiles/${encodeURIComponent(profile)}/art/${encodeURIComponent(sha)}${query ? `?${query}` : ""}`;
 }
 
 export function sizeLabel(c: { width?: number | null; height?: number | null }): string {

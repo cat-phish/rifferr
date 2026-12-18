@@ -229,7 +229,7 @@ test("LIBRARY_MOVE_18 TAG_GRID_16 the album check: cover with its size, show fie
   expect(length).toHaveTextContent("4:20");
   // A thumbnail in the card and the original image in the full-size dialog.
   const img = within(check).getByRole("img", { name: /^Cover of The Beatles - Abbey Road$/ });
-  expect(img).toHaveAttribute("src", "/api/albums/album%3A1/art?profile=main&thumb=1");
+  expect(img).toHaveAttribute("src", "/api/albums/album%3A1/art?profile=main&size=600");
   fireEvent.click(within(check).getByRole("button", { name: "Show the cover full size" }));
   const full = await screen.findByRole("img", { name: /Cover of .* full size/ });
   expect(full).toHaveAttribute("src", "/api/albums/album%3A1/art?profile=main");

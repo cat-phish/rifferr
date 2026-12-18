@@ -13,8 +13,6 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
-import contextlib
-import io
 import logging
 from pathlib import Path
 from typing import Annotated, Any, Final
@@ -22,6 +20,7 @@ from typing import Annotated, Any, Final
 from fastapi import APIRouter, Header, Query, Request, Response
 from pydantic import BaseModel, JsonValue, ValidationError
 
+from rifferr.api.art_size import ArtSize, art_etag, art_side, resized
 from rifferr.api.errors import ERROR_RESPONSES, ApiError, not_found
 from rifferr.api.models import (
     AlbumCoverBody,
@@ -307,26 +306,6 @@ async def cover_image(
     return _image_response(image.data)
 
 
-def _make_thumb(data: bytes, max_side: int = 128) -> bytes:
-    """Resize cover art to at most ``max_side`` px on the longest side (LIBRARY-HUB-3)."""
-    from PIL import Image
-
-    with Image.open(io.BytesIO(data)) as img:
-        if max(img.size) <= max_side:
-            return data
-        fmt = "PNG" if img.format == "PNG" else "JPEG"
-        copy = img.copy()
-        copy.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
-        if fmt == "JPEG" and copy.mode not in ("RGB", "L"):
-            copy = copy.convert("RGB")
-        buf = io.BytesIO()
-        if fmt == "JPEG":
-            copy.save(buf, format="JPEG", quality=82, optimize=True)
-        else:
-            copy.save(buf, format="PNG", optimize=True)
-        return buf.getvalue()
-
-
 @router.get(
     "/albums/{album_id}/art",
     response_class=Response,
@@ -337,6 +316,7 @@ async def album_art(
     profile: str,
     state: State,
     thumb: Annotated[bool, Query(description="Return a small thumbnail (LIBRARY-HUB-3)")] = False,
+    size: ArtSize = None,
     if_none_match: Annotated[str | None, Header()] = None,
 ) -> Response:
     """The album's current art file (COVERS-SEARCH-22), read through the read-only worker.
@@ -353,7 +333,8 @@ async def album_art(
     path, sha = result.get("path"), result.get("sha256")
     if not isinstance(path, str) or not isinstance(sha, str):
         raise not_found(f"art of album {album_id}")
-    etag = f'"{sha}-thumb"' if thumb else f'"{sha}"'
+    side = art_side(thumb, size)
+    etag = art_etag(sha, side)
     if if_none_match is not None and etag in {t.strip() for t in if_none_match.split(",")}:
         return Response(status_code=304, headers={**IMAGE_HEADERS, "ETag": etag})
     try:
@@ -364,11 +345,7 @@ async def album_art(
         raise ApiError(502, "bad_image", "the album's art file is too large to serve")
     if sniff_image(data[: 1 << 20]) is None and mime_of(data) is None:
         raise ApiError(502, "bad_image", "the album's art isn't a JPEG or PNG image")
-    if thumb:
-        # fall back to original if Pillow can't decode a valid-header edge case
-        with contextlib.suppress(Exception):
-            data = await asyncio.to_thread(_make_thumb, data)
-    response = _image_response(data)
+    response = _image_response(await resized(data, side))
     response.headers["ETag"] = etag
     return response
 
@@ -383,6 +360,7 @@ async def stored_art(
     sha256: str,
     state: State,
     thumb: Annotated[bool, Query(description="Return a small thumbnail")] = False,
+    size: ArtSize = None,
 ) -> Response:
     """An image of the profile's art store by its sha256, e.g. a cover held at a review
     gate (COVER-PICKER-22). Stored images never change, so it may be cached for long."""
@@ -392,11 +370,9 @@ async def stored_art(
     if found is None:
         raise not_found(f"art {sha256}")
     data = await asyncio.to_thread(found.read_bytes)
-    if thumb:
-        with contextlib.suppress(Exception):
-            data = await asyncio.to_thread(_make_thumb, data)
-    response = _image_response(data)
-    response.headers["ETag"] = f'"{sha256}-thumb"' if thumb else f'"{sha256}"'
+    side = art_side(thumb, size)
+    response = _image_response(await resized(data, side))
+    response.headers["ETag"] = art_etag(sha256, side)
     response.headers["Cache-Control"] = "private, max-age=31536000, immutable"
     return response
 

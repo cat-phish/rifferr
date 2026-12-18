@@ -429,9 +429,13 @@ steps:
     with:
       edit: true
       message: "Last edits for $albumartist - $album before it goes into the library"
-      show: [albumartist, albumartists, albumartist_sort, album, albumtype, albumtypes,
-             year, original_year, label, catalognum, country, media, albumstatus, genre,
-             comp, disctotal, mb_albumid, mb_releasegroupid]
+      # Album fields, and the track columns shown next to them (REVIEW-POLISH-10).
+      show: &final-show
+        album: [albumartist, albumartists, albumartist_sort, album, albumtype, albumtypes,
+                year, original_year, label, catalognum, country, media, albumstatus, genre,
+                comp, disctotal, mb_albumid, mb_releasegroupid]
+        item: [disc, track, tracktotal, title, artist, artists, length, format, bitrate,
+               mb_trackid]
   # ReplayGain (album and track gain) while the album is still in staging, before it
   # moves into the library (author, 2026-11-23). It comes after final-write, so every
   # manual edit is done first, and before final-move, whose review follows it.
@@ -471,12 +475,7 @@ steps:
       # The move's review (LIBRARY-MOVE-18) shows the cover with its size and these fields,
       # plus every field this run changed, marked; edits belong in final-write. The cover
       # beets' fetchart found during import is reviewed here (author, 2026-11-22).
-      show:
-        album: [albumartist, albumartists, albumartist_sort, album, albumtype, albumtypes,
-                year, original_year, label, catalognum, country, media, albumstatus, genre,
-                comp, disctotal, mb_albumid, mb_releasegroupid]
-        item: [disc, track, tracktotal, title, artist, artists, length, format, bitrate,
-               mb_trackid]
+      show: *final-show  # the same fields as final-write
       # Images other than the cover go in an Art sub-folder; everything else that came
       # along (rip logs, cue sheets) keeps its place in the album folder.
       # The kept full-size cover (art-size) and the album's own cover kept when it was

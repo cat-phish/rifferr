@@ -62,6 +62,28 @@ async def test_LIBRARY_HUB_3_album_art_thumbnail_route(beets_env: BeetsEnv) -> N
             assert thumb.getpixel((64, 32)) == pytest.approx((200, 50, 50), abs=3)
 
 
+async def test_REVIEW_POLISH_8_album_art_size(beets_env: BeetsEnv) -> None:
+    backend = beets_env.backend()
+    seed(backend, [{"album": "Live", "albumartist": "Band", "items": [{"title": "Song"}]}])
+    art = beets_env.music / "cover.jpg"
+    Image.new("RGB", (400, 200), color=(200, 50, 50)).save(art)
+    with backend.library() as lib:
+        album = next(iter(lib.albums()))
+        album.artpath = bytes(art)
+        album.store()
+
+    async with real_api(beets_env.root, beets_env.beetsdir) as api:
+        url = f"/api/albums/{album_id(album)}/art"
+        small = await api.client.get(url, params={"profile": "main", "size": 64})
+        assert small.status_code == 200, small.text
+        with Image.open(io.BytesIO(small.content)) as img:
+            assert img.size == (64, 32)
+        # smaller than the asked size: served as it is, not upscaled
+        big = await api.client.get(url, params={"profile": "main", "size": 600})
+        assert big.content == art.read_bytes()
+        assert big.headers["etag"] != small.headers["etag"]
+
+
 async def test_LIBRARY_HUB_4_stats_route(api: Api) -> None:
     r = await api.client.get("/api/profiles/main/library/stats")
     assert r.status_code == 200, r.text

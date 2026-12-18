@@ -1725,7 +1725,7 @@ function GateCard({
                     profile={gate.profile}
                     albumId={album.target.id}
                     source={{ kind: "run", runId: gate.run_id }}
-                    show={{ album: Object.keys(album.shown ?? {}) }}
+                    show={{ album: Object.keys(album.shown ?? {}), item: album.shown_items }}
                     held={{
                       pending: heldFor(album.target.id),
                       onChange: onHeld(album.target.id),

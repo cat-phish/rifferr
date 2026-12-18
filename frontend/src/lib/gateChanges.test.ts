@@ -43,7 +43,7 @@ test("REVIEW_4 an album change propagated to every track is one row with its ste
   expect(rows).toHaveLength(2);
   const [first] = rows;
   expect(first?.field).toBe("original_year");
-  expect(first?.where).toBe("album and all 15 tracks");
+  expect(first?.where).toBe("all 15 tracks (album field)");
   expect(first?.steps).toEqual(["dates"]);
   expect(first?.tracks[0]).toBe("1. Song 1");
 });
@@ -70,7 +70,7 @@ test("REVIEW_4 different steps or values stay separate rows", () => {
       change("item", "item-2", "genres", "Rock", "Oi", ["genre-bucket"]),
     ]),
   );
-  expect(rows.map((r) => r.where)).toEqual(["album", "1. Song 1", "2. Song 2"]);
+  expect(rows.map((r) => r.where)).toEqual(["album field", "1. Song 1", "2. Song 2"]);
 });
 
 test("REVIEW_4 a change to beets' date fields reads as one date", () => {
@@ -90,7 +90,7 @@ test("REVIEW_4 a change to beets' date fields reads as one date", () => {
   const [date] = rows;
   expect([date?.before, date?.after]).toEqual(["2018-06-29", "2018-06-09"]);
   expect(date?.fields).toEqual(["day"]);
-  expect(date?.where).toBe("album and 1. Song 1");
+  expect(date?.where).toBe("1. Song 1 (album field)");
 });
 
 test("REVIEW_4 a date change on tracks only stays its own row", () => {
@@ -101,4 +101,19 @@ test("REVIEW_4 a date change on tracks only stays its own row", () => {
 test("REVIEW_4 without the album's fields a partial date change stays as it is", () => {
   const rows = groupChanges(album([change("album", "a1", "day", 29, 9)], 1));
   expect(rows.map((r) => [r.label, r.field])).toEqual([[undefined, "day"]]);
+});
+
+test("REVIEW_POLISH_11 album-and-track changes never read 'album and ...'", () => {
+  const where = (changes: S["GateChange"][], tracks = 15) =>
+    groupChanges(album(changes, tracks)).map((r) => r.where);
+  expect(where(all("year", 0, 1982))).toEqual(["all 15 tracks (album field)"]);
+  expect(where(all("year", 0, 1982, 1), 1)).toEqual(["1. Song 1 (album field)"]);
+  expect(
+    where([
+      change("album", "a1", "year", 0, 1982),
+      change("item", "item-1", "year", 0, 1982),
+      change("item", "item-2", "year", 0, 1982),
+    ]),
+  ).toEqual(["tracks 1, 2 (album field)"]);
+  expect(where([change("album", "a1", "year", 0, 1982)])).toEqual(["album field"]);
 });

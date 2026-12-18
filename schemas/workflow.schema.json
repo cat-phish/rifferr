@@ -2734,12 +2734,19 @@
           "title": "On Timeout"
         },
         "show": {
-          "description": "Fields to show for each album",
-          "items": {
-            "type": "string"
-          },
-          "title": "Show",
-          "type": "array"
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "$ref": "#/$defs/With_review__ShowFields"
+            }
+          ],
+          "description": "Fields to show for each album: a list of album fields, or {album: [...], item: [...]} to also show these fields of each track",
+          "title": "Show"
         },
         "timeout": {
           "anyOf": [
@@ -2758,6 +2765,28 @@
         }
       },
       "title": "ReviewParams",
+      "type": "object"
+    },
+    "With_review__ShowFields": {
+      "additionalProperties": false,
+      "description": "Fields the reviewer sees with an album and its items (LIBRARY-MOVE-17).",
+      "properties": {
+        "album": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Album",
+          "type": "array"
+        },
+        "item": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Item",
+          "type": "array"
+        }
+      },
+      "title": "ShowFields",
       "type": "object"
     },
     "With_shell": {

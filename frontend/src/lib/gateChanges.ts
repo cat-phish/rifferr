@@ -14,7 +14,7 @@ export interface ChangeRow {
   album: boolean;
   /** Item ids, in the order the run's changes listed them. */
   items: string[];
-  /** "album", "album and all 15 tracks", "tracks 1–4, 7", or one track's label. */
+  /** "album field", "all 15 tracks (album field)", "tracks 1–4, 7", or one track's label. */
   where: string;
   /** Every changed track's label, for a tooltip. */
   tracks: string[];
@@ -121,7 +121,7 @@ function ymd([y, m, d]: Change["after"][]): string | null {
 
 function where(album: boolean, items: string[], labels: Record<string, string>, total: number) {
   const n = items.length;
-  if (n === 0) return "album";
+  if (n === 0) return "album field";
   const all = total > 0 && n === total;
   const tracks =
     all && n > 1
@@ -129,7 +129,8 @@ function where(album: boolean, items: string[], labels: Record<string, string>, 
       : n === 1
         ? (labels[items[0] ?? ""] ?? "1 track")
         : (ranges(items.map((id) => labels[id])) ?? `${String(n)} tracks`);
-  return album ? `album and ${tracks}` : tracks;
+  // REVIEW-POLISH-11: the album row is a field of the album, not one more thing changed.
+  return album ? `${tracks} (album field)` : tracks;
 }
 
 /** "tracks 1–4, 7" from labels like "3. Title" or "2-3. Title"; null if any has no number. */
