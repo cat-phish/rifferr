@@ -3,7 +3,8 @@ import { expect, test } from "vitest";
 import type { components } from "../api/schema";
 import { type Call, err, FakeEventSource, mockApi, renderApp } from "../test-utils";
 import { minutesSeconds } from "../lib/format";
-import { distancePercent, idLabel, parseIds } from "./ImportDecisionView";
+import { distancePercent } from "./ImportDecisionView";
+import { idLabel, parseIds } from "./ImportSearch";
 
 type S = components["schemas"];
 const PROFILES = [{ name: "main", backend: "beets", vars: [], secrets: [], error: null }];
