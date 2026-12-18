@@ -63,3 +63,8 @@ What is on `testing` and still needs trying on the test server before it goes to
 - [ ] Final-write card: run two albums to `final-write`. Each album should have its own card. Decide one while the other run is still busy. The decision should go through with no `not_waiting` error. (560f490, 38e7f38, 2026-12-17)
 - [ ] Final-write card layout: the cover preview should be sharp on a high-DPI screen. Tracks should show at once, to the right of the album fields on a wide screen, with the same fields as `final-move`. "Changed by this run" should read "all 15 tracks (album field)" or "album field", not "album and all 15 tracks". (560f490, 2026-12-17)
 - [ ] Cover sizes: run a cover search on an album. Candidates from Cover Art Archive, iTunes or Discogs should show a size such as `600×600` instead of "size unknown" once the search finishes. A `min_size` filter should then drop small ones. (d837808, 2026-12-17)
+
+## 2026-12-18 — dev 67569f3..06692e2
+
+- [ ] Search by ID: on an import decision, paste `https://www.discogs.com/release/29389726-Various-Oi-Aint-Dead-Volume-8-Chaos-In-Nederland`. "→ Discogs 29389726" should show under the box. A MusicBrainz release URL should show "→ MusicBrainz <MBID>". A bare number should show nothing. (b3082ab, 2026-12-18)
+- [ ] Lookup message: press Search by ID. "Looking it up …" should show, then change to "Lookup finished: found 1 release." once the lookup job ends, without reloading the page. (06692e2, 2026-12-18)
