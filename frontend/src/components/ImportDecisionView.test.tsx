@@ -1,7 +1,7 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import type { components } from "../api/schema";
-import { type Call, err, mockApi, renderApp } from "../test-utils";
+import { type Call, err, FakeEventSource, mockApi, renderApp } from "../test-utils";
 import { minutesSeconds } from "../lib/format";
 import { distancePercent, idLabel, parseIds } from "./ImportDecisionView";
 
@@ -504,5 +504,37 @@ test("IMPORT_EXTRAS_5 the card says where files the release doesn't list go", as
   fireEvent.click(within(card).getByRole("radio", { name: /Live c2/ }));
   expect(within(card).getByTestId("unmatched-files")).toHaveTextContent(
     "Unmatched files (no track): 28 Bonus.flac, 29 Hidden.flac",
+  );
+});
+
+test("IMPORT_UI_9 the lookup message ends when its job finishes", async () => {
+  setup(decision());
+  renderApp("/review?profile=main");
+  const card = await screen.findByTestId("queue-item");
+  fireEvent.change(within(card).getByPlaceholderText("release ID or URL"), {
+    target: { value: "https://www.discogs.com/release/29389726-Various" },
+  });
+  fireEvent.click(within(card).getByRole("button", { name: "Search by ID" }));
+  expect(await within(card).findByTestId("lookup-sent")).toHaveTextContent("Looking it up");
+  const finished = (job: string, state: string, result: unknown, error: string | null = null) => {
+    act(() => {
+      FakeEventSource.last("/api/events").emit(
+        "job.finished",
+        {
+          seq: 9,
+          ts: T0,
+          run_id: RUN,
+          type: "job.finished",
+          data: { job_id: job, kind: "import_lookup", state, error, result },
+        },
+        9,
+      );
+    });
+  };
+  finished("other", "succeeded", { candidates: 9, found: 9 }); // another decision's job
+  expect(within(card).getByTestId("lookup-sent")).toHaveTextContent("Looking it up");
+  finished("j2", "succeeded", { candidates: 3, found: 1 });
+  expect(await within(card).findByTestId("lookup-sent")).toHaveTextContent(
+    "Lookup finished: found 1 release.",
   );
 });

@@ -12,9 +12,10 @@ import {
   TextInput,
 } from "@mantine/core";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api, ok } from "../api/client";
-import type { ImportCandidate, ImportDecision } from "../api/types";
+import type { ImportCandidate, ImportDecision, RunEvent } from "../api/types";
+import { useAppEventListener } from "../lib/appEvents";
 import { minutesSeconds, time } from "../lib/format";
 import { basename } from "../lib/paths";
 import { webUrl } from "../lib/webUrl";
@@ -72,6 +73,17 @@ export function idLabel(text: string): string | null {
   return null;
 }
 
+/** What a finished `import_lookup` job's `job.finished` event says, for the person. */
+export function lookupOutcome(data: Record<string, unknown>): string {
+  if (data.state !== "succeeded") {
+    return `Lookup failed: ${typeof data.error === "string" ? data.error : "unknown error"}`;
+  }
+  const result = data.result as { found?: unknown } | null | undefined;
+  const found = typeof result?.found === "number" ? result.found : 0;
+  if (found === 0) return "Lookup finished: found nothing.";
+  return `Lookup finished: found ${String(found)} ${found === 1 ? "release" : "releases"}.`;
+}
+
 /** An import decision in the review queue (F-IMPORT-UI IMPORT-UI-15; layout and colors
  * F-UI-REFRESH UI-REFRESH-6 .. -9): candidates on the left, the selected one's track
  * table on the right, the main actions in the item's header. */
@@ -109,6 +121,18 @@ export function ImportDecisionView({ decision }: { decision: ImportDecision }) {
       refresh();
     },
   });
+  // The lookup's job.finished can arrive before the POST that queued it answers, so
+  // every finished job is kept until the answer names one.
+  const finishedJobs = useRef(new Map<string, string>());
+  const [lookupDone, setLookupDone] = useState<string | null>(null);
+  const lookupJob = useRef<string | null>(null);
+  useAppEventListener((e: RunEvent) => {
+    if (e.type !== "job.finished" || typeof e.data.job_id !== "string") return;
+    if (e.data.kind !== "import_lookup") return;
+    const outcome = lookupOutcome(e.data);
+    finishedJobs.current.set(e.data.job_id, outcome);
+    if (e.data.job_id === lookupJob.current) setLookupDone(outcome);
+  });
   const lookup = useMutation({
     mutationFn: async (body: { ids?: string[]; artist?: string; album?: string }) =>
       ok(
@@ -117,7 +141,15 @@ export function ImportDecisionView({ decision }: { decision: ImportDecision }) {
           body,
         }),
       ),
-    onSuccess: refresh,
+    onMutate: () => {
+      lookupJob.current = null;
+      setLookupDone(null);
+    },
+    onSuccess: (res) => {
+      lookupJob.current = res.job_id;
+      setLookupDone(finishedJobs.current.get(res.job_id) ?? null);
+      refresh();
+    },
   });
   const busy = decide.isPending || lookup.isPending;
 
@@ -198,7 +230,8 @@ export function ImportDecisionView({ decision }: { decision: ImportDecision }) {
       )}
       {lookup.isSuccess && (
         <Text size="sm" c="dimmed" data-testid="lookup-sent">
-          Looking it up; new candidates appear here.
+          {lookupDone ??
+            "Looking it up; new candidates appear here. It waits for the album being imported now, so it can take a few minutes."}
         </Text>
       )}
       <Group justify="space-between" gap="xs">

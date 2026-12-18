@@ -152,6 +152,7 @@ are **not** part of the current task. Append here instead of acting on them.
 
 ## Done
 
+- B-224 [bug] (2026-12-18, from session) After an import decision lookup, "Looking it up; new candidates appear here." never went away (it followed the POST's success, not the job). A lookup whose release was already listed then looked stuck for 15+ minutes. → fixed 2026-12-18: the message follows the lookup's `job.finished` (`lookupOutcome`, IMPORT-UI-9).
 - B-222 [idea] (2026-12-18, from session) Search by ID accepts a full Discogs or MusicBrainz URL (beets extracts the ID), but the box kept showing the whole URL, so it wasn't clear it was understood. → fixed 2026-12-18: the box shows "→ Discogs 29389726" under it (`idLabel`, IMPORT-UI-9).
 - B-201 [bug] (2026-12-15, from session, author testing notes) Cover search shows many candidates as "size unknown" (`frontend/src/lib/covers.ts` `sizeLabel`). Find which providers return no width/height and whether to read the size from the downloaded image, so ranking (size_score) and the label are right. → done 2026-12-17: F-COVER-SIZES COVER-SIZES-1..6 (d837808).
 - B-202 [bug] (2026-12-15, from session, author testing notes) Final-write cover preview looks blurry though the full image is sharp when expanded, which suggests bad art. Likely the small `thumb=1` image scaled up; use a thumbnail at least the displayed size (mind high-DPI screens). → done 2026-12-17: F-REVIEW-POLISH REVIEW-POLISH-8 (560f490).
