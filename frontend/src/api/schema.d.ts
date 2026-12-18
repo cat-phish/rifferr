@@ -4402,6 +4402,11 @@ export interface components {
             shown?: {
                 [key: string]: boolean | number | string | string[] | null;
             };
+            /**
+             * Shown Items
+             * @description Track fields to show for each of the album's items (REVIEW-POLISH-10)
+             */
+            shown_items?: string[];
             target: components["schemas"]["TargetRef"];
         };
         /**
@@ -7790,6 +7795,8 @@ export interface operations {
                 profile: string;
                 /** @description Return a small thumbnail (LIBRARY-HUB-3) */
                 thumb?: boolean;
+                /** @description Resize the longest side to at most this many px */
+                size?: number | null;
             };
             header?: {
                 "if-none-match"?: string | null;
@@ -10112,6 +10119,8 @@ export interface operations {
             query?: {
                 /** @description Return a small thumbnail */
                 thumb?: boolean;
+                /** @description Resize the longest side to at most this many px */
+                size?: number | null;
             };
             header?: never;
             path: {

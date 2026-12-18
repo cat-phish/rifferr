@@ -5120,6 +5120,14 @@
             "title": "Shown",
             "type": "object"
           },
+          "shown_items": {
+            "description": "Track fields to show for each of the album's items (REVIEW-POLISH-10)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Shown Items",
+            "type": "array"
+          },
           "target": {
             "$ref": "#/components/schemas/TargetRef"
           }
@@ -12952,6 +12960,26 @@
             }
           },
           {
+            "description": "Resize the longest side to at most this many px",
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1200,
+                  "minimum": 64,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Resize the longest side to at most this many px",
+              "title": "Size"
+            }
+          },
+          {
             "in": "header",
             "name": "if-none-match",
             "required": false,
@@ -16059,6 +16087,26 @@
               "description": "Return a small thumbnail",
               "title": "Thumb",
               "type": "boolean"
+            }
+          },
+          {
+            "description": "Resize the longest side to at most this many px",
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1200,
+                  "minimum": 64,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Resize the longest side to at most this many px",
+              "title": "Size"
             }
           }
         ],

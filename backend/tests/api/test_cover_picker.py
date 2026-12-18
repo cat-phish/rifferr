@@ -139,6 +139,25 @@ async def test_COVER_PICKER_22_stored_art_thumbnail(api: Api) -> None:
         assert preview.size == (128, 102)
 
 
+async def test_REVIEW_POLISH_8_stored_art_size_bounds_the_longest_side(api: Api) -> None:
+    original = io.BytesIO()
+    Image.new("RGB", (1000, 800)).save(original, format="JPEG")
+    data = original.getvalue()
+    sha, _ = api.state.covers.store("main").put(data)
+    url = f"/api/profiles/main/art/{sha}"
+    thumb = await api.client.get(url, params={"thumb": True})
+    big = await api.client.get(url, params={"size": 600})
+    assert big.status_code == 200, big.text
+    assert big.headers["etag"] not in (thumb.headers["etag"], f'"{sha}"')
+    with Image.open(io.BytesIO(big.content)) as preview:
+        assert preview.size == (600, 480)
+    # never upscaled: a size above the original returns the original
+    same = await api.client.get(url, params={"size": 1200})
+    assert same.content == data
+    for bad in (10, 5000):
+        assert (await api.client.get(url, params={"size": bad})).status_code in (400, 422)
+
+
 async def test_COVER_PICKER_14_album_cover_is_an_undoable_manual_changeset(
     api: Api, shop: Shop, images: respx.MockRouter
 ) -> None:

@@ -211,7 +211,8 @@ function Cover({
       ok(await api.GET("/api/profiles/{profile}/covers", { params: { path: { profile } } })),
   });
   const art = heldSha ? storedArt(profile, heldSha) : albumArt(profile, albumId);
-  const thumb = heldSha ? storedArt(profile, heldSha, true) : albumArt(profile, albumId, true);
+  // 600 px for the 300 px preview: sharp on 2× screens (REVIEW-POLISH-8).
+  const thumb = heldSha ? storedArt(profile, heldSha, 600) : albumArt(profile, albumId, 600);
   const size = loaded?.src === art ? loaded.size : null;
   return (
     <Stack gap={4} align="flex-start" data-testid="album-check-cover">
@@ -457,6 +458,8 @@ export function AlbumCheckView({
       : null;
   if (target && !editorRow) setTarget(null);
   const editorBefore = track ? itemBefore(track.id, track.fields, trackIndex) : albumBefore;
+  // REVIEW-POLISH-10: a final-write gate puts tracks beside the album fields; a move's stacks.
+  const basis = (side: string) => (readOnly ? "1 1 100%" : side);
   return (
     <Group align="flex-start" gap="lg" wrap="wrap" data-testid="album-check">
       <Cover
@@ -515,90 +518,98 @@ export function AlbumCheckView({
             </Button>
           </Group>
         )}
-        {albumFields.length > 0 && (
-          <Table fz="sm" verticalSpacing={2} withRowBorders={false} data-testid="album-check-album">
-            <Table.Tbody>
-              {albumFields.map((f) => (
-                <Table.Tr key={f} data-field={f}>
-                  <Table.Td c="dimmed" ff="monospace" w={180}>
-                    {f}
-                  </Table.Td>
-                  <Table.Td>
-                    <EditableValue
-                      row={aRow}
-                      field={f}
-                      pending={pending}
-                      onOpen={openEditor}
-                      readOnly={readOnly}
-                    >
-                      <Value
-                        now={snap.fields[f]}
-                        before={albumBefore[f]}
-                        known={f in albumBefore}
-                        kind={kinds[f]}
-                      />
-                    </EditableValue>
-                  </Table.Td>
-                </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </Table>
-        )}
-        {itemFields.length > 0 && (
-          <Table.ScrollContainer minWidth={400}>
-            <Table fz="sm" verticalSpacing={2} striped data-testid="album-check-items">
-              <Table.Thead>
-                <Table.Tr>
-                  {itemFields.map((f) => (
-                    <Table.Th key={f} ff="monospace">
-                      {f}
-                    </Table.Th>
-                  ))}
-                </Table.Tr>
-              </Table.Thead>
+        <Group align="flex-start" gap="sm" wrap="wrap" data-testid="album-check-fields">
+          {albumFields.length > 0 && (
+            <Table
+              fz="sm"
+              verticalSpacing={2}
+              withRowBorders={false}
+              style={{ flex: basis("1 1 320px"), width: "auto" }}
+              data-testid="album-check-album"
+            >
               <Table.Tbody>
-                {items.map((it, i) => {
-                  const was = itemBefore(it.id, it.fields, i);
-                  const row = itemRow(snap, it);
-                  return (
-                    <Table.Tr key={it.id} data-item={it.id}>
-                      {itemFields.map((f, n) => (
-                        <Table.Td key={f} data-field={f}>
-                          {/* IMPORT-EXTRAS-6: a file its matched release doesn't list */}
-                          {n === 0 && it.fields[NOT_ON_RELEASE] === "1" && (
-                            <Badge
-                              size="xs"
-                              variant="light"
-                              color="yellow"
-                              mr={4}
-                              data-testid="not-on-release"
-                            >
-                              not on the release
-                            </Badge>
-                          )}
-                          <EditableValue
-                            row={row}
-                            field={f}
-                            pending={pending}
-                            onOpen={openEditor}
-                            readOnly={readOnly}
-                          >
-                            <Value
-                              now={it.fields[f]}
-                              before={was[f]}
-                              known={f in was}
-                              kind={kinds[f]}
-                            />
-                          </EditableValue>
-                        </Table.Td>
-                      ))}
-                    </Table.Tr>
-                  );
-                })}
+                {albumFields.map((f) => (
+                  <Table.Tr key={f} data-field={f}>
+                    <Table.Td c="dimmed" ff="monospace" w={180}>
+                      {f}
+                    </Table.Td>
+                    <Table.Td>
+                      <EditableValue
+                        row={aRow}
+                        field={f}
+                        pending={pending}
+                        onOpen={openEditor}
+                        readOnly={readOnly}
+                      >
+                        <Value
+                          now={snap.fields[f]}
+                          before={albumBefore[f]}
+                          known={f in albumBefore}
+                          kind={kinds[f]}
+                        />
+                      </EditableValue>
+                    </Table.Td>
+                  </Table.Tr>
+                ))}
               </Table.Tbody>
             </Table>
-          </Table.ScrollContainer>
-        )}
+          )}
+          {itemFields.length > 0 && (
+            <Table.ScrollContainer minWidth={400} style={{ flex: basis("2 1 400px"), minWidth: 0 }}>
+              <Table fz="sm" verticalSpacing={2} striped data-testid="album-check-items">
+                <Table.Thead>
+                  <Table.Tr>
+                    {itemFields.map((f) => (
+                      <Table.Th key={f} ff="monospace">
+                        {f}
+                      </Table.Th>
+                    ))}
+                  </Table.Tr>
+                </Table.Thead>
+                <Table.Tbody>
+                  {items.map((it, i) => {
+                    const was = itemBefore(it.id, it.fields, i);
+                    const row = itemRow(snap, it);
+                    return (
+                      <Table.Tr key={it.id} data-item={it.id}>
+                        {itemFields.map((f, n) => (
+                          <Table.Td key={f} data-field={f}>
+                            {/* IMPORT-EXTRAS-6: a file its matched release doesn't list */}
+                            {n === 0 && it.fields[NOT_ON_RELEASE] === "1" && (
+                              <Badge
+                                size="xs"
+                                variant="light"
+                                color="yellow"
+                                mr={4}
+                                data-testid="not-on-release"
+                              >
+                                not on the release
+                              </Badge>
+                            )}
+                            <EditableValue
+                              row={row}
+                              field={f}
+                              pending={pending}
+                              onOpen={openEditor}
+                              readOnly={readOnly}
+                            >
+                              <Value
+                                now={it.fields[f]}
+                                before={was[f]}
+                                known={f in was}
+                                kind={kinds[f]}
+                              />
+                            </EditableValue>
+                          </Table.Td>
+                        ))}
+                      </Table.Tr>
+                    );
+                  })}
+                </Table.Tbody>
+              </Table>
+            </Table.ScrollContainer>
+          )}
+        </Group>
       </Stack>
     </Group>
   );

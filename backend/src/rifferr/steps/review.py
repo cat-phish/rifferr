@@ -12,7 +12,7 @@ from typing import Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from rifferr.backends.base import BackendCapabilities, TemplateError
-from rifferr.core.changeset import FieldName
+from rifferr.core.changeset import FieldName, ShowFields
 from rifferr.core.duration import Duration, parse_duration
 from rifferr.core.review import GateRequest
 from rifferr.core.workflow.template_fields import TEMPLATE_EXTRA
@@ -30,8 +30,10 @@ class ReviewParams(BaseModel):
         "(https://beets.readthedocs.io/en/stable/reference/pathformat.html)",
         json_schema_extra=TEMPLATE_EXTRA,
     )
-    show: list[FieldName] = Field(
-        default_factory=list[str], description="Fields to show for each album"
+    show: list[FieldName] | ShowFields = Field(
+        default_factory=list[str],
+        description="Fields to show for each album: a list of album fields, or "
+        "{album: [...], item: [...]} to also show these fields of each track",
     )
     on_reject: Literal["stop", "undo"] = Field(
         default="stop",
@@ -70,6 +72,7 @@ class ReviewStep:
         if not albums:
             ctx.log("nothing to review")
             return StepResult(outputs={"albums": 0})
+        show = params.show if isinstance(params.show, ShowFields) else ShowFields(album=params.show)
         requests: list[GateRequest] = []
         for album in albums:
             message: str | None = None
@@ -79,8 +82,10 @@ class ReviewStep:
                 except TemplateError as exc:
                     ctx.fail_target(album.id, f"message: {exc}")
                     continue
-            shown = {f: album.fields.get(f) for f in params.show}
-            requests.append(GateRequest(album_id=album.id, message=message, shown=shown))
+            shown = {f: album.fields.get(f) for f in show.album}
+            requests.append(
+                GateRequest(album_id=album.id, message=message, shown=shown, shown_items=show.item)
+            )
         if not requests:
             return StepResult(outputs={"albums": 0})
         timeout = parse_duration(params.timeout) if params.timeout is not None else None
@@ -90,6 +95,9 @@ class ReviewStep:
             on_timeout=(params.on_timeout or "reject") if timeout is not None else None,
             edit=params.edit,
         )
-        gate_id = ctx.open_gate(requests, options)
         ctx.log(f"waiting for review of {len(requests)} album(s)")
-        return StepResult(outputs={"gate": gate_id, "albums": len(requests)})
+        # REVIEW-POLISH-9: an edit gate is one final check card per album. Outputs are
+        # scalars, so several gate ids are joined by spaces.
+        groups = [[r] for r in requests] if params.edit else [requests]
+        gate = " ".join(ctx.open_gate(g, options) for g in groups)
+        return StepResult(outputs={"gate": gate, "albums": len(requests)})

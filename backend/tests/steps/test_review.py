@@ -384,3 +384,50 @@ async def test_REVIEW_12_the_gate_writes_nothing(h: Harness) -> None:
     assert before == after
     assert list(h.engine.changesets.for_run(run.id)) == []
     assert h.engine.journal.for_run(run.id) == []
+
+
+# -- F-REVIEW-POLISH: final-write gates ---------------------------------------------------
+
+
+async def test_REVIEW_POLISH_9_edit_gate_opens_one_gate_per_album(h: Harness) -> None:
+    run = h.run(wf("{id: check, uses: review, with: {edit: true, show: [album]}}", THEN))
+    album(h, run, "A")
+    album(h, run, "B")
+    await h.engine.execute(run)
+    assert run.state is RunState.waiting_review
+    both = gates(h)
+    assert [[a.label for a in g.albums] for g in both] == [["Artist - A"], ["Artist - B"]]
+    assert all(g.edit and g.step_id == "check" for g in both)
+    assert run.gates == [g.id for g in both]
+    finished = data(h, run, "run.step.finished")[-1]
+    assert finished["outputs"] == {"gate": " ".join(g.id for g in both), "albums": 2}
+
+
+async def test_REVIEW_POLISH_9_gate_without_edit_still_covers_every_album(h: Harness) -> None:
+    run = h.run(wf(GATE))
+    album(h, run, "A")
+    album(h, run, "B")
+    await h.engine.execute(run)
+    (gate,) = gates(h)
+    assert len(gate.albums) == 2
+
+
+def test_REVIEW_POLISH_10_show_is_a_list_or_album_and_item_fields() -> None:
+    flat = ReviewParams.model_validate({"show": ["album", "year"]})
+    assert flat.show == ["album", "year"]
+    split = ReviewParams.model_validate({"show": {"album": ["album"], "item": ["title"]}})
+    assert not isinstance(split.show, list)
+    assert (split.show.album, split.show.item) == (["album"], ["title"])
+    with pytest.raises(ValueError, match="extra"):
+        ReviewParams.model_validate({"show": {"album": [], "tracks": ["title"]}})
+
+
+async def test_REVIEW_POLISH_10_item_fields_reach_the_gate(h: Harness) -> None:
+    run = h.run(
+        wf("{id: check, uses: review, with: {edit: true, show: {album: [year], item: [title]}}}")
+    )
+    album(h, run, "A", year=2001)
+    await h.engine.execute(run)
+    (gate,) = gates(h)
+    (a,) = gate.albums
+    assert (a.shown, a.shown_items) == ({"year": 2001}, ["title"])

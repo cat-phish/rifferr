@@ -11,7 +11,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from rifferr.core.changeset import FieldChange, FieldEffect, TargetRef
+from rifferr.core.changeset import FieldChange, FieldEffect, FieldName, TargetRef
 from rifferr.core.snapshot import FieldValue
 
 GateState = Literal["pending", "continued", "rejected", "cancelled"]
@@ -43,6 +43,10 @@ class GateAlbum(BaseModel):
     label: str
     message: str | None = None
     shown: dict[str, FieldValue] = Field(default_factory=dict[str, FieldValue])
+    shown_items: list[FieldName] = Field(
+        default_factory=list[str],
+        description="Track fields to show for each of the album's items (REVIEW-POLISH-10)",
+    )
     changes: list[GateChange] = Field(
         default_factory=list[GateChange],
         description="The run's changes to the album and its items so far (REVIEW-4)",
@@ -114,3 +118,4 @@ class GateRequest(BaseModel):
     album_id: str
     message: str | None = None
     shown: dict[str, FieldValue] = Field(default_factory=dict[str, FieldValue])
+    shown_items: list[FieldName] = Field(default_factory=list[str])

@@ -1423,6 +1423,7 @@ class Engine:
                     label=label(album),
                     message=request.message,
                     shown=dict(request.shown),
+                    shown_items=list(request.shown_items),
                     changes=fold_changes(entries, album, step_of),
                     items=track_labels(album),
                     fields=dict(album.fields),

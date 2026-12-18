@@ -884,6 +884,58 @@ test("REVIEW_13 REVIEW_14 an edit gate holds edits; Discard edits is apart from 
   expect(within(card).getByRole("button", { name: "Continue" })).toBeInTheDocument();
 });
 
+test("REVIEW_POLISH_8 REVIEW_POLISH_10 final-write shows a sharp cover and every track next to the album fields", async () => {
+  const base = gate({ edit: true, on_reject: "stop" });
+  const [first] = base.albums;
+  if (first === undefined) throw new Error("no album");
+  setup({
+    queue: () => [gateItem({ ...base, albums: [{ ...first, shown_items: ["track", "title"] }] })],
+    extra: {
+      [`GET /api/runs/${NEW_RUN}/albums/a1/before`]: () => ({
+        album_id: "a1",
+        album: {},
+        items: {},
+        folder: [],
+      }),
+      "GET /api/profiles/main/library": () => ({
+        albums: [
+          {
+            id: "a1",
+            path: "/staging/Band/Live",
+            fields: { album: "Live", albumartist: "Band", albumtype: "ep" },
+            items: [
+              { id: "i1", path: "x", fields: { track: 1, title: "One" } },
+              { id: "i2", path: "y", fields: { track: 2, title: "Two" } },
+            ],
+          },
+        ],
+        album_fields: [],
+        item_fields: [],
+        truncated: false,
+        field_kinds: {},
+      }),
+    },
+  });
+  renderApp("/review?profile=main");
+  const check = await screen.findByTestId("album-check");
+  expect(within(check).getByRole("img", { name: "Cover of Band - Live" })).toHaveAttribute(
+    "src",
+    "/api/albums/a1/art?profile=main&size=600",
+  );
+  // The track list shows at once, without "All fields", beside the album fields.
+  const fields = within(check).getByTestId("album-check-fields");
+  expect(within(fields).getByTestId("album-check-album")).toBeInTheDocument();
+  const tracks = await within(fields).findByTestId("album-check-items");
+  expect(
+    within(tracks)
+      .getAllByRole("columnheader")
+      .map((h) => h.textContent),
+  ).toEqual(["track", "title"]);
+  expect(within(tracks).getByText("Two")).toBeInTheDocument();
+  expect(within(check).getByRole("switch", { name: "All fields" })).not.toBeChecked();
+  expect(within(tracks).getAllByRole("button", { name: "Edit title" })).toHaveLength(2);
+});
+
 test("REVIEW_14 the editor offers the value before this run", async () => {
   const { calls } = setup({
     queue: () => [gateItem(gate({ edit: true, on_reject: "stop" }))],
