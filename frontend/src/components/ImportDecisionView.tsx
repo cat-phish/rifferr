@@ -56,6 +56,22 @@ export function parseIds(text: string): string[] {
     .filter((s) => s !== "");
 }
 
+const MBID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+
+/** The release a pasted Discogs or MusicBrainz URL (or a bare MBID) stands for, as
+ * "Discogs 29389726", so the person sees what beets will look up (IMPORT-UI-9). beets
+ * itself extracts the ID (`beets.util.id_extractors`); this only mirrors it for display.
+ * A bare number gets no label: it could be any source's ID. */
+export function idLabel(text: string): string | null {
+  const discogs = /discogs\.com\/(?:[^/]+\/)?release\/(\d+)/i.exec(text)?.[1];
+  if (discogs) return `Discogs ${discogs}`;
+  const mb = MBID.exec(text);
+  if (mb && (/musicbrainz\.org\//i.test(text) || text.trim() === mb[0])) {
+    return `MusicBrainz ${mb[0].toLowerCase()}`;
+  }
+  return null;
+}
+
 /** An import decision in the review queue (F-IMPORT-UI IMPORT-UI-15; layout and colors
  * F-UI-REFRESH UI-REFRESH-6 .. -9): candidates on the left, the selected one's track
  * table on the right, the main actions in the item's header. */
@@ -608,6 +624,14 @@ function Search({
             </>
           }
           placeholder="release ID or URL"
+          description={
+            parseIds(ids)
+              .map((id) => idLabel(id))
+              .filter((l) => l !== null)
+              .map((l) => `→ ${l}`)
+              .join(", ") || undefined
+          }
+          inputWrapperOrder={["label", "input", "description"]}
           value={ids}
           onChange={(e) => {
             setIds(e.currentTarget.value);

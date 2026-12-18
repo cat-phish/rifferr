@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import type { components } from "../api/schema";
 import { type Call, err, mockApi, renderApp } from "../test-utils";
 import { minutesSeconds } from "../lib/format";
-import { distancePercent, parseIds } from "./ImportDecisionView";
+import { distancePercent, idLabel, parseIds } from "./ImportDecisionView";
 
 type S = components["schemas"];
 const PROFILES = [{ name: "main", backend: "beets", vars: [], secrets: [], error: null }];
@@ -99,6 +99,18 @@ test("IMPORT_UI_15 helpers", () => {
   expect(minutesSeconds(3725)).toBe("62:05");
   expect(minutesSeconds(null)).toBe("");
   expect(parseIds(" a, b\nc ")).toEqual(["a", "b", "c"]);
+});
+
+test("IMPORT_UI_9 search by ID shows the release ID a pasted URL stands for", () => {
+  expect(idLabel("https://www.discogs.com/release/29389726-Various-Oi-Aint-Dead-Volume-8")).toBe(
+    "Discogs 29389726",
+  );
+  expect(idLabel("https://www.discogs.com/de/release/249504")).toBe("Discogs 249504");
+  const mbid = "c106150c-9beb-4d21-80b1-47ac68dd5b1b";
+  expect(idLabel(`https://musicbrainz.org/release/${mbid}`)).toBe(`MusicBrainz ${mbid}`);
+  expect(idLabel(mbid)).toBe(`MusicBrainz ${mbid}`);
+  expect(idLabel("29389726")).toBeNull(); // bare number: the source is unknown
+  expect(idLabel("https://example.com/x")).toBeNull();
 });
 
 test("IMPORT_UI_15 candidates best first, track table, import this match", async () => {
