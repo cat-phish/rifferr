@@ -9,7 +9,7 @@ Commands:
     spec.py show <SPEC-ID> [--section NAME]
     spec.py behavior <BEHAVIOR-ID>
     spec.py tests [<SPEC-ID>]
-    spec.py backlog [--tag T] [--section S]
+    spec.py backlog [--tag T] [--section S] [--priority P]
     spec.py lint
 """
 
@@ -48,9 +48,11 @@ DEFAULT_TEST_DIRS = (
 DEFAULT_STATUSES = ("Draft", "Approved", "Implemented", "Verified")
 BACKLOG_TAGS = ("idea", "bug", "debt", "question")
 BACKLOG_SECTIONS = ("Ideas", "Issues", "Tech debt", "Questions", "Done")
+# The priority tag is optional; an entry without one counts as medium.
+BACKLOG_PRIORITIES = ("high", "medium", "low")
 
 BACKLOG_RE = re.compile(
-    r"^- (?P<id>B-\d{3,})\s+\[(?P<tag>[a-z]+)\]\s+"
+    r"^- (?P<id>B-\d{3,})\s+\[(?P<tag>[a-z]+)\]\s+(?:\[(?P<priority>[a-z]+)\]\s+)?"
     r"\((?P<date>\d{4}-\d{2}-\d{2}), from (?P<source>[^)]+)\)\s+(?P<summary>\S.*)$"
 )
 TITLE_RE = re.compile(r"^# (?P<id>[A-Z0-9][A-Z0-9-]*): (?P<title>.+)$")
@@ -242,6 +244,7 @@ class BacklogEntry:
     date: str
     source: str
     summary: str
+    priority: str
 
 
 def parse_backlog(cfg: Config, errors: list[str] | None = None) -> list[BacklogEntry]:
@@ -262,7 +265,10 @@ def parse_backlog(cfg: Config, errors: list[str] | None = None) -> list[BacklogE
                 errors.append(f"{rel}:{lineno}: malformed entry: {line[:60]!r}")
             continue
         entries.append(
-            BacklogEntry(lineno, section, m["id"], m["tag"], m["date"], m["source"], m["summary"])
+            BacklogEntry(
+                lineno, section, m["id"], m["tag"], m["date"], m["source"], m["summary"],
+                m["priority"] or "medium",
+            )
         )
     return entries
 
@@ -274,6 +280,8 @@ def lint_backlog(cfg: Config, errors: list[str]) -> int:
     for e in entries:
         if e.tag not in BACKLOG_TAGS:
             errors.append(f"{rel}:{e.lineno}: {e.id} tag [{e.tag}] not in {BACKLOG_TAGS}")
+        if e.priority not in BACKLOG_PRIORITIES:
+            errors.append(f"{rel}:{e.lineno}: {e.id} priority [{e.priority}] not in {BACKLOG_PRIORITIES}")
         if e.id in seen:
             errors.append(f"{rel}:{e.lineno}: duplicate {e.id} (first at line {seen[e.id]})")
         seen[e.id] = e.lineno
@@ -286,7 +294,9 @@ def cmd_backlog(cfg: Config, args: argparse.Namespace) -> int:
             continue
         if args.section and e.section.lower() != args.section.lower():
             continue
-        print(f"{e.id}  {e.tag:<8} {e.section:<10} {e.summary}")
+        if args.priority and e.priority != args.priority:
+            continue
+        print(f"{e.id}  {e.tag:<8} {e.priority:<6} {e.section:<10} {e.summary}")
     return 0
 
 
@@ -486,6 +496,7 @@ def main() -> int:
     p_bl = sub.add_parser("backlog", help="List backlog entries")
     p_bl.add_argument("--tag")
     p_bl.add_argument("--section")
+    p_bl.add_argument("--priority", choices=BACKLOG_PRIORITIES)
     p_bl.set_defaults(func=cmd_backlog)
 
     p_lint = sub.add_parser("lint", help="Lint specs, overview index, and backlog")
