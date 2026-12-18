@@ -68,3 +68,7 @@ What is on `testing` and still needs trying on the test server before it goes to
 
 - [ ] Search by ID: on an import decision, paste `https://www.discogs.com/release/29389726-Various-Oi-Aint-Dead-Volume-8-Chaos-In-Nederland`. "→ Discogs 29389726" should show under the box. A MusicBrainz release URL should show "→ MusicBrainz <MBID>". A bare number should show nothing. (b3082ab, 2026-12-18)
 - [ ] Lookup message: press Search by ID. "Looking it up …" should show, then change to "Lookup finished: found 1 release." once the lookup job ends, without reloading the page. (06692e2, 2026-12-18)
+
+## 2026-12-18 — dev 035f779..76f2a80
+
+- [ ] Run order: with albums queued at `import` and imported albums queued at a later step (for example `to-staging`), the oldest run should go next, so imported albums keep moving to the library while new ones wait their turn. (76f2a80, 2026-12-18)
