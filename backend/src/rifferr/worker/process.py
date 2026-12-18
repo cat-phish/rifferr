@@ -578,7 +578,7 @@ class Worker:
         )
         if resuming:
             engine.restore_steps(run, step_records(history))
-        self.db.set_step_order(job.run, [r.id for r in run.steps])  # BATCH-STEPS-17
+        self.db.set_step_order(job.run, [r.id for r in run.steps])  # BATCH-STEPS-11
         return run
 
     async def _run_batch(self, job: Job) -> None:

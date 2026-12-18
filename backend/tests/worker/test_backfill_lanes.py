@@ -26,7 +26,7 @@ JOB_COLUMNS = next(m for m in migrations() if m[0] == 30)
 @pytest.fixture
 async def h(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Harness]:
     """A worker on an app DB that doesn't have migration 028 yet. Today's worker needs
-    the job columns of migration 030 (BATCH-STEPS-17), so they are added by hand."""
+    the job columns of migration 030 (step_order, BATCH-STEPS-11), so they are added by hand."""
     before = migrations()[:27]
     with monkeypatch.context() as m:
         m.setattr(rifferr.appdb_migrate, "migrations", lambda: before)

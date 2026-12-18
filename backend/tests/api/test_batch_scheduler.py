@@ -66,7 +66,7 @@ async def test_BATCH_STEPS_8_empty_review_queue_starts_at_once(db: AppDB) -> Non
     assert len(queued) == 1
     job = db.job(queued[0])
     assert job is not None
-    assert (job.kind, job.payload["step_id"], job.next_step_index) == ("batch", "rg", 1)
+    assert (job.kind, job.payload["step_id"]) == ("batch", "rg")
 
 
 async def test_BATCH_STEPS_8_busy_review_queue_waits_idle_after(db: AppDB) -> None:

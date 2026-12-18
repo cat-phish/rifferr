@@ -252,24 +252,9 @@ def _suspended_at(db: AppDB, steps: list[str], *lanes: tuple[str, str, list[Hold
     return job.run
 
 
-def test_BATCH_STEPS_17_resume_index_is_the_earliest_resumed_lane(tmp_path: Path) -> None:
-    db = AppDB(tmp_path / "rifferr.db")
-    steps = ["a", "b", "c", "d"]
-    run = _suspended_at(
-        db,
-        steps,
-        ("x", "b", [Hold("cover", "held")]),  # still held: not resumed
-        ("y", "c", [Hold("cover", "done")]),
-        ("z", "d", [Hold("cover", "done")]),
-    )
-    AppLanes(db).resolve_hold(run, "done")
-    assert db.requeue_if_released(run)
-    job = db.job_for_run(run)
-    assert job is not None
-    assert job.next_step_index == 2
-
-
-def test_BATCH_STEPS_17_lowest_index_first_then_oldest(tmp_path: Path) -> None:
+def test_WORKER_16_runs_oldest_first_whatever_their_next_step(tmp_path: Path) -> None:
+    """A resumed run keeps its place: runs and batch chunks are claimed oldest first, not
+    by their next step (BATCH-STEPS-17 removed 2026-12-18)."""
     db = AppDB(tmp_path / "rifferr.db")
     steps = ["a", "b", "c"]
     late = _suspended_at(db, steps, ("x", "c", []))
@@ -277,10 +262,7 @@ def test_BATCH_STEPS_17_lowest_index_first_then_oldest(tmp_path: Path) -> None:
     assert db.requeue(late)
     assert db.requeue(early)
     fresh = db.submit("main", payload())  # type: ignore[arg-type]
-    batch = db.submit_job("main", "batch", {}, None, next_step_index=1)
+    batch = db.submit_job("main", "batch", {}, None)
     decision = db.submit_job("main", "choice_apply", {}, late)
     order = [j.run_id or j.id for j in (db.claim_next("main") for _ in range(5)) if j]
-    assert order == [decision.run_id, fresh.run_id, early, batch.id, late]
-    job = db.job(fresh.id)
-    assert job is not None
-    assert job.next_step_index == 0
+    assert order == [decision.run_id, late, early, fresh.run_id, batch.id]

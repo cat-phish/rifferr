@@ -29,6 +29,11 @@ a person presses Run now. Only step types that declare support may be batched
 Separately, the worker claims `run` jobs whose next step comes earliest in the
 workflow first, so albums reach review before slow late steps run.
 
+Amended 2026-12-18 (author): the earliest-step-first order is removed. On a backlog of
+178 albums it held every imported album back until all of them were imported, and the
+batch gains nothing from it, because a batch only starts when no jobs are queued. Runs
+are claimed oldest first again (F-BATCH-STEPS BATCH-STEPS-17).
+
 ## Alternatives Considered
 - **Run lanes or workers in parallel (B-050):** gives parallelism for every
   step, but beets keeps the library in one SQLite file, and concurrent writers

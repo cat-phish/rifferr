@@ -105,8 +105,6 @@ class Job(BaseModel):
     """The run's ``{{ run.input }}`` as given by its trigger (F-TRIGGERS)."""
     result: JsonValue = None
     """What a finished non-run job did (e.g. an undo's report)."""
-    next_step_index: int = 0
-    """Run and batch jobs: the index of the next step, for the claim order (-17)."""
 
     @property
     def run(self) -> str:
@@ -202,17 +200,16 @@ class AppDB:
         kind: JobKind,
         payload: dict[str, JsonValue],
         run_id: str | None,
-        next_step_index: int = 0,
     ) -> Job:
         """Queue a job that isn't a run (e.g. a review decision about one of its ChangeSets).
-        A ``batch`` job is claimed like a run whose next step is ``next_step_index`` (-17)."""
+        A ``batch`` job is claimed in the same tier as runs (WORKER-16)."""
         if kind == "run":
             raise ValueError("use submit() for runs")
         job_id = new_ulid()
         row = self._conn.execute(
-            "INSERT INTO jobs (id, profile, kind, run_id, state, payload, created_at,"
-            " next_step_index) VALUES (?, ?, ?, ?, 'queued', ?, ?, ?) RETURNING *",
-            (job_id, profile, kind, run_id, json.dumps(payload), _now(), next_step_index),
+            "INSERT INTO jobs (id, profile, kind, run_id, state, payload, created_at)"
+            " VALUES (?, ?, ?, ?, 'queued', ?, ?) RETURNING *",
+            (job_id, profile, kind, run_id, json.dumps(payload), _now()),
         ).fetchone()
         note_profile_change(profile)
         return _job(row)
@@ -229,9 +226,9 @@ class AppDB:
             "  SELECT id FROM jobs WHERE profile = ? AND state = 'queued'"
             # UNDO-STEP-10: undo and reopen jobs first. WORKER-16: runs (and batch chunks,
             # BATCH-STEPS-10) last, so one resume follows all queued decisions; among them
-            # the earliest next step first, so albums reach a batch step together (-17).
+            # the oldest first, so a resumed run keeps its place ahead of newer runs.
             "  ORDER BY kind IN ('undo', 'reopen') DESC, kind NOT IN ('run', 'batch') DESC,"
-            " next_step_index, created_at, id LIMIT 1"
+            " created_at, id LIMIT 1"
             ") AND state = 'queued' RETURNING *",
             (_now(), profile),
         ).fetchone()
@@ -290,7 +287,7 @@ class AppDB:
             " WHERE run_id = ? AND kind = 'run' AND state = 'running'",
             (at, run_id),
         )
-        return self._indexed(run_id, cur.rowcount == 1)
+        return cur.rowcount == 1
 
     def requeue_if_released(self, run_id: str) -> bool:
         """Queue a waiting run once a lane of it is released (LANES-8): all of that lane's
@@ -318,7 +315,7 @@ class AppDB:
                 f" WHERE run_id = ? AND kind = 'run' AND state IN {SUSPENDED}",
                 (run_id,),
             )
-            return self._indexed(run_id, cur.rowcount == 1)
+            return cur.rowcount == 1
 
     def _released(self, run_id: str, holds: list[Hold]) -> bool:
         changesets = [h.ref for h in holds if h.kind == "changeset"]
@@ -362,7 +359,7 @@ class AppDB:
             " WHERE run_id = ? AND kind = 'run' AND state IN ('failed', 'succeeded')",
             (workflow_hash, json.dumps(payload), resume_after, run_id),
         )
-        return self._indexed(run_id, cur.rowcount == 1)
+        return cur.rowcount == 1
 
     def replace_workflow(
         self, run_id: str, payload: dict[str, JsonValue], workflow_hash: str
@@ -383,46 +380,23 @@ class AppDB:
             f" WHERE run_id = ? AND kind = 'run' AND state IN {SUSPENDED}",
             (run_id,),
         )
-        return self._indexed(run_id, cur.rowcount == 1)
+        return cur.rowcount == 1
 
     def set_step_order(self, run_id: str, step_ids: list[str]) -> None:
-        """The run's step ids after calls are expanded, for its job's order (-17)."""
+        """The run's step ids after calls are expanded, so batch steps start earliest first
+        (BATCH-STEPS-11)."""
         self._conn.execute(
             "UPDATE jobs SET step_order = ? WHERE run_id = ? AND kind = 'run'",
             (json.dumps(step_ids), run_id),
         )
 
     def step_index(self, run_id: str, step_id: str) -> int:
-        """The index of ``step_id`` in the run's step order; 0 if unknown (-17)."""
+        """The index of ``step_id`` in the run's step order; 0 if unknown (BATCH-STEPS-11)."""
         row = self._conn.execute(
             "SELECT step_order FROM jobs WHERE run_id = ? AND kind = 'run'", (run_id,)
         ).fetchone()
         order: list[str] = json.loads(row["step_order"] or "[]") if row is not None else []
         return order.index(step_id) if step_id in order else 0
-
-    def _indexed(self, run_id: str, queued: bool) -> bool:
-        """F-BATCH-STEPS BATCH-STEPS-17: a run job that was just queued gets the index of
-        its next step: the earliest position among its lanes that will run (active, or
-        waiting with every hold resolved). Returns ``queued``."""
-        if not queued:
-            return False
-        lanes = self._conn.execute(
-            "SELECT state, position, holds FROM run_lanes WHERE run_id = ?"
-            " AND state IN ('active', 'waiting') AND position IS NOT NULL",
-            (run_id,),
-        ).fetchall()
-        ready = [
-            lane["position"]
-            for lane in lanes
-            if lane["state"] == "active"
-            or self._released(run_id, [_hold(h) for h in json.loads(lane["holds"])])
-        ]
-        index = min((self.step_index(run_id, step) for step in ready), default=0)
-        self._conn.execute(
-            "UPDATE jobs SET next_step_index = ? WHERE run_id = ? AND kind = 'run'",
-            (index, run_id),
-        )
-        return True
 
     def finish_waiting(self, run_id: str, state: JobState, error: str | None = None) -> bool:
         """waiting_review -> a final state, once no lane waits any more (LANES-7, -9)."""

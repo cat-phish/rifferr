@@ -101,7 +101,7 @@ class BatchScheduler:
             payload["chunk"] = int(str(last.payload.get("chunk", 1))) + 1
             ran = last.result.get("albums", 0) if isinstance(last.result, dict) else 0
             payload["done"] = int(str(last.payload.get("done", 0))) + int(str(ran))
-        return self.db.submit_job(profile, "batch", payload, None, w.index)
+        return self.db.submit_job(profile, "batch", payload, None)
 
     def status(self, profile: str, workflow: str | None = None) -> list[PipelineBatch]:
         """BATCH-STEPS-18: each batch step of ``profile`` with parked albums, and why it

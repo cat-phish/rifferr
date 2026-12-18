@@ -1,4 +1,4 @@
-# F-BATCH-STEPS: Batch steps across runs, and earliest-step-first job order
+# F-BATCH-STEPS: Batch steps across runs
 Status: Implemented
 Milestone: M5
 
@@ -23,8 +23,10 @@ This spec adds two things:
    step runs once for the parked albums of **all runs** at that step, in chunks, so one
    `beet replaygain -a` call covers several albums and uses several cores. Then each album
    goes on in its own run.
-2. A job order inside the `run` tier: the worker first runs the run job whose next step
-   comes earliest in the workflow, so new imports reach review before late, slow steps run.
+2. ~~A job order inside the `run` tier by earliest next step~~. Removed 2026-12-18 (author):
+   with a large backlog, every new import went ahead of every imported album, so nothing
+   reached the library until all albums were imported. Runs are claimed oldest first again
+   (WORKER-16); see -17.
 
 Until now a step pass only covered lanes of one run (LANES-3). A batch pass spans runs, but
 each album's step record, outputs and change log still belong to its own run.
@@ -89,7 +91,7 @@ step for the albums parked there; it runs in **chunks** of at most `chunk` album
   step whatever the timer and review queue say. It covers the albums parked when it was
   pressed: their later chunks start without the idle condition, but still after queued jobs
   (-9). Albums parked later wait for the normal rule. A `batch` job from Run now is claimed
-  in the `run` tier, ordered like a run job whose next step is the batch step (-17).
+  in the `run` tier, oldest first like a run job (WORKER-16).
   Run now MUST stay available while a chunk of that step is running: it then adds the
   albums parked at that moment to the ones whose chunks skip the idle condition, and queues
   no second job while one is running (-11) (author, 2026-12-15).
@@ -137,11 +139,13 @@ step for the albums parked there; it runs in **chunks** of at most `chunk` album
   server shutdown (WORKER-8, -14) leaves its lanes parked; they run in a later chunk.
 
 ### Job order
-- BATCH-STEPS-17: Within the `run` tier of WORKER-16, the worker MUST claim the run job whose
-  **next step** has the lowest index in that run's workflow (after calls are expanded), then
-  the oldest. A new run's next step is index 0. A resume's next step is the earliest position
-  among its resumed lanes (LANES-8). The index is stored on the job when it is queued. The
-  other tiers (`undo`/`reopen`, then other non-run jobs) are unchanged.
+- BATCH-STEPS-17: Within the `run` tier of WORKER-16, the worker MUST claim run and `batch`
+  jobs oldest first, whatever their next step: a resumed run keeps its place ahead of newer
+  runs. (Amended 2026-12-18, author: this was "lowest next-step index first", so that albums
+  reach a batch step together. That made every new import wait-free and every imported album
+  wait for the whole backlog. Batches gain nothing from it, because a batch starts only when
+  the profile has no queued jobs, -8.) The `jobs.next_step_index` column (migration 030)
+  stays in the database, unused.
 
 ### Visibility
 - BATCH-STEPS-18: `GET /api/pipeline` MUST list, per batch step with parked albums: the step,
@@ -176,7 +180,7 @@ StepType.batchable: bool | Callable[[dict], bool]   # default False
 RunState: + waiting_batch                  # additive; schema and TS client regenerate
 Hold kind: batch, ref "<workflow>:<step_id>"
 Job kind: batch {profile, workflow, step_id, params_hash, run_now: bool}
-Job: + next_step_index: int | None         # run jobs only (-17)
+Job: + step_order (run's step ids, for -11)
 StepPass: + batch: {id, chunk, albums, runs} | None
 
 POST /api/pipeline/batch {profile, workflow, step_id} -> 202 {job_id}
@@ -257,7 +261,7 @@ never sees runs; it sees a selection, as today.
 - [x] Worker: run one chunk across runs; failed-chunk rerun; per-run passes, outputs, logs,
   journal; resolve holds (-12 to -15).
 - [x] Lanes leaving a batch: cancel, gone, send-back (-16).
-- [x] Job order by next step index (-17).
+- [x] Job order by next step index (-17). Reverted to oldest first 2026-12-18.
 - [x] API + UI: pipeline batches, Pipeline stage, Review banner, `batch.*` events (-18, -19).
 - [x] `main.yaml` replaygain move and `batch: {}`; `docs/coverage.md` (-20).
 - [x] Regenerate schemas and the TS client; ADR-001 status to Accepted.
