@@ -81,29 +81,33 @@ steps:
         # album name. Soundtracks stay under their album artist label.
         - query: "albumkind:collab"
           format: >-
-            ᐧCollaborations/$album%if{$original_year, ($original_year)}
+            ᐧCollaborations/$album%aunique{albumartist album,albumdisambig albumtype label catalognum year,()}%if{$original_year, ($original_year)}
             [%if{%ifgreater{$bitdepth,16,1},24-bit }$format]/%ifgreater{$disctotal,1,Disc
             %unpad{$disc}/}$track. $title
         - query: "albumkind:compilation"
           format: >-
-            ᐧCompilations/$album%if{$original_year, ($original_year)}
+            ᐧCompilations/$album%aunique{albumartist album,albumdisambig albumtype label catalognum year,()}%if{$original_year, ($original_year)}
             [%if{%ifgreater{$bitdepth,16,1},24-bit }$format]/%ifgreater{$disctotal,1,Disc
             %unpad{$disc}/}$track. $title
         - query: "albumkind:split"
           format: >-
-            ᐧSplits/$album%if{$original_year, ($original_year)}
+            ᐧSplits/$album%aunique{albumartist album,albumdisambig albumtype label catalognum year,()}%if{$original_year, ($original_year)}
             [%if{%ifgreater{$bitdepth,16,1},24-bit }$format]/%ifgreater{$disctotal,1,Disc
             %unpad{$disc}/}$track. $title
         - query: "albumkind:soundtrack"
           format: >-
-            %the{$albumartist}/$album%if{$original_year, ($original_year)}
+            %the{$albumartist}/$album%aunique{albumartist album,albumdisambig albumtype label catalognum year,()}%if{$original_year, ($original_year)}
             [%if{%ifgreater{$bitdepth,16,1},24-bit }$format]/%ifgreater{$disctotal,1,Disc
             %unpad{$disc}/}$track. $title
         # Everything else: sorted by original year inside the artist folder, e.g.
         # "Beatles, The/(1969) Abbey Road [FLAC]/01. Come Together.flac".
+        # %aunique (every format above too): when two albums in the library share album
+        # artist and album name (a deluxe and a standard edition kept with Keep both), beets
+        # adds the first field that tells them apart, e.g. "Abbey Road (Deluxe) [FLAC]".
+        # Albums without a twin get nothing added. https://beets.readthedocs.io/en/stable/reference/pathformat.html#aunique
         - query: default
           format: >-
-            %the{$albumartist}/%if{$original_year,($original_year) }$album
+            %the{$albumartist}/%if{$original_year,($original_year) }$album%aunique{albumartist album,albumdisambig albumtype label catalognum year,()}
             [%if{%ifgreater{$bitdepth,16,1},24-bit }$format]/%ifgreater{$disctotal,1,Disc
             %unpad{$disc}/}$track. $title
   # The album's folder in `incoming` is empty now (or holds only what beets couldn't
