@@ -515,10 +515,10 @@ class WorkerSupervisor:
         holds it (REVIEW-12). ``reject`` ends the run here (``on_reject: stop``) or
         queues a worker job that undoes the run's changes first (``undo``). With
         ``albums`` only those albums' lanes are decided; the gate stays pending until
-        every album is (DASHBOARD-11). Raises ``KeyError`` for an unknown gate,
-        ``GateResolvedError`` when it was already decided or cancelled, ``GateAlbumsError``
-        for albums that aren't undecided albums of the gate, and ``ValueError`` while
-        its run isn't waiting yet.
+        every album is (DASHBOARD-11); a busy run's decision is queued for its worker
+        (REVIEW-POLISH-9). Raises ``KeyError`` for an unknown gate, ``GateResolvedError`` when
+        it was already decided or cancelled, ``GateAlbumsError`` for albums that aren't
+        undecided albums of the gate, and ``ValueError`` when its run is gone or finished.
         """
         if self._shutting_down:
             raise RuntimeError("server is shutting down")
@@ -529,7 +529,7 @@ class WorkerSupervisor:
         if gate.state != "pending":
             raise GateResolvedError(gate_id, gate.state)
         job = self.db.job_for_run(gate.run_id)
-        if job is None or job.state != "waiting_review":
+        if job is None or job.state not in ("queued", "running", "waiting_review", "waiting_batch"):
             state = job.state if job is not None else "missing"
             raise ValueError(f"run {gate.run_id} is {state}; the gate can't be decided yet")
         undecided = gate.undecided()
@@ -544,7 +544,7 @@ class WorkerSupervisor:
             "gate", gate.profile, gate.run_id, targets, gate.step_id, decision.capitalize(), by
         )
         held = [e for e in gate.edits if e.album in targets]
-        if decision == "continue" and held:
+        if decision == "continue" and (held or job.state != "waiting_review"):
             # REVIEW-15: write the held edits first; the worker then decides the albums.
             apply: dict[str, JsonValue] = {
                 "gate_id": gate_id,
@@ -582,7 +582,7 @@ class WorkerSupervisor:
                 AppLanes(self.db).drop_hold(gate.run_id, targets, gate_id)
             if self.db.requeue_if_released(gate.run_id):
                 await self.wake(gate.profile)
-        elif gate.on_reject == "undo":
+        elif gate.on_reject == "undo" or job.state != "waiting_review":  # stop: undoes nothing
             payload: dict[str, JsonValue] = {
                 "gate_id": gate_id,
                 "run_id": gate.run_id,

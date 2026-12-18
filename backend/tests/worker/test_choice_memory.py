@@ -326,3 +326,21 @@ def test_CHOICE_MEMORY_4_cached_files_see_every_write(tmp_path: Path) -> None:
     assert load_rules(rules).rules == []
     append_rule(rules, "Rock", None, "genre", "Rock")
     assert [r.label for r in load_rules(rules).rules] == ["Rock"]
+
+
+async def test_REVIEW_POLISH_6_a_remembered_favourite_highlights_no_suggest_when(
+    h: ChooseHarness,
+) -> None:
+    h.album_with("V", [{"title": "a"}], albumartist="X", media="Vinyl", label="Sub Pop")
+    remember(h, "remembered:\n  X: {Label: 3}\n")
+    options = (
+        "{label: Media, suggest: {when: 'media:Vinyl'}, actions: [{set: {comments: m}}]}, "
+        "{label: Label, suggest: {when: 'label:Sub'}, actions: [{set: {comments: l}}]}"
+    )
+    step = (
+        "{id: pick, uses: tags.choose, with: {show: [label, media], options: [%s], "
+        "remember: {file: artist-genres.yaml, by: albumartist}}}"
+    )
+    review = await waiting(h, wf(step % options, AFTER))
+    assert review.suggested == "o1"  # chosen by memory, not by o1's suggest.when
+    assert review.matched_shown == []

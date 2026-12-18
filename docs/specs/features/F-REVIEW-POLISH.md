@@ -71,7 +71,9 @@ All engine and UI behavior stays general: no workflow-specific field names (such
   `matched_shown: list[str]` — the subset of `show` field names referenced by positive
   (non-negated) terms in the winning suggested option's `suggest.when` query whose
   individual term matches the album. Negated terms (such as `^album::[(]Vinyl[)]$`) MUST
-  NOT be added to `matched_shown`. If no option is suggested, `matched_shown` MUST be
+  NOT be added to `matched_shown`. Terms count only from OR alternatives whose every term
+  matched. If no option is suggested, or the suggestion came from choice memory
+  (CHOICE-MEMORY-5) or a rules file rather than `suggest.when`, `matched_shown` MUST be
   empty. On choice group cards, per-album `matched_shown` remains available where `show`
   fields are displayed. No field names are hardcoded.
 - REVIEW-POLISH-7: On the choice card's `show` table (`choice-shown`), each row whose field
@@ -90,7 +92,11 @@ All engine and UI behavior stays general: no workflow-specific field names (such
 - REVIEW-POLISH-9: An `edit: true` review gate (`final-write`, REVIEW-13) MUST create one
   gate per album (matching `tags.choose` and `library.move`) so every album on `final-write`
   gets its own consistent card regardless of whether it came from a single-album or
-  multi-album run.
+  multi-album run. A gate MAY be decided while its run is queued or running (another
+  album's gate already let it go on): as in TAGS-CHOOSE-3a the decision is queued as a
+  worker job (`gate_apply` for continue, `review_reject` for reject, which undoes nothing
+  for `on_reject: stop`), and only a run that is gone or has finished refuses it
+  (2026-12-17 Cooldown audit).
 - REVIEW-POLISH-10: `review` `with.show` MUST accept either a flat list of album field
   names (existing behavior) or a `{album: [...], item: [...]}` mapping (like
   `library.move` LIBRARY-MOVE-18), storing `shown_items` (or passing `show.item`) on the
