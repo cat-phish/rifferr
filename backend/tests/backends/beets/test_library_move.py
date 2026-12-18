@@ -24,13 +24,15 @@ from rifferr.engine.undo import UndoContext, undo_entry
 from tests.backends.beets.conftest import BeetsEnv
 
 RUN = "01RUNLIBRARYMOVE000000001"
+# beets adds what tells two same-named albums apart (main.yaml, a kept deluxe edition).
+AUNIQUE = "%aunique{albumartist album,albumdisambig albumtype label catalognum year,()}"
 REGULAR = (
-    "%the{$albumartist}/%if{$original_year,($original_year) }$album "
+    f"%the{{$albumartist}}/%if{{$original_year,($original_year) }}$album{AUNIQUE} "
     "[%if{%ifgreater{$bitdepth,16,1},24-bit }$format]/"
     "%ifgreater{$disctotal,1,Disc %unpad{$disc}/}$track. $title"
 )
 SPLIT = (
-    "%the{$albumartist}/$album%if{$original_year, ($original_year)} "
+    f"%the{{$albumartist}}/$album{AUNIQUE}%if{{$original_year, ($original_year)}} "
     "[%if{%ifgreater{$bitdepth,16,1},24-bit }$format]/"
     "%ifgreater{$disctotal,1,Disc %unpad{$disc}/}$track. $title"
 )
