@@ -5,12 +5,16 @@ Checks source files against a line-count cap (default: 600 lines). Files listed
 in an optional allowlist (grandfathered debt) are allowed up to their recorded
 line count and fail if they grow further.
 
+`--update` rewrites the baseline but only ever tightens it: it refuses to raise
+a recorded ceiling or add a new over-cap file unless `--allow-grow` is given.
+
 The cap comes from `[ratchet].max_lines` in `.workflow.toml` unless
 `--max-lines` is given. `[ratchet].generated` lists generated files to skip,
 as paths relative to the root.
 
 Usage:
-    python3 scripts/loc_ratchet.py [--max-lines 600] [--baseline .loc-baseline.json] [--update]
+    python3 scripts/loc_ratchet.py [--max-lines 600] [--baseline .loc-baseline.json]
+                                   [--update [--allow-grow]]
 """
 
 from __future__ import annotations
@@ -76,6 +80,11 @@ def main() -> int:
     parser.add_argument(
         "--update", action="store_true", help="Write current over-cap files to baseline."
     )
+    parser.add_argument(
+        "--allow-grow",
+        action="store_true",
+        help="With --update, also raise ceilings and add new over-cap files.",
+    )
     args = parser.parse_args()
 
     root = args.root.resolve()
@@ -90,16 +99,27 @@ def main() -> int:
         if n > args.max_lines:
             over[str(p.relative_to(root))] = n
 
+    baseline: dict[str, int] = {}
+    if baseline_path.is_file():
+        baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
+
     if args.update:
+        grown = [
+            f"{rel} ({baseline.get(rel, 'new')} -> {n})"
+            for rel, n in sorted(over.items())
+            if n > baseline.get(rel, args.max_lines)
+        ]
+        # A first --update (no baseline file yet) records today's debt as-is.
+        if grown and baseline_path.is_file() and not args.allow_grow:
+            print("Refusing to raise the baseline (pass --allow-grow to accept):")
+            for line in grown:
+                print(f"  {line}")
+            return 1
         baseline_path.write_text(
             json.dumps(over, indent=2, sort_keys=True) + "\n", encoding="utf-8"
         )
         print(f"Wrote {len(over)} grandfathered files to {baseline_path}")
         return 0
-
-    baseline: dict[str, int] = {}
-    if baseline_path.is_file():
-        baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
 
     errors: list[str] = []
     for rel, n in over.items():

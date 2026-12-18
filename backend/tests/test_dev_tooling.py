@@ -316,3 +316,33 @@ def test_DEV_TOOLING_2_ruff_passes(args: list[str]) -> None:
         [ruff, *args, "."], cwd=BACKEND, capture_output=True, text=True, check=False
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_DEV_TOOLING_11_loc_ratchet_update_only_tightens(tmp_path: Path) -> None:
+    (tmp_path / ".workflow.toml").write_text("[ratchet]\nmax_lines = 2\n", encoding="utf-8")
+    (tmp_path / "long.py").write_text("a = 1\nb = 2\nc = 3\nd = 4\n", encoding="utf-8")
+    baseline = tmp_path / ".loc-baseline.json"
+    script = [sys.executable, str(REPO / "scripts" / "loc_ratchet.py"), "--root", str(tmp_path)]
+
+    def update(*extra: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [*script, "--update", *extra], capture_output=True, text=True, check=False
+        )
+
+    assert update().returncode == 0  # first run records today's debt
+    assert json.loads(baseline.read_text(encoding="utf-8")) == {"long.py": 4}
+
+    (tmp_path / "long.py").write_text("a = 1\nb = 2\nc = 3\n", encoding="utf-8")
+    assert update().returncode == 0  # shrinking tightens the ceiling
+    assert json.loads(baseline.read_text(encoding="utf-8")) == {"long.py": 3}
+
+    (tmp_path / "long.py").write_text("a = 1\nb = 2\nc = 3\nd = 4\ne = 5\n", encoding="utf-8")
+    (tmp_path / "new.py").write_text("a = 1\nb = 2\nc = 3\n", encoding="utf-8")
+    refused = update()
+    assert refused.returncode == 1
+    assert "long.py (3 -> 5)" in refused.stdout
+    assert "new.py (new -> 3)" in refused.stdout
+    assert json.loads(baseline.read_text(encoding="utf-8")) == {"long.py": 3}
+
+    assert update("--allow-grow").returncode == 0
+    assert json.loads(baseline.read_text(encoding="utf-8")) == {"long.py": 5, "new.py": 3}
