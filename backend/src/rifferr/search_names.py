@@ -1,8 +1,10 @@
 """Read a profile's workflows and tag scripts for the search-name patterns
 (F-SEARCH-LINKS SEARCH-LINKS-11, -12).
 
-Patterns are read again on every call, so an edited workflow or script reaches the next
-search without a restart. A file that doesn't load contributes nothing.
+Parsed profiles, expanded workflows (with their called sub-workflows), and tag scripts
+are cached by file stat stamp ``(mtime_ns, size, ino)``, so an edited file reaches the
+next search without a restart while unchanged files are not re-parsed on every request.
+A file that doesn't load contributes nothing.
 """
 
 from __future__ import annotations
@@ -13,20 +15,70 @@ from typing import Any, cast
 from rifferr.core.covers import CoverQuery, CoverReview
 from rifferr.core.profile import Profile, ProfileError, ProfileLoadError, merged_vars
 from rifferr.core.search_name import DerivedPattern, action_patterns, search_name, strip_patterns
-from rifferr.core.workflow import expand, load_workflow
+from rifferr.core.workflow import Workflow, expand, load_workflow
 from rifferr.core.workflow.yamldoc import parse
-from rifferr.profile_store import WORKFLOWS_DIR, load_profile, workflow_paths
+from rifferr.file_cache import FileCache
+from rifferr.profile_store import (
+    PROFILE_FILE,
+    WORKFLOWS_DIR,
+    load_profile,
+    profile_dir,
+    workflow_paths,
+)
 from rifferr.script_store import resolve_script
 from rifferr.steps.tagscript import TagScriptStep
 from rifferr.workflow_calls import read_calls
 
 CHOOSE_STEP = "tags.choose"
+type _Stamp = tuple[int, int, int]
+
+
+def _stamp(path: Path) -> _Stamp:
+    st = path.stat()
+    return (st.st_mtime_ns, st.st_size, st.st_ino)
+
+
+def _read_script_actions(path: Path) -> object:
+    data: Any = parse(path.read_text(encoding="utf-8"), str(path)).plain()
+    return cast(dict[str, Any], data).get("actions") if isinstance(data, dict) else None
+
+
+_scripts: FileCache[object] = FileCache(_read_script_actions)
+_profiles: FileCache[Profile] = FileCache(
+    lambda path: load_profile(path.parent.parent.parent, path.parent.name)
+)
+_workflows: dict[Path, tuple[tuple[tuple[Path, _Stamp], ...], Workflow]] = {}
+
+
+def _cached_profile(config_root: Path, name: str) -> Profile:
+    path = profile_dir(config_root, name) / PROFILE_FILE
+    try:
+        return _profiles.get(path)
+    except FileNotFoundError:
+        raise ProfileError(f"no profile '{name}' (expected {path})") from None
+
+
+def _load_expanded(folder: Path, path: Path) -> Workflow:
+    hit = _workflows.get(path)
+    if hit is not None:
+        stamps, cached = hit
+        try:
+            if all(_stamp(p) == s for p, s in stamps):
+                return cached
+        except OSError:
+            pass
+        _workflows.pop(path, None)
+    wf, doc = load_workflow(path.read_text(encoding="utf-8"), path.name)
+    calls = read_calls(folder, wf, doc, caller=path)
+    expanded = expand(wf, calls)
+    files = [path, *((folder / rel).resolve() for rel in calls.files)]
+    stamps = tuple((p, _stamp(p)) for p in dict.fromkeys(files))
+    _workflows[path] = (stamps, expanded)
+    return expanded
 
 
 def _script_actions(profile: Profile, name: str) -> object:
-    path = resolve_script(profile.root, name)
-    data: Any = parse(path.read_text(encoding="utf-8"), str(path)).plain()
-    return cast(dict[str, Any], data).get("actions") if isinstance(data, dict) else None
+    return _scripts.get(resolve_script(profile.root, name))
 
 
 def derived_patterns(profile: Profile) -> list[DerivedPattern]:
@@ -44,8 +96,7 @@ def derived_patterns(profile: Profile) -> list[DerivedPattern]:
 
     for path in workflow_paths(folder):
         try:
-            wf, doc = load_workflow(path.read_text(encoding="utf-8"), path.name)
-            wf = expand(wf, read_calls(folder, wf, doc, caller=path))
+            wf = _load_expanded(folder, path)
         except Exception:  # a broken workflow can't run, so it changes no album names
             continue
         variables = merged_vars(profile.vars, wf.vars)
@@ -86,7 +137,7 @@ def profile_patterns(
     None: the profile doesn't load."""
     if name not in cache:
         try:
-            p = load_profile(config_root, name)
+            p = _cached_profile(config_root, name)
             cache[name] = (p, album_patterns(p))
         except (ProfileError, ProfileLoadError):
             cache[name] = None
@@ -102,7 +153,7 @@ def search_query(
     ``patterns``: the profile's ``album_patterns``, when the caller already read them."""
     if patterns is None:
         try:
-            patterns = album_patterns(load_profile(config_root, profile))
+            patterns = album_patterns(_cached_profile(config_root, profile))
         except (ProfileError, ProfileLoadError):
             return query
     return query.model_copy(update={"album": search_name(query.album, patterns)})

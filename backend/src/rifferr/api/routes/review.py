@@ -47,7 +47,7 @@ from rifferr.api.models import (
     UndoBody,
 )
 from rifferr.api.readonly import READ_ONLY_RESPONSES, ask
-from rifferr.api.routes.review_ask import served_choice
+from rifferr.api.routes.review_ask import served_choice, served_choices
 from rifferr.api.routes.runs import held_step, step_order
 from rifferr.api.state import ServerState, State
 from rifferr.appdb import (
@@ -262,8 +262,8 @@ async def review_queue(
                 cover_review=with_search_query(state.config_root, cover, found[1] if found else []),
             )
         )
-    for choice in AppChoiceReviews(state.db).pending(profile=profile, run_id=run):
-        choice = served_choice(state, choice, links)
+    pending_choices = AppChoiceReviews(state.db).pending(profile=profile, run_id=run)
+    for choice in served_choices(state, pending_choices, links):
         items.append(
             QueueItem(
                 kind="choice",

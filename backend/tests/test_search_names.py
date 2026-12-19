@@ -7,10 +7,17 @@ from pathlib import Path
 
 import pytest
 
+from rifferr.core.covers import CoverQuery
 from rifferr.core.profile import Profile, ProfileLoadError
 from rifferr.core.search_name import DerivedPattern, action_patterns, album_pattern, search_name
 from rifferr.profile_store import create_profile, load_profile
-from rifferr.search_names import album_patterns, derived_patterns, search_album
+from rifferr.search_names import (
+    album_patterns,
+    derived_patterns,
+    profile_patterns,
+    search_album,
+    search_query,
+)
 
 WORKFLOW = """\
 name: tidy
@@ -153,3 +160,90 @@ def test_SEARCH_LINKS_13_invalid_regex_is_refused_with_its_path(root: Path) -> N
     with pytest.raises(ProfileLoadError) as err:
         profile(root)
     assert "search.album_strip.1" in str(err.value) or "search.album_strip[1]" in str(err.value)
+
+
+def test_SEARCH_LINKS_12_14_15_caches_unchanged_yaml_and_reloads_edits(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import rifferr.search_names as names
+
+    folder = root / "profiles/main"
+    (folder / "workflows/sub").mkdir(exist_ok=True)
+    called = folder / "workflows/sub/called.yaml"
+    called.write_text(
+        "name: called\nsteps:\n  - id: sub\n    uses: tags.script\n"
+        '    with:\n      actions:\n        - set: {album: "$album (Sub)"}\n',
+        encoding="utf-8",
+    )
+    tidy = folder / "workflows/tidy.yaml"
+    tidy.write_text(
+        WORKFLOW + "  - id: extra\n    uses: workflow\n    with: {workflow: sub/called.yaml}\n",
+        encoding="utf-8",
+    )
+
+    counts = {"profile": 0, "workflow": 0, "script": 0}
+    real_profile = names.load_profile
+    real_workflow = names.load_workflow
+    real_parse = names.parse
+
+    def count_profile(r: Path, n: str) -> Profile:
+        counts["profile"] += 1
+        return real_profile(r, n)
+
+    def count_workflow(text: str, source: str = "<string>") -> object:
+        counts["workflow"] += 1
+        return real_workflow(text, source)
+
+    def count_parse(text: str, source: str = "<string>") -> object:
+        counts["script"] += 1
+        return real_parse(text, source)
+
+    monkeypatch.setattr(names, "load_profile", count_profile)
+    monkeypatch.setattr(names, "load_workflow", count_workflow)
+    monkeypatch.setattr(names, "parse", count_parse)
+
+    first = profile_patterns(root, "main", {})
+    assert first is not None
+    assert search_query(root, "main", CoverQuery(album="Help (EP) (Sub)")).album == "Help"
+    assert counts == {"profile": 1, "workflow": 1, "script": 1}
+
+    # Repeated calls with a fresh request cache do not re-parse unchanged YAML files.
+    assert profile_patterns(root, "main", {}) is not None
+    assert search_query(root, "main", CoverQuery(album="Help (EP) (Sub)")).album == "Help"
+    assert counts == {"profile": 1, "workflow": 1, "script": 1}
+
+    # Editing a called sub-workflow takes effect on the next call.
+    called.write_text(
+        "name: called\nsteps:\n  - id: sub\n    uses: tags.script\n"
+        '    with:\n      actions:\n        - set: {album: "$album (Sub2)"}\n',
+        encoding="utf-8",
+    )
+    assert search_query(root, "main", CoverQuery(album="Help (Sub2)")).album == "Help"
+    assert counts["workflow"] == 2
+    assert counts["profile"] == 1
+    assert counts["script"] == 1
+
+    # Editing a script takes effect on the next call without re-parsing profile/workflow.
+    (folder / "scripts/types.yaml").write_text(
+        'actions:\n  - set: {album: "$album (Single)"}\n', encoding="utf-8"
+    )
+    assert search_query(root, "main", CoverQuery(album="Help (Single)")).album == "Help"
+    assert counts == {"profile": 1, "workflow": 2, "script": 2}
+
+    # Editing the calling workflow takes effect on the next call.
+    tidy.write_text(
+        WORKFLOW + "  - id: live\n    uses: tags.script\n"
+        '    with:\n      actions:\n        - set: {album: "$album [Live]"}\n',
+        encoding="utf-8",
+    )
+    assert search_query(root, "main", CoverQuery(album="Help [Live]")).album == "Help"
+    assert counts == {"profile": 1, "workflow": 3, "script": 2}
+
+    # Editing profile.yaml takes effect on the next call.
+    pfile = folder / "profile.yaml"
+    pfile.write_text(
+        pfile.read_text(encoding="utf-8") + "search:\n  album_strip: ['^Best ']\n",
+        encoding="utf-8",
+    )
+    assert search_query(root, "main", CoverQuery(album="Best Help")).album == "Help"
+    assert counts == {"profile": 2, "workflow": 3, "script": 2}

@@ -222,3 +222,28 @@ def test_REVIEW_ASK_5_existing_db_upgrades(tmp_path: Path) -> None:
         assert AppChoiceQuestions(db).list("c1") == []
     finally:
         db.close()
+
+
+async def test_REVIEW_ASK_5_review_queue_loads_questions_in_one_query(api: Api) -> None:
+    fake = setup(api)
+    for cid in ("c1", "c2", "c3"):
+        seed(api.state.db, cid)
+    fake.script({"answer": "First."}, {"answer": "Second."}, {"answer": "For c2."})
+    await ask(api, "Q1?", review_id="c1")
+    await ask(api, "Q2?", review_id="c1")
+    await ask(api, "Q3?", review_id="c2")
+
+    queries: list[str] = []
+    conn = api.state.db._conn  # pyright: ignore[reportPrivateUsage]
+    conn.set_trace_callback(lambda sql: queries.append(sql) if "choice_questions" in sql else None)
+    try:
+        r = await api.client.get("/api/review")
+    finally:
+        conn.set_trace_callback(None)
+
+    assert r.status_code == 200, r.text
+    assert len(queries) == 1
+    by_id = {i["id"]: i["choice_review"]["questions"] for i in r.json() if i["kind"] == "choice"}
+    assert [q["question"] for q in by_id["c1"]] == ["Q2?", "Q1?"]
+    assert [q["question"] for q in by_id["c2"]] == ["Q3?"]
+    assert by_id["c3"] == []

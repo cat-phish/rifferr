@@ -14,13 +14,13 @@ from pathlib import Path
 class FileCache[T]:
     def __init__(self, load: Callable[[Path], T]) -> None:
         self._load = load
-        self._entries: dict[Path, tuple[tuple[int, int], T]] = {}
+        self._entries: dict[Path, tuple[tuple[int, int, int], T]] = {}
 
     def get(self, path: Path) -> T:
         """``load(path)``, or the value from the last load if the file is unchanged.
         Raises ``FileNotFoundError`` when the file is missing."""
         st = path.stat()
-        stamp = (st.st_mtime_ns, st.st_size)
+        stamp = (st.st_mtime_ns, st.st_size, st.st_ino)
         hit = self._entries.get(path)
         if hit is not None and hit[0] == stamp:
             return hit[1]

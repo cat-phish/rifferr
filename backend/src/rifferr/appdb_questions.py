@@ -8,6 +8,7 @@ waiting, so every decision path cleans up (REVIEW-ASK-5).
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Collection
 from typing import TYPE_CHECKING
 
 from rifferr.core.review_ask import QUESTIONS_KEPT, ChoiceQuestion
@@ -55,3 +56,18 @@ class AppChoiceQuestions:
             (review_id,),
         ).fetchall()
         return [ChoiceQuestion.model_validate_json(r["body"]) for r in rows]
+
+    def by_review(self, review_ids: Collection[str]) -> dict[str, list[ChoiceQuestion]]:
+        """Each given review's questions, newest first, in one query."""
+        if not review_ids:
+            return {}
+        wanted = set(review_ids)
+        rows = self._conn.execute(
+            "SELECT review_id, body FROM choice_questions ORDER BY at DESC, id DESC"
+        ).fetchall()
+        out: dict[str, list[ChoiceQuestion]] = {}
+        for r in rows:
+            rid = r["review_id"]
+            if rid in wanted:
+                out.setdefault(rid, []).append(ChoiceQuestion.model_validate_json(r["body"]))
+        return out

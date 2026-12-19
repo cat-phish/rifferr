@@ -7,6 +7,7 @@ custom value, tag, run or lane (REVIEW-ASK-3).
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import UTC, datetime
 
 from fastapi import APIRouter
@@ -104,7 +105,10 @@ async def ask(review_id: str, body: AskBody, state: State) -> ChoiceQuestion:
 
 
 def served_choice(
-    state: ServerState, review: ChoiceReview, cache: dict[str, tuple[Profile, list[str]] | None]
+    state: ServerState,
+    review: ChoiceReview,
+    cache: dict[str, tuple[Profile, list[str]] | None],
+    questions: list[ChoiceQuestion] | None = None,
 ) -> ChoiceReview:
     """The review as served: link lists and search name from the profile now
     (SEARCH-LINKS-6, -14, REVIEW-POLISH-4), and its stored questions (REVIEW-ASK-5). A list
@@ -112,6 +116,17 @@ def served_choice(
     found = profile_patterns(state.config_root, review.profile, cache)
     groups = found[0].choices.link_groups(review.link_lists) if found else []
     search = search_name(review.album, found[1]) if found and review.album else review.album
-    questions = AppChoiceQuestions(state.db).list(review.id)
+    if questions is None:
+        questions = AppChoiceQuestions(state.db).list(review.id)
     update = {"search_link_groups": groups, "search_album": search, "questions": questions}
     return review.model_copy(update=update)
+
+
+def served_choices(
+    state: ServerState,
+    reviews: Sequence[ChoiceReview],
+    cache: dict[str, tuple[Profile, list[str]] | None],
+) -> list[ChoiceReview]:
+    """``served_choice`` for a batch of reviews, loading their questions in one query."""
+    by_id = AppChoiceQuestions(state.db).by_review([r.id for r in reviews])
+    return [served_choice(state, r, cache, by_id.get(r.id, [])) for r in reviews]
