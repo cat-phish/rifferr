@@ -1,5 +1,5 @@
 # F-REVIEW-AUDIO: Play an album's tracks on its review card
-Status: Implemented
+Status: Approved
 Milestone: M5
 
 ## Context
@@ -21,14 +21,16 @@ way `albums.art` finds a cover (`api/routes/covers.py`). The client never sends 
   single and group cards' album rows), review gates (`review`), and the move review
   (`library.move`). There is no workflow option. Import decisions (F-IMPORT-UI) MUST NOT have
   one: their files aren't in the library yet and have no item ids.
-- REVIEW-AUDIO-2: The player MUST load the album's track list only when it is first started:
+- REVIEW-AUDIO-2: The player MUST load the album's track list the first time it is started or the Tracks list is expanded:
   `GET /api/library?profile=<p>&album=<album_id>&include_items=true&include_art_hash=false`
   (F-LIBRARY-HUB). It plays the tracks in disc and track order, labeled "3. Title"
-  (REVIEW-4). Opening a card MUST NOT load tracks or audio.
+  (REVIEW-4). Opening a card MUST NOT load tracks or audio. Expanding the list alone
+  MUST NOT request audio.
 
 ### Player
 - REVIEW-AUDIO-3: The player MUST be one compact row: play/pause, previous track, next
-  track, a seek bar with the time, "+30 s", and the current track's label. It starts at
+  track, a seek bar with the time, "+30 s", the current track's label, and a Tracks toggle.
+  It starts at
   track 1, 0:00, and moves to the next track when one ends. After the last track it stops.
 - REVIEW-AUDIO-4: Only one player plays at a time on the page. Starting a player MUST pause
   any other.
@@ -66,6 +68,19 @@ way `albums.art` finds a cover (`api/routes/covers.py`). The client never sends 
   The player then shows "can't play in this browser" for that track and skips it. ffmpeg is
   already in the Docker image (`docker/Dockerfile`).
 
+### Expandable track list (B-228)
+- REVIEW-AUDIO-12: The Tracks toggle MUST start collapsed each time a card opens. When
+  expanded, show one row for every album track in disc and track order, with its existing
+  label (e.g. "3. Title"), duration, and track artist only when it differs from the album
+  artist. If the album artist is missing, show track artists when the tracks have
+  differing artists. For a Various Artists compilation with individually credited tracks, every track
+  artist is visible; tracks with the same artist as the album omit the repeated name.
+  The list uses the same loaded track data as playback (REVIEW-AUDIO-2, -5).
+- REVIEW-AUDIO-13: Choosing a track row MUST start that track at 0:00 and pause any other
+  player (REVIEW-AUDIO-4). Highlight the playing track. Show the existing "missing" and
+  "can't play in this browser" marks on affected rows (REVIEW-AUDIO-5, -11). The toggle and
+  list work wherever REVIEW-AUDIO-1 provides a player.
+
 ## Interfaces
 ```
 GET /api/items/{item_id}/audio?profile=<name>[&transcode=1[&start=<seconds>]]
@@ -80,6 +95,10 @@ Read-only worker request: items.audio {item_id} -> {path, size, mtime}
 ```
 UI: a `ReviewPlayer` component used by the choice card, group card rows, gate card and move
 card in `pages/ReviewPage.tsx`; one page-level "now playing" state for REVIEW-AUDIO-4.
+
+The existing library query's item data supplies label, disc/track order, duration and artist,
+with the album artist for comparison. The player shares one loaded track list between the
+controls and expanded view. The toggle state is local to the open card.
 
 ## Examples
 A genre-bucket card for "GBH - City Baby Attacked by Rats". The reviewer presses play. The
@@ -109,6 +128,9 @@ On an iPhone over Tailscale, a `.wma` track fails to decode. The player asks for
 - Playback on import decisions or in the Library tab (they could reuse the endpoint later).
 - A sample mode (start partway, auto-advance after N seconds).
 
+- Remembering whether Tracks was expanded, editing track tags, or merging this list with
+  Matching tracks (`show_tracks`, CHOICE-GROUPS-12). No match markers in the player's list.
+
 ## Open questions
 1. Resolved (author, 2026-12-15): transcode to MP3 192 kbit/s, not Opus. Why: MP3
    plays in every browser, including older Safari, and the stream is only for a quick listen.
@@ -118,6 +140,9 @@ On an iPhone over Tailscale, a `.wma` track fails to decode. The player asks for
    tracks); gates do (`GateAlbum.items`). The player loads the track list on first play from
    `GET /api/library?album=` (-2), the same for every card type, so no review model changes.
 4. Resolved (author, 2026-12-15): the cap stays fixed at 2 per profile (-10).
+
+- B-228 (resolved by the author, 2026-12-18): when `albumartist` is missing, show
+  track artists when the tracks' artists differ (REVIEW-AUDIO-12).
 
 ## Tasks
 - [x] Read-only worker `items.audio` (beets backend, `FakeBackend`), with a test that an
@@ -131,3 +156,7 @@ On an iPhone over Tailscale, a `.wma` track fails to decode. The player asks for
 - [x] Regenerate the TS client.
 - [x] Playwright: play on a choice card, next track, start a second card's player and see
   the first pause.
+
+- [ ] B-228: test collapsed default and lazy shared fetching with no audio on expand,
+  track ordering and duration, ordinary albums and compilations, direct selection at zero,
+  playing highlight, errors, and one-player-at-a-time. Check all card types in REVIEW-AUDIO-1.

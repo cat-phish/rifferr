@@ -1,5 +1,5 @@
 # F-SEARCH-LINKS: Search links on review fields, and a settings section to manage them
-Status: Implemented
+Status: Approved
 Milestone: M5
 
 ## Context
@@ -43,7 +43,7 @@ Named link lists for choice cards:
 - SEARCH-LINKS-4: A `tags.choose` step MUST show no links unless `with.search_links` names a
   list. When it names one, each card of that step shows one link per entry, labelled
   "Search <name>". `{artist}` fills from the album's `albumartist`, or `artist` when that is
-  empty; `{album}` and `{year}` from the album; `{query}` is artist and album joined by a
+  empty; `{album}` from its search name (-11) and `{year}` from the album; `{query}` is artist and search name joined by a
   space; `{catalognum}` and `{barcode}` fill as empty. Each opens in a new tab with
   `rel="noopener noreferrer"`.
 - SEARCH-LINKS-5: A step whose `with.search_links` names a list the profile doesn't have
@@ -71,8 +71,43 @@ Settings section:
   list is marked "default" while it follows the built-in entries.
 - SEARCH-LINKS-10: The section MUST read and write through the settings routes (SETTINGS-2,
   -3): JSON only, ruamel.yaml round-trip, only `covers.search_links` and
-  `choices.search_links` written, `base_hash` conflict check. A card opened afterwards
+  `choices.search_links` and `search.album_strip` written, `base_hash` conflict check. A card opened afterwards
   shows the saved links.
+
+### Search name (B-237, 2026-12-18)
+- SEARCH-LINKS-11: The server MUST use one shared search-name function for album names in
+  search links, automatic cover queries (COVERS-SEARCH-31) and the initial cover-picker
+  query (COVER-PICKER-23). It removes the combined derived and manual patterns from the
+  name. Apply manual regexes in their listed order first, then derived patterns in
+  stable source-path and action order. Repeat both passes while a pattern removes text,
+  until none removes any more. If stripping
+  would leave an empty name, return the original input name. Artist and other fields
+  are untouched. The stored album tag and displayed album name are unchanged.
+- SEARCH-LINKS-12: Derive patterns from every workflow file in the profile and the tag
+  scripts those workflows reference, including choice actions. Substitute `{{ vars.* }}`
+  using the workflow's profile variables and defaults first. An action setting `album`
+  from a template containing exactly one `$album` with fixed text before or after it
+  contributes that literal prefix or suffix (both together when both are present).
+  Match fixed text at the corresponding end of the name and escape regex metacharacters
+  in that text. An action with another field or template function around `$album` MUST
+  contribute no pattern and be reported as "not derived" with its source. A template
+  consisting of `$album` alone contributes nothing. Changes to workflow or referenced
+  script files MUST reach subsequent searches and settings reads, including searches
+  outside a run.
+- SEARCH-LINKS-13: `profile.yaml` MUST accept optional `search.album_strip`, a list of
+  regular expressions, default empty. Combine these with the derived patterns. A matching
+  expression removes its matched text; a zero-length match removes nothing. Invalid
+  regexes MUST be rejected on profile load and settings save with the indexed field path.
+- SEARCH-LINKS-14: The queue and individual choice-review route MUST serve the search name
+  as `search_album`, derived on the server from the review's album name and current profile.
+  Existing stored reviews MUST work without a stored search name. Search links on choice
+  cards use it for `{album}` and the album part of `{query}`. All album-check and picker
+  links use the search query returned by the server (COVER-PICKER-23). The browser never
+  derives strip patterns from workflow files or raw album tags.
+- SEARCH-LINKS-15: Settings → Search links MUST show an editable manual strip list and
+  read-only derived patterns with their workflow step or script source, including actions
+  reported as "not derived". Reads and saves follow SEARCH-LINKS-8..10 and SETTINGS-11.
+  A successful save affects subsequently served cards and searches.
 
 ## Interfaces
 ```yaml
@@ -115,6 +150,16 @@ Settings section `search_links`, values:
 UI: `searchLinkUrl` (`lib/covers.ts`) fills every link; `components/SearchLinks.tsx` draws
 the buttons for the album check and the choice cards.
 
+```yaml
+# profile.yaml
+search:
+  album_strip: ['\s*\(Deluxe.*\)$']  # optional; [] by default
+```
+The served choice-review payload adds `search_album: str`. The existing `cover-query`
+response carries the search name in `query.album` (COVER-PICKER-23). Settings section
+`search_links` adds editable `album_strip: list[str]` and read-only derivation results
+with source, literal pattern when derived, and reason when not derived.
+
 ## Examples
 foobar-style `genre-bucket` (`search_links: artist`) waits on "GBH - Punk Junkies". The card
 shows "Search Discogs", "Search RateYourMusic", "Search Last.fm"; the Discogs link is
@@ -124,6 +169,12 @@ cards don't set `search_links` and show none.
 The user removes RateYourMusic in Settings. `profile.yaml` gains
 `choices.search_links.artist` with Discogs and Last.fm only, and the list loses its
 "default" mark. "Restore defaults" removes the key again.
+
+- Workflows setting `album` to `$album (Vinyl)` and `$album (Anthology)` yield two
+  literal suffix patterns. `X (Anthology) (Vinyl)` searches for `X`, even from the library hub.
+- `$kind_artists - $album` is reported as "not derived". A real title `A - B` is preserved.
+- A manual pattern can remove a legacy edition suffix. With no matching pattern, the
+  original title is used, including real titles ending in parentheses.
 
 ## Extensibility
 Sites, labels and lists are profile data; which cards show links is workflow data. Adding a
@@ -142,6 +193,9 @@ fixed (shared with COVER-PICKER-20).
 - Editing links from a review card (Settings only, author 2026-11-29).
 - Search-engine discovery (OpenSearch) or import from a browser.
 
+- Stripping artist names or any non-album field, changing album tags, reading the
+  pre-run album name from the journal, or adding a `%regex_replace` template function.
+
 ## Open questions
 - ~~Which cards show choice links?~~ Named lists in the profile, picked by name in the step
   (option B, author, 2026-11-29).
@@ -151,6 +205,13 @@ fixed (shared with COVER-PICKER-20).
   (author, 2026-11-29).
 - ~~Should a field override list also be addable from the choice review itself, or only from
   Settings?~~ Settings only (author, 2026-11-29).
+
+B-237 draft interface choices: `search_album` on choice reviews, existing `query.album`
+on cover-query. Derivation can be computed on demand or cached with invalidation, provided
+an edited workflow or script is reflected on the next use.
+
+- B-237 (resolved by the author, 2026-12-18): manual regexes take precedence over
+  derived patterns (SEARCH-LINKS-11).
 
 ### As implemented (2026-11-29)
 - **Settings:** `rifferr.settings.SearchLinksSection`; a section now writes through its own
@@ -170,3 +231,8 @@ fixed (shared with COVER-PICKER-20).
 - [x] Settings "Search links" section (-8 to -10)
 - [x] foobar-style `genre-bucket` uses `search_links: artist`; docs/coverage.md
 - [x] tests for each behavior ID; regenerate schemas and the TS client
+
+- [ ] B-237: shared derivation/strip tests for literal prefixes, suffixes, variables, dynamic
+  templates, all profile workflows/scripts, stacked patterns, empty fallback and live edits.
+- [ ] B-237: profile regex validation and Settings round-trip/conflict tests; choice queue,
+  single choice and cover search links use the server-computed name; regenerate schemas/API.

@@ -1,5 +1,5 @@
 # F-COVER-PICKER: Cover search UI
-Status: Implemented
+Status: Approved
 Milestone: M3
 
 ## Context
@@ -71,6 +71,13 @@ Manual search links:
 
 Library grid:
 - COVER-PICKER-16: The library grid in album scope MUST have an "Art" column, shown by default and hideable like the others (TAG-GRID-3), with a small thumbnail of each album's current art. Thumbnails load lazily, only for visible rows, from `GET /api/albums/{id}/art`, which sends `Cache-Control: private, max-age=3600` and an `ETag` of the art's sha256. An album without art shows an empty cell.
+
+- COVER-PICKER-23 (B-237): The server MUST seed the picker's album query field with the
+  search name (SEARCH-LINKS-11..13). In album mode, `cover-query` returns it as `query.album`.
+  In review mode, the stored automatic query uses COVERS-SEARCH-31; reviews created before
+  this change also seed the form with the stripped query. Album-check links use the same
+  server-provided query. The field stays editable, with the current form value used for
+  searches and links (COVER-PICKER-4, -20). Opening a pending review keeps its stored candidates.
 
 ## Interfaces
 ```python
@@ -275,3 +282,6 @@ All resolved by the user on 2026-11-14:
 - [x] library grid: "Change cover" and the "Art" column
 - [x] Playwright: review-mode pick through the `local` provider (no network), weight re-rank, paste an image, album-mode change and undo
 - [x] coverage row 6 note, roadmap, overview status
+
+- [ ] B-237: test album-mode and review-mode initial queries (including old pending reviews),
+  album-check links and manual editing of the album query field.

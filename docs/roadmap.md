@@ -192,8 +192,8 @@ S-SUBWORKFLOW → queue dashboard (F-DASHBOARD).
 Order: S-COVERS-SEARCH (provider protocol, ranking, cache, first providers) →
 F-COVER-PICKER.
 
-- [x] S-COVERS-SEARCH: Implemented 2026-11-14.
-- [x] F-COVER-PICKER: Implemented 2026-11-14. M3 is done: covers can be picked from Cover Art Archive, iTunes, Deezer and local files, with weights.
+- [ ] S-COVERS-SEARCH: Implemented 2026-11-14. Reopened and approved 2026-12-18 (B-237).
+- [ ] F-COVER-PICKER: Implemented 2026-11-14. M3 is done: covers can be picked from Cover Art Archive, iTunes, Deezer and local files, with weights. Reopened and approved 2026-12-18 (B-237).
 
 ## M4 — AI
 
@@ -204,8 +204,8 @@ suggestions on the genre-bucket choice) → F-SETTINGS (AI section) → F-AI-CHA
 
 - [x] C-AI-CORE: Drafted 2026-11-26, split from S-AI-TAG so every AI feature shares one core. Approved and Implemented 2026-11-26.
 - [x] S-AI-TAG: Drafted 2026-11-18, cut down to the step 2026-11-26. Approved and Implemented 2026-11-26.
-- [x] F-AI-SUGGEST: Drafted 2026-11-26 (author's decisions; B-098). Approved and Implemented 2026-11-26.
-- [x] F-SETTINGS: Drafted 2026-11-26. Approved and Implemented 2026-11-26.
+- [ ] F-AI-SUGGEST: Drafted 2026-11-26 (author's decisions; B-098). Approved and Implemented 2026-11-26. Reopened and approved 2026-12-18 (B-238).
+- [ ] F-SETTINGS: Drafted 2026-11-26. Approved and Implemented 2026-11-26. Reopened and approved 2026-12-18 (B-237).
 - [ ] F-AI-CHAT: not drafted yet.
 - [x] F-WORKFLOW-EDIT: Drafted 2026-11-28 (B-078, raw YAML; author: CodeMirror 6, GUI step editor later as B-115). Approved and Implemented 2026-11-28.
 - [x] F-AI-SAFETY-REVIEW: Drafted and Approved 2026-11-28 (architecture §10; author: on demand, and Trust asks first when AI is set up and no review exists). Implemented 2026-11-28; reviews kept in their own table, not the AI cache.
@@ -229,14 +229,17 @@ frontend, Docker image with PUID/PGID).
 - [x] F-IN-PLACE: Drafted 2026-11-30 (author: run the import workflow's scripts and steps on
   an existing library, in batches, with review). Approved and Implemented 2026-11-30
   (rejected albums stay out of later batches with `skip_seen`).
-- [x] F-CHOICE-GROUPS: Drafted 2026-11-28 (author: genre cards by album artist, then a
+- [ ] F-CHOICE-GROUPS: Drafted 2026-11-28 (author: genre cards by album artist, then a
   holiday-keyword check that sends seasonal albums back to review). Approved and
-  Implemented 2026-11-28.
+  Implemented 2026-11-28. Reopened and approved 2026-12-18 (B-234, B-231, B-235).
 - [x] F-BATCH-STEPS: Drafted 2026-12-15, Approved 2026-12-15, Implemented 2026-12-16 (author's testing notes, ADR-001: ReplayGain once for
   albums from several runs, earliest-step-first job order).
 - [x] F-CHOICE-SCOPE: Drafted 2026-12-15, Approved 2026-12-15, Implemented 2026-12-15 (holiday-check preselects by share of tracks; "no
   change" options; match counts and highlights on choice cards).
-- [x] F-REVIEW-AUDIO: Drafted 2026-12-15, Approved 2026-12-15, Implemented 2026-12-15 (play an album's tracks on its review card).
+- [ ] F-REVIEW-AUDIO: Drafted 2026-12-15, Approved 2026-12-15, Implemented 2026-12-15 (play an album's tracks on its review card). Reopened and approved 2026-12-18 (B-228, expandable track list).
+- [ ] F-SEARCH-LINKS: Reopened and approved 2026-12-18 (B-237, shared search name).
+- [ ] S-TAGS-CHOOSE: Reopened and approved 2026-12-18 (B-234, B-231, B-235, fallback learning, Custom fields and year).
+- [ ] F-REVIEW-ASK: drafted and approved 2026-12-18 (B-232, M5; depends on F-AI-SUGGEST).
 - [x] S-LIBRARY-MOVE (ahead of the main order): Implemented 2026-11-18. Journaled
   rename, move and copy into the library; conflicts wait in review; undo restores moved files.
 

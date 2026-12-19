@@ -1,5 +1,5 @@
 # F-CHOICE-GROUPS: Decide choice reviews by album artist, and show matching tracks
-Status: Implemented
+Status: Approved
 Milestone: M5
 
 ## Context
@@ -37,7 +37,8 @@ Grouped choice reviews
   review. A group with one album MUST show the ordinary choice card. Matching values MUST
   compare exactly as stored: "Bad Religion" and "bad religion" are two groups. An empty
   value MUST form a group of its own, labeled "(no <field>)".
-- CHOICE-GROUPS-4: A group card MUST list each album with its name, year and the step's
+- CHOICE-GROUPS-4: A group card MUST list each album with its name and original year (else year, else no year), formatted as
+  `Album (1979)` per TAGS-CHOOSE-4, and the step's
   `show` fields, each with a checkbox that starts ticked and a link that opens the album's own
   card. An album left unticked MUST stay pending, to be decided on its own.
 - CHOICE-GROUPS-5: The group card's options MUST be the union, by label, of the ticked
@@ -46,7 +47,8 @@ Grouped choice reviews
   file order. Each option MUST say how many ticked albums it changes ("changes 7 of 9"). The
   suggestion MUST be the option suggested for the most ticked albums. On a tie the earlier
   option in that order wins, and when no album has a suggestion nothing is preselected.
-  Custom entry MUST behave as on a single card (TAGS-CHOOSE-4).
+  Custom entry MUST behave as on a single card (TAGS-CHOOSE-4), except that every group
+  custom field starts empty (B-231).
 - CHOICE-GROUPS-6: Deciding a group MUST be `POST /api/choices/decisions {ids, decision,
   option?, values?, note?}`, with at most 500 ids. Each ticked review MUST be decided as if
   decided alone (TAGS-CHOOSE-5, -6):
@@ -62,6 +64,9 @@ Grouped choice reviews
   single card (TAGS-CHOOSE-6, `on_reject`).
 - CHOICE-GROUPS-8: With `learn: true`, a grouped custom decision MUST update the rules file
   once (TAGS-CHOOSE-10), from the union of the ticked albums' unmatched `rank_by` values.
+  With `learn: true`, grouped fallback decisions also learn the chosen bucket using each
+  ticked album's own unmatched values, through the existing grouped Custom learning and
+  undo path (B-234). Unticked albums contribute no values.
 - CHOICE-GROUPS-9: Only reviews that are pending when the page loads, or that arrive while it
   is open, are grouped. A review that arrives later MUST join its group card live (SSE
   `choice.requested`), unticked, marked "new". A group decision MUST NOT include it until
@@ -271,3 +276,8 @@ directly. Track titles render as text (REVIEW-QUEUE-17).
 - [x] `group_when` on the step and `choices.group_when` in the profile; `grouped` on reviews (CHOICE-GROUPS-15, -16)
 - [x] Ungrouped reviews as their own cards; Settings field; Vitest
 - [x] main profile sets `choices.group_when`; main.yaml drops the repeated `remember.when`
+
+- [ ] B-234: grouped fallback learning uses each decided album's unmatched values; undo
+  removes learned rules, and unticked albums are excluded.
+- [ ] B-231/B-235: group Custom still starts empty for all fields, and individual album
+  rows display the original/reissue/missing year as specified in TAGS-CHOOSE-4.

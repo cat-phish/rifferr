@@ -1,5 +1,5 @@
 # S-COVERS-SEARCH: `covers.search` step and cover provider protocol
-Status: Implemented
+Status: Approved
 Milestone: M3
 
 ## Context
@@ -201,6 +201,13 @@ still run it as a `beets.command` step.
   the user adds it; adding one without its secret set is a validation warning, and at run
   time it is skipped as COVERS-SEARCH-4 says.
 
+- COVERS-SEARCH-31 (B-237): After evaluating the step's `query.album` template, the step
+  MUST apply SEARCH-LINKS-11..13 to that value before constructing the provider query.
+  This also applies to a custom `with.query.album` template. A step wanting an unstripped
+  value MUST supply a template whose result matches none of the strip patterns. Provider
+  requests, ranking, cache keys and the stored review query all use the resulting name.
+  Other query fields are untouched.
+
 ## Interfaces
 ```yaml
 # profile.yaml
@@ -338,6 +345,9 @@ Where the build differs from the text above, and why (2026-11-14):
   - The warning for a missing secret is printed by `rifferr validate --profile`; the picker
     shows a Discogs release id as a clearable chip, like the MusicBrainz ids.
 
+The `CoverQuery.album` value produced by the automatic step is the search name, including
+when `with.query.album` overrides the default. No query-model field is needed.
+
 ## Examples
 Query `{artist: "Boards of Canada", album: "Geogaddi", year: 2002}`, weights CAA 3, iTunes 1:
 - CAA 1500×1500, confidence 1.0: score `3 × 1.0 × 1.0 = 3.0`.
@@ -411,3 +421,6 @@ Resolved (author, 2026-11-14: "approved, go with your recommendations"):
 - [x] `fanarttv` provider with hand-written replies (COVERS-SEARCH-29)
 - [x] Validation warning for a listed provider without its secret; regenerate schemas and TS
       client; docs: how to set the token (`keyring set rifferr discogs` or an `env:` reference)
+
+- [ ] B-237: test default and overridden album templates, stacked/manual patterns and
+  provider/cache/review query values; verify other query fields and album tags are preserved.

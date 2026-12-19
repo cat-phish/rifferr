@@ -1,5 +1,5 @@
 # F-SETTINGS: Settings page, AI section first
-Status: Implemented
+Status: Approved
 Milestone: M4
 
 ## Context
@@ -65,6 +65,12 @@ environment (non-negotiable 5).
   is in the body's `confirm_hosts`. The page then shows those hosts and saves again only when
   the user confirms them. A host that is already in use, a local host, or a disabled provider
   needs no confirmation. Edits made directly in `profile.yaml` are not checked.
+
+- SETTINGS-11 (B-237): The existing `search_links` section MUST expose the manual strip
+  regex list and read-only derived pattern/source results (SEARCH-LINKS-15). Saving validates
+  the list through the profile model and round-trips only the search-link section's keys
+  including `search.album_strip` (SEARCH-LINKS-10), with the existing `base_hash` check.
+  Derived results are computed from workflow/script files and are never saved to profile YAML.
 
 ## Interfaces
 ```python
@@ -152,3 +158,6 @@ class SettingsSection(Protocol):
 - [x] Security checks and Playwright test (SETTINGS-8)
 - [x] Settings hash per job and `run.settings_changed` in the run log (SETTINGS-9)
 - [x] Confirm new remote hosts before saving (SETTINGS-10)
+
+- [ ] B-237: extend the search-links section and its UI; test manual edits, invalid-regex
+  field errors, read-only derivation results and base-hash conflicts.

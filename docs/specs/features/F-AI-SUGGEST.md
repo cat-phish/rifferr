@@ -1,5 +1,5 @@
 # F-AI-SUGGEST: AI suggestions on a choice review
-Status: Implemented
+Status: Approved
 Milestone: M4
 
 ## Context
@@ -28,7 +28,7 @@ This is the `choice.suggest` AI task on C-AI-CORE. Nothing here is specific to g
 ### Step configuration
 - AI-SUGGEST-1: `tags.choose` MUST accept an optional `with.ai` block (Interfaces). Without it,
   the step's reviews offer no AI suggestions and no Ask AI button. With it, the workflow sets
-  *what* is sent: `context` (album fields), optional `guidance` (a Markdown file, AI-CORE-12),
+  *what* is sent: `context` (album fields or `tracks.<field>` entries, AI-SUGGEST-16), optional `guidance` (a Markdown file, AI-CORE-12),
   optional `provider`, `max_suggestions` (1 to 10, default 3), `allow_new` (default true), and
   optional `mode` (AI-SUGGEST-7): the workflow's default for when the AI runs automatically.
 - AI-SUGGEST-2: The request MUST contain only: the task's prompt template; the `guidance` text;
@@ -113,6 +113,22 @@ This is the `choice.suggest` AI task on C-AI-CORE. Nothing here is specific to g
   confirmation, then start AI-SUGGEST-11 for those reviews. It shows live progress with a
   cancel button, and cards fill in as their suggestions arrive.
 
+### Track context (B-238)
+- AI-SUGGEST-16: `with.ai.context` MAY contain `tracks.<field>` alongside album fields.
+  Any valid item field is allowed; an unknown item field MUST be a workflow validation
+  error naming the step and field. For each such entry send the distinct values across
+  the album's tracks. Count each individual value of a multi-valued field once per
+  track and omit empty values. Order by descending number of tracks with that value, breaking
+  ties by the first occurrence in disc/track order. Include at most 20 values and indicate
+  omitted distinct values as "and N more". The cap is fixed. Send the entry whenever the
+  step lists it, including single-artist albums. For grouped suggestions (CHOICE-MEMORY-8),
+  collect the values per album.
+- AI-SUGGEST-17: Each `tracks.<field>` entry MUST appear in the task's `sends`, safety report
+  (AI-CORE-20) and exact request preview (AI-CORE-18), including for grouped suggestions.
+  Track path fields such as `tracks.path` or `tracks.artpath` MUST produce `path_sent`
+  warnings, matching existing album path-field handling. Only fields explicitly selected
+  in context are collected; ordinary album facts and other context entries keep their types.
+
 ## Interfaces
 ```yaml
 # workflow step (foobar-style genre-bucket)
@@ -125,7 +141,7 @@ This is the `choice.suggest` AI task on C-AI-CORE. Nothing here is specific to g
     custom: [genres]
     learn: true
     ai:
-      context: [albumartist, album, year, label, country, albumtype, subgenres]
+      context: [albumartist, album, year, label, country, albumtype, subgenres, tracks.artist]
       guidance: rules/genre-guidance.md   # optional, the user's notes for the AI
       max_suggestions: 3
       allow_new: true
@@ -177,6 +193,11 @@ class AISuggestion(BaseModel, frozen=True):
 - Modules: `rifferr.ai.tasks.choice_suggest`; `rifferr.steps.tags_choose` (auto mode);
   frontend: the choice card and the queue header.
 
+`tracks.<field>` is a context-only field selector. The task receives its bounded value
+list under the literal selector key, with the omitted distinct-value count when truncated.
+The same input feeds the preview, `choice.suggest`, group suggestions and `review.ask`
+(F-REVIEW-ASK). No new album facts or profile settings.
+
 ## Examples
 Profile with the genre buckets and the lookalike map (AI-CORE-22). Album *Punk Junkies* by GBH
 with no `subgenres`: the review offers no rule option, so `unsure` runs the AI when the review
@@ -192,6 +213,11 @@ Ask AI button is still there.
 
 The model answers `alt/indie` → suggestion of the existing `Alt／Indie` option, never a new
 `alt/indie`.
+
+A compilation has three tracks by The Specials, two by Madness and one by The Selecter.
+`tracks.artist` lists The Specials, Madness, The Selecter in that order. When there are 23
+distinct values, the first 20 are sent followed by "and 3 more". An album whose tracks
+all have the same artist sends that one value.
 
 ## Extensibility
 - Any `tags.choose` step can use it. What is sent is the workflow's choice. When it runs is
@@ -213,6 +239,9 @@ The model answers `alt/indie` → suggestion of the existing `Alt／Indie` optio
 - Library-aware context such as the credited artists' usual buckets (B-095). That needs an
   album fact first, which could then be listed in `context`.
 - Fetching genres from MusicBrainz or Discogs (F-GENRE-FETCH).
+
+- Exposing `tracks.*` in `show`, templates or queries, changing C-ALBUM-FACTS, or making
+  the cap configurable.
 
 ## Open questions
 1. ~~Should an AI top pick ever replace the rules' preselection?~~ Resolved 2026-11-26
@@ -245,6 +274,10 @@ As implemented (2026-11-26; `rifferr.ai.tasks.choice_suggest`, `rifferr.steps.ta
   stub). The bulk confirmation and progress are covered by Vitest
   (`AISuggestions.test.tsx`).
 
+- B-238 (resolved by the author, 2026-12-18): count individual values of multi-valued
+  fields and omit empty values (AI-SUGGEST-16). Track path fields follow existing album
+  path handling (`path_sent` warning, as verified in the safety report).
+
 ## Tasks
 - [x] `with.ai` params and validation; `description` on choice rules (AI-SUGGEST-1 to -3)
 - [x] `choice.suggest` task: prompt, schema, matching (AI-SUGGEST-4, -5)
@@ -257,3 +290,8 @@ As implemented (2026-11-26; `rifferr.ai.tasks.choice_suggest`, `rifferr.steps.ta
       confirmation and progress; Playwright tests for both (AI-SUGGEST-12 to -14)
 - [x] foobar-style `genre-bucket` gets `with.ai`; `examples/rules/genres.yaml` descriptions;
       `examples/rules/genre-guidance.md`; `docs/coverage.md` row 14
+
+- [ ] B-238: validate context selectors and test distinct values, track counts, tie order,
+  truncation and single-artist albums; ensure only named fields are sent.
+- [ ] B-238: cover single/group suggestions, preview and safety report including path warnings;
+  add `tracks.artist` to the example genre-bucket context.

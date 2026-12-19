@@ -1,5 +1,5 @@
 # S-TAGS-CHOOSE: `tags.choose` step (a review with choices)
-Status: Implemented
+Status: Approved
 Milestone: M5
 
 ## Context
@@ -35,7 +35,12 @@ waits (non-negotiable 6).
   with a preview of its field changes, the suggestion preselected, and for `custom` an input
   per field typed by the backend's field type (lists as tag inputs). A custom field that is
   the `options_from` rules file's target MUST suggest the values its rules set, in file
-  order, while typing; free entry stays allowed (author, 2026-11-25).
+  order, while typing; free entry stays allowed (author, 2026-11-25). On single cards,
+  Custom MUST start list fields empty and prefill text fields with their current values
+  (B-231). Every choice card MUST append the original year to its album name as `Album (1979)`,
+  using `original_year` when set, else `year`, and no year when neither is set (B-235).
+  Group rows follow CHOICE-GROUPS-4. There is no step setting for the year.
+  Search links continue to use the release year through the existing `{year}` placeholder.
 - TAGS-CHOOSE-5: Deciding MUST be `POST /api/choices/{id}/decision {option | custom, values?,
   note?}`. The chosen option's actions (or the custom values, as `set` actions) MUST be proposed
   as one ChangeSet for the album and applied through the engine at once, journaled with the
@@ -58,11 +63,20 @@ waits (non-negotiable 6).
   each value's template result becomes an extra option label with the rule's actions
   interpolated (`{{ choice }}`). The backend provides `%genre_root{value}` (the top-level parent
   in beets lastgenre's bundled genre tree; the value itself when not in the tree).
+  A rules file MAY set `fallback.only_labels: true` (default false, B-234). In this mode
+  a fallback value becomes an option only if it exactly equals a rule label in the same
+  file, including rules without `when`. With no options, default review offers Custom
+  (with rule-label autocomplete) and Ask AI when configured. `when_none` retains its
+  existing behavior. `offer_unchanged` and remembered choices keep their existing meaning;
+  AI-SUGGEST-7 still treats no options or all fallback options as unsure.
 - TAGS-CHOOSE-10: Rules files and the choices a person makes with `custom` MAY be remembered:
   with `learn: true`, a custom decision that names a value from `rank_by` with no rule appends
   a rule to the rules file (ruamel round trip, comments kept), shown in the decision response.
   With no such value, each custom value no rule sets yet MUST be appended as a known value
   (a rule without `when`), so a typed bucket joins the list (author, 2026-11-25).
+  With `learn: true`, choosing a fallback option MUST also learn a rule labelled with the
+  chosen value, matching the album's unmatched `rank_by` values exactly, through the same
+  rule-writing and undo path as Custom (B-234). Group learning follows CHOICE-GROUPS-8.
 - TAGS-CHOOSE-13: A choice step MAY set `known_name: <field>` and `known_name_option: <label>`.
   While the field has a value, the option with that label MUST always be offered, even when it
   changes nothing (its `actions` may be empty, the only option allowed to), marked with the name
@@ -106,6 +120,7 @@ rules:
     actions: [{ set: { genres: [Rock] } }]
 fallback:
   template: "%genre_root{{{ value }}}"
+  only_labels: true             # optional, default false (B-234)
   actions: [{ set: { genres: ["{{ choice }}"] } }]
 ```
 
@@ -144,6 +159,10 @@ worker's `choice_apply` job):
 - The plugin API is `ctx.request_choice(ChoiceRequest)` (like `ctx.request_cover`).
 - Not done: timeouts (open question 3).
 
+The choice-review payload adds optional `original_year` alongside `year` (B-235). A pending
+review created before the change remains readable, falling back to its `year` when no
+original year is available. `fallback.only_labels` is a boolean (B-234).
+
 ## Examples
 Album kind (foobar-style):
 ```yaml
@@ -169,6 +188,13 @@ Album kind (foobar-style):
     custom: [albumartist, albumartists, albumkind]
 ```
 
+With `only_labels: true`, the example genres rules can offer `Electronic` when it is a
+known bucket but cannot offer `Hip Hop` or `Blues` if those labels are absent. Selecting
+Electronic as a fallback with learning enabled creates an exact-match rule for the
+unmatched sub-genres. Custom starts with an empty genre tag input, but a custom album-name
+input starts with the current name. Original year 1979 and reissue year 2020 displays
+`Album (1979)`.
+
 ## Extensibility
 Options are data. Plugin authors reuse the choice review from their own steps through
 `ctx.request_choice(...)` (public step API, like `ctx.request_cover`). AI suggestions on a
@@ -184,6 +210,9 @@ inside `<profile>/rules/`.
 - Merging several steps' reviews into one card (author, 2026-11-23: separate cards).
 - AI suggestions (S-AI-TAG).
 
+- Listing every bucket as an option, mapping genre-tree roots to buckets, or adding a
+  Clear button to list fields.
+
 ## Open questions
 1. ~~Where do the individual album artists come from?~~ Resolved 2026-11-23 (author): from
    MusicBrainz's `albumartists` when it lists several; otherwise an album artist with a joiner
@@ -191,6 +220,9 @@ inside `<profile>/rules/`.
    joiners and editable, with "This is one artist" (TAGS-CHOOSE-13) for names like "AC/DC".
 2. ~~`albumartist_sort`?~~ Resolved 2026-11-23 (author): it becomes the label too.
 3. Timeouts: should a choice review support `timeout`/`on_timeout` like `review`?
+
+- B-235 (resolved by the author, 2026-12-18): keep the release year in search links.
+  Display the original year on review cards (TAGS-CHOOSE-4).
 
 ## Tasks
 - [x] Model, step and validation; FakeBackend tests per behavior
@@ -200,3 +232,9 @@ inside `<profile>/rules/`.
 - [x] Playwright spec
 - [x] Custom entry suggests the rules file's values; `when` optional; new values learned (TAGS-CHOOSE-4, -8, -10; 2026-11-25)
 - [x] The remembering choice is an ordinary option; the button is gone (TAGS-CHOOSE-13; 2026-11-25)
+
+- [ ] B-234: implement/validate `only_labels`, enable it in the example genres.yaml,
+  test allowed/filtered roots, no options, default false, remembers, and unsure AI.
+- [ ] B-234: learn on fallback selection and verify undo and exact unmatched-value matches.
+- [ ] B-231, B-235: test Custom list/text initial values, existing reviews, original/reissue/
+  missing year, and `offer_unchanged`; regenerate schema and TS client.
