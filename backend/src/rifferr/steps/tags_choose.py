@@ -26,12 +26,8 @@ from rifferr.choice_rules import (
     load_rules,
     resolve_rules,
     rule_values,
-    substitute,
 )
-from rifferr.core.changeset import (
-    ChangeSetProposal,
-    FieldName,
-)
+from rifferr.core.changeset import ChangeSetProposal, FieldName
 from rifferr.core.choices import (
     CUSTOM,
     SUGGEST_TASK,
@@ -50,7 +46,6 @@ from rifferr.core.choices import (
     SuggestRule,
     rules_unsure,
 )
-from rifferr.core.facts import referenced
 from rifferr.core.moves import MoveSettings
 from rifferr.core.search_links import ChoiceSettings, LinkListName, link_names
 from rifferr.core.snapshot import AlbumSnapshot, FieldValue, label
@@ -59,12 +54,15 @@ from rifferr.core.workflow.validation import ALBUM_FACTS_REF
 from rifferr.engine import StepContext, StepFailure, StepResult
 from rifferr.engine.steps import AIUnavailableError, ChoiceRequest
 from rifferr.steps import variant_offers
+from rifferr.steps.choice_offers import dump as _dump
+from rifferr.steps.choice_offers import matches as _matches
+from rifferr.steps.choice_offers import preview as _preview
+from rifferr.steps.choice_offers import rank_values, rule_offers, with_facts
+from rifferr.steps.choice_offers import run_actions as _run
+from rifferr.steps.choice_offers import text_value as _text
 from rifferr.steps.choose_scope import matched_shown, matched_tracks, suggest_when
 from rifferr.steps.tagscript import proposal
-from rifferr.tagscript.evaluator import ScriptResult, run_script
-from rifferr.tagscript.models import Action, TagScript, script_path_problem
-
-ACTIONS_ADAPTER_KEY = "actions"
+from rifferr.tagscript.models import Action, script_path_problem
 
 
 class Suggest(BaseModel):
@@ -346,64 +344,6 @@ def _extra_known_names(
     )
 
 
-def with_facts(
-    backend: LibraryBackend,
-    album: AlbumSnapshot,
-    text: str,
-    extra_known: frozenset[str] = frozenset(),
-) -> AlbumSnapshot:
-    """``album`` with its computed facts when ``text`` names one (ALBUM-FACTS-3)."""
-    if "rf_" not in text:
-        return album
-    facts = backend.album_facts(album, only=referenced(text))
-    if extra_known:
-        aa = _text(album.fields.get("albumartist"))
-        if aa is not None and aa.strip().casefold() in extra_known:
-            facts = {**facts, "rf_known_albumartist": 1}
-    return album.model_copy(update={"fields": {**album.fields, **facts}})
-
-
-def _matches(
-    backend: LibraryBackend,
-    query: str,
-    album: AlbumSnapshot,
-    extra_known: frozenset[str] = frozenset(),
-) -> bool:
-    return backend.matches(query, with_facts(backend, album, query, extra_known))
-
-
-def _run(actions: list[Any], album: AlbumSnapshot, backend: LibraryBackend) -> ScriptResult:
-    script = TagScript.model_validate({"idempotence": "off", ACTIONS_ADAPTER_KEY: actions})
-    return run_script(script, album, backend)
-
-
-def _preview(result: ScriptResult) -> list[ChoicePreview]:
-    return [
-        ChoicePreview(
-            target=d.target, field=d.field, before=d.before, after=d.after, deleted=d.deleted
-        )
-        for d in result.diffs()
-    ]
-
-
-def _dump(actions: list[Any]) -> list[dict[str, Any]]:
-    return [
-        a.model_dump(mode="json", by_alias=True, exclude_none=True)
-        if isinstance(a, BaseModel)
-        else dict(a)
-        for a in actions
-    ]
-
-
-def rank_values(album: AlbumSnapshot, field: str) -> list[str]:
-    value = album.fields.get(field)
-    if isinstance(value, list):
-        return [v for v in value if v]
-    if value is None or value == "":
-        return []
-    return [str(value)]
-
-
 def _custom_kind(backend: LibraryBackend, name: str, value: FieldValue) -> CustomKind:
     if isinstance(value, list):
         return "list"
@@ -423,94 +363,6 @@ class _Offers:
     def add(self, offer: ChoiceOffer) -> None:
         self.offers.append(offer)
         self.labels.add(offer.label)
-
-
-def rule_offers(
-    rules: RulesFile,
-    album: AlbumSnapshot,
-    backend: LibraryBackend,
-    rank_by: str | None,
-    taken: set[str],
-    keep: Callable[[str], bool] | None = None,
-    extra_known: frozenset[str] = frozenset(),
-) -> tuple[list[ChoiceOffer], list[str]]:
-    """Rules that match the album, ranked by how many ``rank_by`` values each matches
-    (ties keep file order), then fallback options for values no rule matched
-    (TAGS-CHOOSE-8, -9). Also returns those unmatched values. A rule that would change
-    nothing is offered, marked current, only when ``keep(label)`` (CHOICE-MEMORY-1)."""
-    values = rank_values(album, rank_by) if rank_by is not None else []
-    matched: set[str] = set()
-    ranked: list[tuple[int, int, ChoiceOffer]] = []
-    for index, rule in enumerate(rules.rules):
-        if rule.when is None:  # a known value only (TAGS-CHOOSE-8)
-            continue
-        if rank_by is None:
-            count = 1 if _matches(backend, rule.when, album, extra_known) else 0
-        else:
-            hits = [
-                v
-                for v in values
-                if _matches(
-                    backend,
-                    rule.when,
-                    album.model_copy(update={"fields": {**album.fields, rank_by: [v]}}),
-                    extra_known,
-                )
-            ]
-            matched.update(hits)
-            count = len(hits)
-        if count == 0 or rule.label in taken:
-            continue
-        result = _run(list(rule.actions), album, backend)
-        unchanged = not result.diffs()
-        if result.error is not None or (unchanged and not (keep and keep(rule.label))):
-            continue
-        offer = ChoiceOffer(
-            key=f"r{index}",
-            label=rule.label,
-            actions=_dump(list(rule.actions)),
-            preview=_preview(result),
-            rule=True,
-            description=rule.description,
-            matched=count,
-            current=unchanged,
-        )
-        ranked.append((count, len(ranked), offer))
-    unmatched = [v for v in values if v not in matched]
-    if rules.fallback is not None and unmatched:
-        by_label: dict[str, int] = {}
-        for value in unmatched:
-            template = substitute(rules.fallback.template, "value", backend.escape_template(value))
-            try:
-                choice = backend.evaluate(template, album).strip()
-            except TemplateError:
-                choice = value
-            if choice:
-                by_label[choice] = by_label.get(choice, 0) + 1
-        existing = taken | {o.label for _, _, o in ranked}
-        for index, (choice, count) in enumerate(by_label.items()):
-            if choice in existing:
-                continue
-            actions = substitute(rules.fallback.actions, "choice", backend.escape_template(choice))
-            try:
-                result = _run(actions, album, backend)
-            except ValueError as exc:
-                raise StepFailure(f"rules file fallback actions: {exc}") from None
-            unchanged = not result.diffs()
-            if result.error is not None or (unchanged and not (keep and keep(choice))):
-                continue
-            offer = ChoiceOffer(
-                key=f"f{index}",
-                label=choice,
-                actions=_dump(actions),
-                preview=_preview(result),
-                rule=True,
-                matched=count,
-                current=unchanged,
-            )
-            ranked.append((count, len(ranked), offer))
-    ranked.sort(key=lambda r: (-r[0], r[1]))
-    return [o for _, _, o in ranked], unmatched
 
 
 class TagsChooseStep:
@@ -1006,12 +858,6 @@ def _track_queries(
             f"show_tracks: unknown album fact {', '.join(missing)} (configured: {names})"
         )
     return [(f, known[f]) for f in show.facts]
-
-
-def _text(value: FieldValue) -> str | None:
-    if value is None or value == "" or isinstance(value, list):
-        return None
-    return str(value)
 
 
 def _year(value: FieldValue) -> int | None:

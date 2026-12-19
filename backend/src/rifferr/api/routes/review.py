@@ -518,20 +518,11 @@ async def decide_choice_group(body: ChoiceGroupDecisionBody, state: State) -> Ch
     if body.decision == "choose" and body.option is None:
         raise ApiError(400, "bad_request", "choose needs an option")
     donor: tuple[str, list[dict[str, Any]]] | None = None
+    offers = [o for r in found for o in r.options if o.label == body.option]
     if body.decision == "choose" and body.option != CUSTOM:
-        offers = [o for r in found for o in r.options if o.label == body.option]
         if not offers:
             raise ApiError(400, "bad_request", f"no review offers {body.option!r}")
         donor = (offers[0].label, list(offers[0].actions))
-    learner: str | None = None
-    union: list[str] = []
-    if body.decision == "choose" and body.option == CUSTOM:
-        learning = [r for r in found if r.learn is not None and r.state == "pending"]
-        if learning:
-            learner = learning[0].id
-            for r in learning:
-                assert r.learn is not None
-                union += [v for v in r.learn.unmatched if v not in union]
     # Every review is checked before any is decided: deciding one may requeue the run
     # (LANES-8), after which the rest would look undecidable though their lanes still wait.
     early: dict[str, ChoiceGroupResult] = {}
@@ -548,6 +539,15 @@ async def decide_choice_group(body: ChoiceGroupDecisionBody, state: State) -> Ch
                 state.supervisor.choice_decidable(review)
             except ValueError as exc:
                 early[review_id] = ChoiceGroupResult(id=review_id, result="failed", reason=str(exc))
+    learner: str | None = None
+    union: list[str] = []  # B-234: a fallback bucket is learned like a custom value
+    if body.decision == "choose" and (
+        body.option == CUSTOM or any(o.key.startswith("f") for o in offers)
+    ):
+        for r in found:  # each decided album's own unmatched values (CHOICE-GROUPS-8)
+            if r.learn is not None and r.id not in early:
+                learner = learner or r.id
+                union += [v for v in r.learn.unmatched if v not in union]
     results: list[ChoiceGroupResult] = []
     settle: dict[str, str] = {}
     for review_id in ids:

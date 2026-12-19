@@ -114,17 +114,14 @@ async def test_CHOICE_GROUPS_7_skip_decides_each_ticked_review(api: Api) -> None
     assert {store.get(i).state for i in ("c1", "c2")} == {"skipped"}  # type: ignore[union-attr]
 
 
+def learn(*unmatched: str) -> LearnSettings:
+    return LearnSettings(
+        rules_file="genres.yaml", rank_by="subgenres", target="genres", unmatched=list(unmatched)
+    )
+
+
 async def test_CHOICE_GROUPS_8_learn_runs_once_with_the_union(api: Api) -> None:
     run = waiting_run(api.state.db, holds=[]).run
-
-    def learn(*unmatched: str) -> LearnSettings:
-        return LearnSettings(
-            rules_file="genres.yaml",
-            rank_by="subgenres",
-            target="genres",
-            unmatched=list(unmatched),
-        )
-
     seed(
         api.state.db,
         review("c1", run, [], learn=learn("Shoegaze")),
@@ -139,3 +136,34 @@ async def test_CHOICE_GROUPS_8_learn_runs_once_with_the_union(api: Api) -> None:
     payloads = jobs(api, r.json())
     assert payloads["c1"]["learn_unmatched"] == ["Shoegaze", "Dream Pop"]
     assert payloads["c2"]["learn"] is False
+
+
+async def test_CHOICE_GROUPS_8_a_fallback_learns_once_from_decided_albums(api: Api) -> None:
+    run = waiting_run(api.state.db, holds=[]).run
+    done = review("c3", run, [("f0", "Electronic")], learn=learn("Techno Pop"), state="chosen")
+    seed(
+        api.state.db,
+        review("c1", run, [("f0", "Electronic")], learn=learn("Electronic")),
+        review("c2", run, [], learn=learn("Electro Swing")),
+        done,  # already decided: contributes nothing
+        review("c4", run, [("f0", "Electronic")], learn=learn("Synthpop")),  # unticked
+    )
+    r = await post(
+        api, PATH, {"ids": ["c1", "c2", "c3"], "decision": "choose", "option": "Electronic"}
+    )
+    assert [x["result"] for x in r.json()["results"]] == ["queued", "queued", "already_resolved"]
+    payloads = jobs(api, {"results": r.json()["results"][:2]})
+    assert payloads["c1"]["learn_unmatched"] == ["Electronic", "Electro Swing"]
+    assert payloads["c2"]["learn"] is False
+
+
+async def test_CHOICE_GROUPS_8_a_rule_option_learns_nothing(api: Api) -> None:
+    run = waiting_run(api.state.db, holds=[]).run
+    seed(
+        api.state.db,
+        review("c1", run, [("r0", "Rock")], learn=learn("Shoegaze")),
+        review("c2", run, [("r0", "Rock")], learn=learn("Dream Pop")),
+    )
+    r = await post(api, PATH, {"ids": ["c1", "c2"], "decision": "choose", "option": "Rock"})
+    payloads = jobs(api, r.json())
+    assert all("learn_unmatched" not in p and "learn" not in p for p in payloads.values())

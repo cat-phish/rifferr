@@ -17,7 +17,8 @@ from rifferr.backends.fake import FakeBackend
 from rifferr.choice_rules import load_rules
 from rifferr.core.facts import ArtistNames
 from rifferr.core.selection import Selection
-from rifferr.steps.tags_choose import TagsChooseParams, rule_offers
+from rifferr.steps.choice_offers import rule_offers
+from rifferr.steps.tags_choose import TagsChooseParams
 from rifferr.tagscript.evaluator import check_idempotence, run_script
 from rifferr.tagscript.models import TagScript
 from tests.tagscript.test_reference_scripts import SETTINGS, TYPES
@@ -224,6 +225,12 @@ def test_TAGS_CHOOSE_9_genre_rules_file_parses_and_ranks() -> None:
     offers, unmatched = rule_offers(rules, album, backend, "subgenres", set())
     assert [(o.label, o.matched) for o in offers] == [("Rock", 2), ("Electronic", 1)]
     assert unmatched == []
+
+
+def test_TAGS_CHOOSE_9_example_genre_buckets_offer_only_their_labels() -> None:
+    rules = load_rules(EXAMPLES / "rules" / "genres.yaml")
+    assert rules.fallback is not None
+    assert rules.fallback.only_labels  # B-234: a tree root that is no bucket isn't offered
 
 
 def test_TAGS_CHOOSE_1_reference_steps_validate() -> None:

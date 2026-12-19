@@ -1,5 +1,5 @@
 # F-CHOICE-GROUPS: Decide choice reviews by album artist, and show matching tracks
-Status: Approved
+Status: Implemented
 Milestone: M5
 
 ## Context
@@ -277,7 +277,7 @@ directly. Track titles render as text (REVIEW-QUEUE-17).
 - [x] Ungrouped reviews as their own cards; Settings field; Vitest
 - [x] main profile sets `choices.group_when`; main.yaml drops the repeated `remember.when`
 
-- [ ] B-234: grouped fallback learning uses each decided album's unmatched values; undo
+- [x] B-234: grouped fallback learning uses each decided album's unmatched values; undo
   removes learned rules, and unticked albums are excluded.
 - [x] B-231/B-235: group Custom still starts empty for all fields, and individual album
   rows display the original/reissue/missing year as specified in TAGS-CHOOSE-4.

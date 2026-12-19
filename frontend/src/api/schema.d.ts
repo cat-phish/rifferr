@@ -3353,6 +3353,11 @@ export interface components {
              */
             learned?: string | null;
             /**
+             * Learned Rules
+             * @description Rules the decision added to the learn rules file; undo removes them
+             */
+            learned_rules?: components["schemas"]["LearnedRule"][];
+            /**
              * Link Lists
              * @description The step's with.search_links list names, in order (REVIEW-POLISH-3)
              */
@@ -4973,6 +4978,24 @@ export interface components {
              * @description The album's rank_by values no rule matched
              */
             unmatched?: string[];
+        };
+        /**
+         * LearnedRule
+         * @description A rule a decision added to the rules file; undo removes it again (B-234).
+         */
+        LearnedRule: {
+            /** Label */
+            label: string;
+            /**
+             * Value
+             * @description What the rule sets on the rules file's target
+             */
+            value: boolean | number | string | string[] | null;
+            /**
+             * When
+             * @description None: a known value (TAGS-CHOOSE-8)
+             */
+            when?: string | null;
         };
         /**
          * LetterBar

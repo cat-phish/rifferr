@@ -1,5 +1,5 @@
 # S-TAGS-CHOOSE: `tags.choose` step (a review with choices)
-Status: Approved
+Status: Implemented
 Milestone: M5
 
 ## Context
@@ -163,6 +163,21 @@ The choice-review payload adds optional `original_year` alongside `year` (B-235)
 review created before the change remains readable, falling back to its `year` when no
 original year is available. `fallback.only_labels` is a boolean (B-234).
 
+Fallback learning and undo (2026-12-19, B-234; `rifferr.choice_rules`,
+`rifferr.steps.choice_offers`):
+- `only_labels` compares the template result with every rule label exactly (case too).
+- A fallback option is one whose key starts with `f`. Choosing it with `learn: true` writes
+  the same rule a Custom decision would, with the chosen label as the value; its list or text
+  shape follows the option's own `set` action. Choosing an ordinary rule option learns nothing.
+- Undo removes learned rules (author, 2026-12-19). The review stores the rules its decision
+  added (`learned_rules`); undoing the run, or sending the album back to the step, removes
+  each one that is still in the file unchanged, for Custom and fallback alike. A rule edited
+  by hand since is kept. `append_rule` skips a rule the file already has unchanged, so a
+  retried decision learns it once and undo never removes a rule the decision did not add.
+- Rules sharing a label give one option, counting the `rank_by` values all of them match,
+  with the first matching rule's key and actions. A learned rule repeats its bucket's
+  label, which otherwise put the bucket on the card twice.
+
 A Custom decision sends only the fields the reviewer edited (2026-12-19, B-231). An empty
 value deletes the field (TAGS-CHOOSE-5), so an untouched list field, which now starts
 empty, must not be sent. Custom with no edited field is refused ("custom needs values").
@@ -237,8 +252,8 @@ inside `<profile>/rules/`.
 - [x] Custom entry suggests the rules file's values; `when` optional; new values learned (TAGS-CHOOSE-4, -8, -10; 2026-11-25)
 - [x] The remembering choice is an ordinary option; the button is gone (TAGS-CHOOSE-13; 2026-11-25)
 
-- [ ] B-234: implement/validate `only_labels`, enable it in the example genres.yaml,
+- [x] B-234: implement/validate `only_labels`, enable it in the example genres.yaml,
   test allowed/filtered roots, no options, default false, remembers, and unsure AI.
-- [ ] B-234: learn on fallback selection and verify undo and exact unmatched-value matches.
+- [x] B-234: learn on fallback selection and verify undo and exact unmatched-value matches.
 - [x] B-231, B-235: test Custom list/text initial values, existing reviews, original/reissue/
   missing year, and `offer_unchanged`; regenerate schema and TS client.

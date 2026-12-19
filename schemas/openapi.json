@@ -2491,6 +2491,14 @@
             "description": "What the decision added to a rules file (TAGS-CHOOSE-10, -13)",
             "title": "Learned"
           },
+          "learned_rules": {
+            "description": "Rules the decision added to the learn rules file; undo removes them",
+            "items": {
+              "$ref": "#/components/schemas/LearnedRule"
+            },
+            "title": "Learned Rules",
+            "type": "array"
+          },
           "link_lists": {
             "description": "The step's with.search_links list names, in order (REVIEW-POLISH-3)",
             "items": {
@@ -6570,6 +6578,61 @@
           "target"
         ],
         "title": "LearnSettings",
+        "type": "object"
+      },
+      "LearnedRule": {
+        "additionalProperties": false,
+        "description": "A rule a decision added to the rules file; undo removes it again (B-234).",
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the rule sets on the rules file's target",
+            "title": "Value"
+          },
+          "when": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "None: a known value (TAGS-CHOOSE-8)",
+            "title": "When"
+          }
+        },
+        "required": [
+          "label",
+          "value"
+        ],
+        "title": "LearnedRule",
         "type": "object"
       },
       "LetterBar": {

@@ -13,6 +13,7 @@ from __future__ import annotations
 import io
 import os
 import re
+import shlex
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -21,6 +22,7 @@ from ruamel.yaml import YAML, YAMLError
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 
 from rifferr.core.changeset import FieldName
+from rifferr.core.choices import LearnedRule, LearnSettings
 from rifferr.core.snapshot import FieldValue
 from rifferr.file_cache import FileCache
 from rifferr.profile_store import atomic_write
@@ -59,6 +61,11 @@ class Fallback(BaseModel):
     template: str = Field(min_length=1, description="Beets template; {{ value }} is the value")
     actions: Annotated[list[dict[str, Any]], Field(min_length=1)] = Field(
         description="Tag-script actions; {{ choice }} is the template's result"
+    )
+    only_labels: bool = Field(
+        default=False,
+        description="Offer a template result only when it equals a rule's label, rules "
+        "without when included (TAGS-CHOOSE-9, B-234)",
     )
 
 
@@ -149,9 +156,8 @@ def query_literal(value: str) -> str:
     return "^" + re.escape(value).replace("\\ ", " ") + "$"
 
 
-def append_rule(path: Path, label: str, when: str | None, target: str, value: FieldValue) -> str:
-    """Append a rule to the file, keeping comments and order (TAGS-CHOOSE-10). Returns a
-    line saying what was added."""
+def _load_doc(path: Path) -> tuple[YAML, CommentedMap, CommentedSeq]:
+    """The file as a round-trip document with its ``rules`` list (created if missing)."""
     yaml = YAML()
     yaml.preserve_quotes = True
     try:
@@ -168,20 +174,109 @@ def append_rule(path: Path, label: str, when: str | None, target: str, value: Fi
         doc["rules"] = rules
     if not isinstance(rules, CommentedSeq):
         raise RulesError(f"rules file {path.name}: rules is not a list")
+    return yaml, doc, rules
+
+
+def _save_doc(path: Path, yaml: YAML, doc: CommentedMap) -> None:
+    out = io.StringIO()
+    yaml.dump(doc, out)
+    atomic_write(path, out.getvalue().encode("utf-8"))
+    _rules.forget(path)
+
+
+def _find(rules: CommentedSeq, label: str, when: str | None, target: str, value: Any) -> int:
+    """Index of the last rule exactly like a learned one, or -1."""
+    actions = [{"set": {target: value}}]
+    for index in range(len(rules) - 1, -1, -1):
+        rule: Any = rules[index]
+        if (
+            isinstance(rule, dict)
+            and rule.get("label") == label
+            and rule.get("when") == when
+            and rule.get("actions") == actions
+        ):
+            return index
+    return -1
+
+
+def append_rule(
+    path: Path, label: str, when: str | None, target: str, value: FieldValue
+) -> str | None:
+    """Append a rule to the file, keeping comments and order (TAGS-CHOOSE-10). Returns a
+    line saying what was added, or None when the file already has that exact rule (a
+    retried decision learns it once)."""
+    yaml, doc, rules = _load_doc(path)
+    value = list(value) if isinstance(value, list) else value
+    if _find(rules, label, when, target, value) >= 0:
+        return None
     rule = CommentedMap()
     rule["label"] = label
     if when is not None:
         rule["when"] = when
     setter = CommentedMap()
-    setter[target] = list(value) if isinstance(value, list) else value
+    setter[target] = value
     action = CommentedMap()
     action["set"] = setter
     rule["actions"] = CommentedSeq([action])
     rules.append(rule)
-    out = io.StringIO()
-    yaml.dump(doc, out)
-    atomic_write(path, out.getvalue().encode("utf-8"))
-    _rules.forget(path)
+    _save_doc(path, yaml, doc)
     if when is None:
         return f"{path.name}: added {label!r} to the known values"
     return f"{path.name}: added rule {label!r} for {when!r}"
+
+
+def learn_rules(
+    path: Path, learn: LearnSettings, value: FieldValue
+) -> tuple[list[str], list[LearnedRule]]:
+    """TAGS-CHOOSE-10: the album's rank_by values no rule matched get a rule setting
+    ``value`` on the rules file's target; with none, a value no rule gives yet is added as
+    a known value (a rule without a query). Returns what was said and what was added, so
+    undo can take the added rules back."""
+    if value in (None, "", []):
+        return [], []
+    if learn.unmatched:
+        label = ", ".join(str(v) for v in value) if isinstance(value, list) else str(value)
+        # One query term, quoted: backend queries are split at spaces like a shell line.
+        when = shlex.quote(
+            f"{learn.rank_by}::" + "|".join(query_literal(v) for v in learn.unmatched)
+        )
+        wanted = [LearnedRule(label=label, when=when, value=value)]
+    else:
+        known = set(rule_values(load_rules(path)))
+        given = [str(v).strip() for v in (value if isinstance(value, list) else [value])]
+        wanted = [
+            LearnedRule(label=v, value=[v] if isinstance(value, list) else v)
+            for v in dict.fromkeys(given)
+            if v and v not in known
+        ]
+    lines: list[str] = []
+    added: list[LearnedRule] = []
+    for rule in wanted:
+        line = append_rule(path, rule.label, rule.when, learn.target, rule.value)
+        if line is not None:
+            lines.append(line)
+            added.append(rule)
+    return lines, added
+
+
+def unlearn_rules(path: Path, target: str, learned: list[LearnedRule]) -> list[str]:
+    """Undo: remove each rule a decision learned, if the file still has it unchanged
+    (B-234). A rule edited or removed by hand since is left alone."""
+    yaml, doc, rules = _load_doc(path)
+    lines: list[str] = []
+    for rule in learned:
+        value = list(rule.value) if isinstance(rule.value, list) else rule.value
+        index = _find(rules, rule.label, rule.when, target, value)
+        if index >= 0:
+            del rules[index]
+            lines.append(f"{path.name}: removed learned rule {rule.label!r}")
+    if lines:
+        _save_doc(path, yaml, doc)
+    return lines
+
+
+def chosen_value(actions: list[dict[str, Any]], target: str, label: str) -> FieldValue:
+    """A chosen option's label as the value a learned rule sets on ``target``: a list when
+    the option's ``set`` gives a list (B-234)."""
+    sets: list[Any] = [a["set"][target] for a in actions if target in (a.get("set") or {})]
+    return [label] if sets and isinstance(sets[0], list) else label
