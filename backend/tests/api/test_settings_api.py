@@ -305,3 +305,35 @@ async def test_SEARCH_LINKS_8_put_saves_and_reports_bad_url_by_field(api: Api) -
     r = await api.client.put(url, json={"values": values, "base_hash": body["base_hash"]})
     assert r.status_code == 200
     assert not r.json()["values"]["choices"]["labels"]["default"]
+
+
+async def test_SETTINGS_11_album_strip_saves_derived_results_are_read_only(api: Api) -> None:
+    folder = profile_dir(config_root(), "main")
+    (folder / "workflows").mkdir(exist_ok=True)
+    (folder / "workflows" / "w.yaml").write_text(
+        "name: w\nsteps:\n  - id: v\n    uses: tags.script\n"
+        "    with: {actions: [{set: {album: '$album (Vinyl)'}}, {set: {album: '$x $album'}}]}\n"
+    )
+    url = "/api/profiles/main/settings/search_links"
+    body = (await api.client.get(url)).json()
+    derived = body["derived_album_strip"]
+    assert [(d["source"], d["pattern"]) for d in derived] == [
+        ("workflows/w.yaml: step v, action 1", r"\ \(Vinyl\)$"),
+        ("workflows/w.yaml: step v, action 2", None),
+    ]
+    assert derived[1]["reason"]
+    values = body["values"]
+    assert values["album_strip"] == []
+    values["album_strip"] = ["ok", "("]
+    r = await api.client.put(url, json={"values": values, "base_hash": body["base_hash"]})
+    assert r.status_code == 400
+    assert [d["field"] for d in r.json()["error"]["details"]] == ["album_strip.1"]
+    values["album_strip"] = [r"\s*\(Deluxe\)$"]
+    r = await api.client.put(url, json={"values": values, "base_hash": body["base_hash"]})
+    assert r.status_code == 200, r.text
+    assert r.json()["values"]["album_strip"] == [r"\s*\(Deluxe\)$"]
+    text = (folder / "profile.yaml").read_text()
+    assert "album_strip" in text
+    assert "Vinyl" not in text
+    r = await api.client.put(url, json={"values": values, "base_hash": body["base_hash"]})
+    assert (r.status_code, r.json()["error"]["code"]) == (409, "conflict")

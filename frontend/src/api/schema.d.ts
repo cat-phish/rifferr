@@ -3407,6 +3407,11 @@ export interface components {
             /** Run Id */
             run_id: string;
             /**
+             * Search Album
+             * @description The album name searches use, from the profile when served: album with the search-name patterns removed (SEARCH-LINKS-11, -14)
+             */
+            search_album?: string | null;
+            /**
              * Search Link Groups
              * @description link_lists' entries, one group per list the profile has, filled when served (SEARCH-LINKS-6, REVIEW-POLISH-4)
              */
@@ -4109,6 +4114,32 @@ export interface components {
             failed?: string[];
             /** Jobs */
             jobs: string[];
+        };
+        /**
+         * DerivedPattern
+         * @description What one action that sets ``album`` contributes (SEARCH-LINKS-12, -15).
+         */
+        DerivedPattern: {
+            /**
+             * Pattern
+             * @description The regex it adds; null: not derived
+             */
+            pattern?: string | null;
+            /**
+             * Reason
+             * @description Why it is not derived
+             */
+            reason?: string | null;
+            /**
+             * Source
+             * @description Where the action is, e.g. "workflows/main.yaml: step x"
+             */
+            source: string;
+            /**
+             * Template
+             * @description The album template, with {{ vars }} filled in
+             */
+            template: string;
         };
         /**
          * DriftedAlbum
@@ -6860,6 +6891,11 @@ export interface components {
              * @description Send back on PUT; 409 if the file changed since
              */
             base_hash: string;
+            /**
+             * Derived Album Strip
+             * @description Search links section: the patterns read from workflow and script actions, never saved (SEARCH-LINKS-15)
+             */
+            derived_album_strip?: components["schemas"]["DerivedPattern"][] | null;
             /** Schema */
             schema: {
                 [key: string]: components["schemas"]["JsonValue"];

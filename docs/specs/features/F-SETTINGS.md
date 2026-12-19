@@ -1,5 +1,5 @@
 # F-SETTINGS: Settings page, AI section first
-Status: Approved
+Status: Implemented
 Milestone: M4
 
 ## Context
@@ -159,5 +159,5 @@ class SettingsSection(Protocol):
 - [x] Settings hash per job and `run.settings_changed` in the run log (SETTINGS-9)
 - [x] Confirm new remote hosts before saving (SETTINGS-10)
 
-- [ ] B-237: extend the search-links section and its UI; test manual edits, invalid-regex
+- [x] B-237: extend the search-links section and its UI; test manual edits, invalid-regex
   field errors, read-only derivation results and base-hash conflicts.

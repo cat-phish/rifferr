@@ -36,9 +36,13 @@ type Body = {
 };
 
 /** What a choice card's search links fill from: the artist, album and year only
- * (SEARCH-LINKS-4). */
+ * (SEARCH-LINKS-4). The album part is the search name the server sends (SEARCH-LINKS-14). */
 export function choiceLinkQuery(review: ChoiceReview): SearchLinkQuery {
-  return { artist: review.artist ?? "", album: review.album ?? "", year: review.year ?? null };
+  return {
+    artist: review.artist ?? "",
+    album: review.search_album ?? "",
+    year: review.year ?? null,
+  };
 }
 
 function initialValues(review: ChoiceReview): Record<string, FieldValue> {

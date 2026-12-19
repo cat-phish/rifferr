@@ -205,7 +205,7 @@ suggestions on the genre-bucket choice) → F-SETTINGS (AI section) → F-AI-CHA
 - [x] C-AI-CORE: Drafted 2026-11-26, split from S-AI-TAG so every AI feature shares one core. Approved and Implemented 2026-11-26.
 - [x] S-AI-TAG: Drafted 2026-11-18, cut down to the step 2026-11-26. Approved and Implemented 2026-11-26.
 - [ ] F-AI-SUGGEST: Drafted 2026-11-26 (author's decisions; B-098). Approved and Implemented 2026-11-26. Reopened and approved 2026-12-18 (B-238).
-- [ ] F-SETTINGS: Drafted 2026-11-26. Approved and Implemented 2026-11-26. Reopened and approved 2026-12-18 (B-237).
+- [x] F-SETTINGS: Drafted 2026-11-26. Approved and Implemented 2026-11-26. Reopened and approved 2026-12-18 (B-237). Implemented again 2026-12-18.
 - [ ] F-AI-CHAT: not drafted yet.
 - [x] F-WORKFLOW-EDIT: Drafted 2026-11-28 (B-078, raw YAML; author: CodeMirror 6, GUI step editor later as B-115). Approved and Implemented 2026-11-28.
 - [x] F-AI-SAFETY-REVIEW: Drafted and Approved 2026-11-28 (architecture §10; author: on demand, and Trust asks first when AI is set up and no review exists). Implemented 2026-11-28; reviews kept in their own table, not the AI cache.
@@ -237,7 +237,7 @@ frontend, Docker image with PUID/PGID).
 - [x] F-CHOICE-SCOPE: Drafted 2026-12-15, Approved 2026-12-15, Implemented 2026-12-15 (holiday-check preselects by share of tracks; "no
   change" options; match counts and highlights on choice cards).
 - [ ] F-REVIEW-AUDIO: Drafted 2026-12-15, Approved 2026-12-15, Implemented 2026-12-15 (play an album's tracks on its review card). Reopened and approved 2026-12-18 (B-228, expandable track list).
-- [ ] F-SEARCH-LINKS: Reopened and approved 2026-12-18 (B-237, shared search name).
+- [ ] F-SEARCH-LINKS: Reopened and approved 2026-12-18 (B-237, shared search name). Choice cards and Settings done 2026-12-18; cover queries and picker next.
 - [ ] S-TAGS-CHOOSE: Reopened and approved 2026-12-18 (B-234, B-231, B-235, fallback learning, Custom fields and year).
 - [ ] F-REVIEW-ASK: drafted and approved 2026-12-18 (B-232, M5; depends on F-AI-SUGGEST).
 - [x] S-LIBRARY-MOVE (ahead of the main order): Implemented 2026-11-18. Journaled

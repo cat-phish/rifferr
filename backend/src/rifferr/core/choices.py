@@ -243,6 +243,7 @@ class ChoiceReview(BaseModel):
         fields = dict(cast("dict[str, Any]", data))
         old = fields.pop("link_list", None)
         fields.pop("search_links", None)
+        fields.pop("search_album", None)  # served only (SEARCH-LINKS-14)
         if old is not None:
             fields.setdefault("link_lists", [old])
         return fields
@@ -313,6 +314,11 @@ class ChoiceReview(BaseModel):
         default_factory=list[SearchLinkGroup],
         description="link_lists' entries, one group per list the profile has, filled when "
         "served (SEARCH-LINKS-6, REVIEW-POLISH-4)",
+    )
+    search_album: str | None = Field(
+        default=None,
+        description="The album name searches use, from the profile when served: album with "
+        "the search-name patterns removed (SEARCH-LINKS-11, -14)",
     )
     state: ChoiceState = "pending"
     created_at: datetime

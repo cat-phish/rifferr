@@ -19,9 +19,15 @@ import {
   Title,
 } from "@mantine/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ComponentType, type ReactNode, useState } from "react";
+import { type ComponentType, useState } from "react";
 import { ApiError, api, ok } from "../api/client";
 import type { components } from "../api/schema";
+import {
+  AlbumStripCard,
+  type LinkList,
+  LinkListCard,
+  type LinkValues,
+} from "../components/SearchLinkSettings";
 import { useProfile } from "../hooks/useProfile";
 
 type S = components["schemas"];
@@ -809,19 +815,7 @@ function ProviderKey({
   );
 }
 
-// -- Search links (F-SEARCH-LINKS SEARCH-LINKS-8 to -10) --------------------------------
-
-type SearchLink = S["SearchLink"];
-interface LinkList {
-  links: SearchLink[];
-  /** Follows the built-in entries; saving removes its key (SEARCH-LINKS-9). */
-  default: boolean;
-  builtin: boolean;
-}
-interface LinkValues {
-  covers: LinkList;
-  choices: Record<string, LinkList>;
-}
+// -- Search links (F-SEARCH-LINKS SEARCH-LINKS-8 to -10, -15) ----------------------------
 
 const LIST_NAME = /^[a-z][a-z0-9_-]{0,39}$/;
 
@@ -914,201 +908,16 @@ function SearchLinksSection({ profile, section }: SectionProps) {
           Add list
         </Button>
       </Group>
+      <AlbumStripCard
+        strip={values.album_strip}
+        derived={ed.saved.derived_album_strip ?? []}
+        errors={ed.errors}
+        onChange={(album_strip) => {
+          set({ ...values, album_strip });
+        }}
+      />
       <SaveBar ed={ed} />
     </Stack>
-  );
-}
-
-function LinkListCard({
-  title,
-  description,
-  list,
-  saved,
-  errorPrefix,
-  errors,
-  onChange,
-  onDelete,
-}: {
-  title: string;
-  description: ReactNode;
-  list: LinkList;
-  saved: LinkList | undefined;
-  errorPrefix: string;
-  errors: FieldErrors;
-  onChange: (next: LinkList) => void;
-  onDelete?: () => void;
-}) {
-  const [name, setName] = useState("");
-  const [url, setUrl] = useState("");
-  // Restored but not saved yet: the built-in entries come back from the server on save.
-  const restoring = list.default && !saved?.default;
-  const own = (links: SearchLink[]) => {
-    onChange({ ...list, links, default: false });
-  };
-  const dup = list.links.some((l) => l.name === name.trim());
-  const listError = errors[`${errorPrefix}.links`];
-  return (
-    <Card withBorder data-testid="search-link-list" data-list={title}>
-      <Stack gap="xs">
-        <Group gap="xs">
-          <Title order={5}>{title}</Title>
-          {list.default && (
-            <Badge size="xs" variant="light" data-testid="search-links-default">
-              default
-            </Badge>
-          )}
-        </Group>
-        <Text size="sm" c="dimmed">
-          {description}
-        </Text>
-        {restoring ? (
-          <Text size="sm">The built-in entries come back when you save.</Text>
-        ) : list.links.length === 0 ? (
-          <Text size="sm" c="dimmed">
-            No links: these cards show no search buttons.
-          </Text>
-        ) : (
-          <Table withRowBorders={false} verticalSpacing={2}>
-            <Table.Tbody>
-              {list.links.map((link, i) => {
-                const at = (f: string) => errors[`${errorPrefix}.links.${String(i)}.${f}`];
-                const edit = (next: Partial<SearchLink>) => {
-                  own(list.links.map((l, j) => (j === i ? { ...l, ...next } : l)));
-                };
-                const move = (by: number) => {
-                  const next = [...list.links];
-                  const [moved] = next.splice(i, 1);
-                  if (moved) next.splice(i + by, 0, moved);
-                  own(next);
-                };
-                return (
-                  // By position: editing the name must not remount the row and lose focus.
-                  <Table.Tr key={i} data-testid="search-link-entry">
-                    <Table.Td w={180}>
-                      <TextInput
-                        size="xs"
-                        aria-label={`Name of link ${String(i + 1)}`}
-                        value={link.name}
-                        maxLength={40}
-                        error={at("name")}
-                        onChange={(ev) => {
-                          edit({ name: ev.currentTarget.value });
-                        }}
-                      />
-                    </Table.Td>
-                    <Table.Td>
-                      <TextInput
-                        size="xs"
-                        aria-label={`URL of ${link.name || `link ${String(i + 1)}`}`}
-                        value={link.url}
-                        error={at("url")}
-                        onChange={(ev) => {
-                          edit({ url: ev.currentTarget.value });
-                        }}
-                      />
-                    </Table.Td>
-                    <Table.Td w={170}>
-                      <Group gap={2} wrap="nowrap">
-                        <Button
-                          size="compact-xs"
-                          variant="subtle"
-                          aria-label={`Move ${link.name} up`}
-                          disabled={i === 0}
-                          onClick={() => {
-                            move(-1);
-                          }}
-                        >
-                          ↑
-                        </Button>
-                        <Button
-                          size="compact-xs"
-                          variant="subtle"
-                          aria-label={`Move ${link.name} down`}
-                          disabled={i === list.links.length - 1}
-                          onClick={() => {
-                            move(1);
-                          }}
-                        >
-                          ↓
-                        </Button>
-                        <Button
-                          size="compact-xs"
-                          variant="subtle"
-                          color="red"
-                          aria-label={`Remove ${link.name}`}
-                          onClick={() => {
-                            own(list.links.filter((_, j) => j !== i));
-                          }}
-                        >
-                          Remove
-                        </Button>
-                      </Group>
-                    </Table.Td>
-                  </Table.Tr>
-                );
-              })}
-            </Table.Tbody>
-          </Table>
-        )}
-        {listError && (
-          <Text size="xs" c="red">
-            {listError}
-          </Text>
-        )}
-        <Group align="flex-end" gap="xs">
-          <TextInput
-            label="Name"
-            size="xs"
-            value={name}
-            maxLength={40}
-            error={dup ? "There is a link with this name" : null}
-            onChange={(ev) => {
-              setName(ev.currentTarget.value);
-            }}
-          />
-          <TextInput
-            label="URL template"
-            size="xs"
-            placeholder="https://example.com/search?q={artist}"
-            style={{ flex: 1 }}
-            value={url}
-            onChange={(ev) => {
-              setUrl(ev.currentTarget.value);
-            }}
-          />
-          <Button
-            size="xs"
-            variant="default"
-            disabled={name.trim() === "" || url.trim() === "" || dup}
-            onClick={() => {
-              own([...(restoring ? [] : list.links), { name: name.trim(), url: url.trim() }]);
-              setName("");
-              setUrl("");
-            }}
-          >
-            Add
-          </Button>
-        </Group>
-        <Group gap="xs">
-          {list.builtin && !list.default && (
-            <Button
-              size="xs"
-              variant="subtle"
-              onClick={() => {
-                onChange(saved?.default ? saved : { ...list, default: true });
-              }}
-            >
-              Restore defaults
-            </Button>
-          )}
-          {onDelete && (
-            <Button size="xs" variant="subtle" color="red" onClick={onDelete}>
-              Delete list
-            </Button>
-          )}
-        </Group>
-      </Stack>
-    </Card>
   );
 }
 

@@ -21,6 +21,7 @@ from rifferr.core.covers import CoverSettings
 from rifferr.core.duration import Duration
 from rifferr.core.notify import NotifySettings
 from rifferr.core.search_links import ChoiceSettings
+from rifferr.core.search_name import SearchSettings
 from rifferr.core.workflow import VarDecl, substitute
 from rifferr.core.workflow.errors import ValidationError
 from rifferr.core.workflow.interpolation import InterpolationError
@@ -320,6 +321,7 @@ class ProfileFile(BaseModel):
     scripts: ScriptSettings = Field(default_factory=ScriptSettings)
     covers: CoverSettings = Field(default_factory=CoverSettings)
     choices: ChoiceSettings = Field(default_factory=ChoiceSettings)
+    search: SearchSettings = Field(default_factory=SearchSettings)
     ai: AISettings = Field(default_factory=AISettings)
     editions: EditionSettings = Field(default_factory=EditionSettings)
     vars: dict[VarName, Annotated[str, Field(strict=True)]] = Field(default_factory=dict[str, str])
@@ -379,6 +381,7 @@ def parse_profile(
         scripts=file.scripts,
         covers=file.covers,
         choices=file.choices,
+        search=file.search,
         ai=file.ai,
         editions=file.editions,
         vars=resolve_vars(file.vars, env),

@@ -161,3 +161,41 @@ def test_REVIEW_POLISH_4_a_stored_single_link_list_still_loads() -> None:
     old |= {"link_list": "artist", "search_links": []}
     assert ChoiceReview.model_validate(old).link_lists == ["artist"]
     assert ChoiceReview.model_validate({**old, "link_list": None}).link_lists == []
+
+
+async def test_SEARCH_LINKS_14_routes_serve_the_search_name(api: Api) -> None:
+    from rifferr.profile_store import config_root, profile_dir
+
+    run_id = waiting_run(api.state.db, holds=[]).run
+    store = AppChoiceReviews(api.state.db)
+    for review_id, album in [("c1", "Abbey Road (Vinyl)"), ("c2", None)]:
+        store.add(
+            ChoiceReview(
+                id=review_id,
+                profile="main",
+                run_id=run_id,
+                step_id="s",
+                album_id=f"a-{review_id}",
+                label="A - B",
+                options=[],
+                created_at=T0,
+                album=album,
+            )
+        )
+    folder = profile_dir(config_root(), "main")
+    one = (await api.client.get("/api/choices/c1")).json()
+    assert (one["album"], one["search_album"]) == ("Abbey Road (Vinyl)", "Abbey Road (Vinyl)")
+    (folder / "workflows").mkdir(exist_ok=True)
+    (folder / "workflows" / "w.yaml").write_text(
+        "name: w\nsteps:\n  - id: v\n    uses: tags.script\n"
+        "    with: {actions: [{set: {album: '$album (Vinyl)'}}]}\n"
+    )
+    items = {i["id"]: i["choice_review"] for i in (await api.client.get("/api/review")).json()}
+    assert (items["c1"]["album"], items["c1"]["search_album"]) == (
+        "Abbey Road (Vinyl)",
+        "Abbey Road",
+    )
+    assert items["c2"]["search_album"] is None
+    stored = store.get("c1")
+    assert stored is not None
+    assert stored.search_album is None

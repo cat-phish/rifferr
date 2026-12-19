@@ -229,6 +229,7 @@ test("SEARCH_LINKS_4 the card links search the artist, opening a new tab", async
       link_lists: ["artist"],
       artist: "GBH",
       album: "Punk Junkies",
+      search_album: "Punk Junkies",
       search_link_groups: [
         {
           name: "artist",
@@ -257,6 +258,7 @@ test("REVIEW_POLISH_4 each link list gets its own labelled row", async () => {
       link_lists: ["artist", "release"],
       artist: "GBH",
       album: "Punk Junkies",
+      search_album: "Punk Junkies",
       search_link_groups: [
         { name: "artist", links: discogs("https://d.example/artist?q={artist}") },
         { name: "release", links: discogs("https://d.example/release?q={query}") },
@@ -277,6 +279,26 @@ test("REVIEW_POLISH_4 each link list gets its own labelled row", async () => {
     "https://d.example/artist?q=GBH",
     "https://d.example/release?q=GBH%20Punk%20Junkies",
   ]);
+});
+
+test("SEARCH_LINKS_14 links search the server's search name, not the album tag", async () => {
+  setup(
+    review({
+      link_lists: ["release"],
+      artist: "GBH",
+      album: "Punk Junkies (Vinyl)",
+      search_album: "Punk Junkies",
+      search_link_groups: [
+        { name: "release", links: [{ name: "D", url: "https://d.example/?q={query}&a={album}" }] },
+      ],
+    }),
+  );
+  renderApp("/review?profile=main");
+  const card = await screen.findByTestId("choice-review");
+  expect(within(card).getByTestId("search-link")).toHaveAttribute(
+    "href",
+    "https://d.example/?q=GBH%20Punk%20Junkies&a=Punk%20Junkies",
+  );
 });
 
 test("SEARCH_LINKS_4 no links without a list", async () => {

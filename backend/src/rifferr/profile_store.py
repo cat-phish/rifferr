@@ -24,6 +24,7 @@ from rifferr.core.profile import (
     parse_profile,
     validate_profile_name,
 )
+from rifferr.core.workflow import WORKFLOW_SUFFIXES
 
 PROFILE_FILE = "profile.yaml"
 WORKFLOWS_DIR = "workflows"
@@ -90,6 +91,21 @@ def config_root(env: Mapping[str, str] | None = None) -> Path:
 
 def profile_dir(root: Path, name: str) -> Path:
     return root / "profiles" / validate_profile_name(name)
+
+
+def workflow_paths(folder: Path) -> list[Path]:
+    """The workflow files in ``folder``, sorted; symlinks and files outside it left out."""
+    if not folder.is_dir():
+        return []
+    real_folder = Path(os.path.realpath(folder))
+    return [
+        f
+        for f in sorted(folder.iterdir())
+        if f.suffix in WORKFLOW_SUFFIXES
+        and not f.is_symlink()
+        and f.is_file()
+        and Path(os.path.realpath(f)).is_relative_to(real_folder)
+    ]
 
 
 def list_profiles(root: Path) -> list[str]:

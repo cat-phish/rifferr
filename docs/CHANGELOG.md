@@ -4,6 +4,7 @@
 > the author can write the public root `CHANGELOG.md` in their own voice.
 
 ## Unreleased
+- Search links on choice cards now search the album name without the text your workflows add to it. A workflow action such as `set: {album: "$album (Vinyl)"}` makes Release searches use "Abbey Road" instead of "Abbey Road (Vinyl)". The album tag itself is not changed. Settings → Search links has a new "Album search name" card: add your own regular expressions to remove (saved as `search.album_strip` in `profile.yaml`), and see the patterns read from workflow and script actions, including actions that can't be used because they put another field or a template function next to `$album`.
 - In the Library hub, **Set field…** now starts the Value box with the value every selected row has for the chosen field, counting pending edits. A small change such as adding " (Deluxe)" to an album name no longer means retyping it. When the rows differ the box stays empty and says "(several values)". It also stays empty for a list with several entries ("(several list entries)") and when all matching albums are selected ("(not loaded)"). Once you type, changing the field keeps your text.
 - The example `rules/genre-guidance.md` tells the AI how to tell the three ska waves apart: by when and where the artist came up, not the album's release date.
 - In the example `main.yaml`, the `artist-variants` and `album-kind` choice cards show artist and release search buttons (`search_links: [artist, release]`).

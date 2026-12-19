@@ -32,6 +32,7 @@ from rifferr.core.profile import (
     parse_profile,
 )
 from rifferr.core.search_links import LinkList, LinkListName, builtin_link_lists
+from rifferr.core.search_name import StripRegex
 from rifferr.profile_store import (
     PROFILE_FILE,
     ProfileChanged,
@@ -109,6 +110,11 @@ class SearchLinksSettings(BaseModel):
 
     covers: LinkListView
     choices: dict[LinkListName, LinkListView] = Field(default_factory=dict[str, LinkListView])
+    album_strip: list[StripRegex] = Field(
+        default_factory=list[str],
+        description="search.album_strip: regexes removed from album names in searches "
+        "(SEARCH-LINKS-13, -15)",
+    )
 
     @model_validator(mode="after")
     def _defaults_exist(self) -> Self:
@@ -152,6 +158,7 @@ class SearchLinksSection:
                 name: LinkListView(links=links, default=name not in own, builtin=name in builtin)
                 for name, links in profile.choices.link_lists().items()
             },
+            album_strip=profile.search.album_strip,
         )
 
     def write(self, data: Any, value: BaseModel) -> None:
@@ -185,6 +192,18 @@ class SearchLinksSection:
             data["choices"] = choices
         elif "choices" in data:
             del data["choices"]
+        search = data.get("search")
+        if not isinstance(search, CommentedMap):
+            search = CommentedMap()
+        if value.album_strip:
+            if search.get("album_strip") != value.album_strip:  # unchanged keeps its comments
+                search["album_strip"] = list(value.album_strip)
+        elif "album_strip" in search:
+            del search["album_strip"]
+        if search:
+            data["search"] = search
+        elif "search" in data:
+            del data["search"]
 
 
 class ReviewCardSettings(BaseModel):

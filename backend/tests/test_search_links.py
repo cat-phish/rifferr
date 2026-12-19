@@ -153,3 +153,22 @@ def test_SEARCH_LINKS_8_delete_added_list_and_refuse_restore_without_builtin(roo
         SearchLinksSettings.model_validate(
             {"covers": {"default": True}, "choices": {"labels": {"default": True}}}
         )
+
+
+def test_SEARCH_LINKS_15_album_strip_round_trips_and_empty_drops_the_key(root: Path) -> None:
+    path(root).write_text(
+        START + "search:\n  # trims\n  album_strip: ['\\s*\\(Deluxe\\)$']  # deluxe\n",
+        encoding="utf-8",
+    )
+    value = read(root)
+    assert value.album_strip == [r"\s*\(Deluxe\)$"]
+    text = save(root, value)
+    assert "# trims" in text
+    assert "# deluxe" in text
+    value.album_strip = [r"\s*\(Deluxe\)$", r"^The "]
+    save(root, value)
+    assert read(root).album_strip == [r"\s*\(Deluxe\)$", r"^The "]
+    value.album_strip = []
+    text = save(root, value)
+    assert "\nsearch:" not in text
+    assert "# label pages" in text

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass, field
 from io import StringIO
 from pathlib import Path
@@ -30,7 +29,6 @@ from rifferr.appdb_reviews import AppWorkflowReviews
 from rifferr.beets_config import enabled_plugins
 from rifferr.core.profile import Profile, ProfileError, ProfileLoadError, env_backed_vars
 from rifferr.core.workflow import (
-    WORKFLOW_SUFFIXES,
     Calls,
     StepSpec,
     ValidationError,
@@ -44,7 +42,13 @@ from rifferr.core.workflow import (
 from rifferr.core.workflow.yamldoc import YamlSyntaxError
 from rifferr.core.workflow.yamldoc import parse as parse_yaml
 from rifferr.engine.policy import may_wait
-from rifferr.profile_store import WORKFLOWS_DIR, atomic_write, load_profile, profile_dir
+from rifferr.profile_store import (
+    WORKFLOWS_DIR,
+    atomic_write,
+    load_profile,
+    profile_dir,
+    workflow_paths,
+)
 from rifferr.review_inputs import review_inputs
 from rifferr.trust import WorkflowFileError, read_workflow_file, workflow_hash
 from rifferr.workflow_calls import called_trust, read_calls
@@ -109,16 +113,9 @@ _MAX_NAME_LEN = 128
 
 
 def workflow_files(state: ServerState, profile: str) -> dict[str, list[Path]]:
-    folder = profile_dir(state.config_root, profile) / WORKFLOWS_DIR
     files: dict[str, list[Path]] = {}
-    if folder.is_dir():
-        real_folder = Path(os.path.realpath(folder))
-        for f in sorted(folder.iterdir()):
-            if f.suffix not in WORKFLOW_SUFFIXES or f.is_symlink():
-                continue
-            real = Path(os.path.realpath(f))
-            if real.is_relative_to(real_folder) and f.is_file():
-                files.setdefault(f.stem, []).append(f)
+    for f in workflow_paths(profile_dir(state.config_root, profile) / WORKFLOWS_DIR):
+        files.setdefault(f.stem, []).append(f)
     return files
 
 

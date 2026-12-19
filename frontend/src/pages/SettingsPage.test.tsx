@@ -260,7 +260,16 @@ function linksSetup() {
       builtin: true,
     },
     choices: { artist: { links: BUILTIN, default: true, builtin: true } },
+    album_strip: [],
   });
+  loaded.derived_album_strip = [
+    {
+      source: "workflows/main.yaml: step vinyl, option Vinyl, action 1",
+      template: "$album (Vinyl)",
+      pattern: "\\ \\(Vinyl\\)$",
+    },
+    { source: "scripts/kind.yaml, action 2", template: "$kind - $album", reason: "has a field" },
+  ];
   return mockApi({
     "GET /api/profiles": () => PROFILES,
     "GET /api/profiles/main/settings": () => [
@@ -307,6 +316,30 @@ test("SEARCH_LINKS_8_9 remove a default, mark it overridden, then restore defaul
   });
   const again = sent(calls, "PUT", "/api/profiles/main/settings/search_links")[1] as Put;
   expect(again.values.choices.artist?.default).toBe(true);
+});
+
+test("SEARCH_LINKS_15 manual strip patterns are edited and saved; derived ones are read-only", async () => {
+  const { calls } = linksSetup();
+  const page = await openLinks();
+  const card = within(page).getByTestId("album-strip");
+  const derived = within(card).getByTestId("derived-patterns");
+  expect(within(derived).getByText("\\ \\(Vinyl\\)$")).toBeInTheDocument();
+  expect(within(derived).getByText(/not derived: has a field/)).toBeInTheDocument();
+  expect(within(derived).queryByRole("textbox")).toBeNull();
+  fireEvent.change(within(card).getByLabelText("New pattern"), {
+    target: { value: "\\s*\\(Deluxe\\)$" },
+  });
+  fireEvent.click(within(card).getByRole("button", { name: "Add pattern" }));
+  expect(within(card).getByLabelText("Pattern 1")).toHaveValue("\\s*\\(Deluxe\\)$");
+  fireEvent.click(within(page).getByRole("button", { name: "Save" }));
+  await waitFor(() => {
+    expect(sent(calls, "PUT", "/api/profiles/main/settings/search_links")).toHaveLength(1);
+  });
+  const body = sent(calls, "PUT", "/api/profiles/main/settings/search_links")[0] as {
+    values: Record<string, unknown>;
+  };
+  expect(body.values.album_strip).toEqual(["\\s*\\(Deluxe\\)$"]);
+  expect(body.values).not.toHaveProperty("derived_album_strip");
 });
 
 test("SEARCH_LINKS_8 add a list and a link; a built-in list can't be deleted", async () => {

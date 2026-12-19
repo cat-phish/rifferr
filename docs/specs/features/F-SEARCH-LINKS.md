@@ -213,6 +213,21 @@ an edited workflow or script is reflected on the next use.
 - B-237 (resolved by the author, 2026-12-18): manual regexes take precedence over
   derived patterns (SEARCH-LINKS-11).
 
+### As implemented (B-237, 2026-12-18, choice cards and Settings)
+- **Code:** `rifferr.core.search_name` (pure: `album_pattern`, `action_patterns`,
+  `search_name`, `SearchSettings` for `search.album_strip`) and `rifferr.search_names`
+  (reads the profile's `workflows/` files, their called files and the `scripts/` files
+  `tags.script` steps name, on every call). Derived from `set: {album: ...}` actions in
+  `tags.script` steps (inline and file) and `tags.choose` options. Prefix and suffix
+  together become one pattern `^<prefix>|<suffix>$`, so each end is removed on its own.
+  Regexes run with the `regex` package and a 0.5 s timeout per name, as script regexes do.
+- **API:** choice reviews served with `search_album` (null when the review has no album).
+  `SettingsView.derived_album_strip` lists the derived results for the `search_links`
+  section only; `values.album_strip` is the editable list.
+- **Tests:** `backend/tests/test_search_names.py`, `tests/test_search_links.py`,
+  `tests/api/test_choices_api.py`, `tests/api/test_settings_api.py`;
+  `components/ChoiceReviewView.test.tsx`, `pages/SettingsPage.test.tsx`.
+
 ### As implemented (2026-11-29)
 - **Settings:** `rifferr.settings.SearchLinksSection`; a section now writes through its own
   `write(data, value)` (the AI section through `write_key`), since this one spans two keys.
@@ -232,7 +247,7 @@ an edited workflow or script is reflected on the next use.
 - [x] foobar-style `genre-bucket` uses `search_links: artist`; docs/coverage.md
 - [x] tests for each behavior ID; regenerate schemas and the TS client
 
-- [ ] B-237: shared derivation/strip tests for literal prefixes, suffixes, variables, dynamic
+- [x] B-237: shared derivation/strip tests for literal prefixes, suffixes, variables, dynamic
   templates, all profile workflows/scripts, stacked patterns, empty fallback and live edits.
 - [ ] B-237: profile regex validation and Settings round-trip/conflict tests; choice queue,
   single choice and cover search links use the server-computed name; regenerate schemas/API.

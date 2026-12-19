@@ -2603,6 +2603,18 @@
             "title": "Run Id",
             "type": "string"
           },
+          "search_album": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The album name searches use, from the profile when served: album with the search-name patterns removed (SEARCH-LINKS-11, -14)",
+            "title": "Search Album"
+          },
           "search_link_groups": {
             "description": "link_lists' entries, one group per list the profile has, filled when served (SEARCH-LINKS-6, REVIEW-POLISH-4)",
             "items": {
@@ -4337,6 +4349,51 @@
           "jobs"
         ],
         "title": "DecisionUndone",
+        "type": "object"
+      },
+      "DerivedPattern": {
+        "description": "What one action that sets ``album`` contributes (SEARCH-LINKS-12, -15).",
+        "properties": {
+          "pattern": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The regex it adds; null: not derived",
+            "title": "Pattern"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it is not derived",
+            "title": "Reason"
+          },
+          "source": {
+            "description": "Where the action is, e.g. \"workflows/main.yaml: step x\"",
+            "title": "Source",
+            "type": "string"
+          },
+          "template": {
+            "description": "The album template, with {{ vars }} filled in",
+            "title": "Template",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "template"
+        ],
+        "title": "DerivedPattern",
         "type": "object"
       },
       "DriftedAlbum": {
@@ -10957,6 +11014,21 @@
             "description": "Send back on PUT; 409 if the file changed since",
             "title": "Base Hash",
             "type": "string"
+          },
+          "derived_album_strip": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DerivedPattern"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Search links section: the patterns read from workflow and script actions, never saved (SEARCH-LINKS-15)",
+            "title": "Derived Album Strip"
           },
           "schema": {
             "additionalProperties": {

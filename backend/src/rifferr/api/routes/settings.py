@@ -24,9 +24,11 @@ from rifferr.api.routes.workflows import get_profile, workflow_files
 from rifferr.api.state import ServerState, State
 from rifferr.core.ai import SuggestMode, is_private_host
 from rifferr.core.profile import Profile, ProfileLoadError
+from rifferr.core.search_name import DerivedPattern
 from rifferr.core.workflow import WorkflowLoadError, load_workflow
 from rifferr.credentials import SecretNotAvailableError, SecretResolver
 from rifferr.profile_store import ProfileChanged, ProfileError, profile_file_hash
+from rifferr.search_names import derived_patterns
 from rifferr.settings import (
     KEYRING_SERVICE,
     SECTIONS,
@@ -80,6 +82,11 @@ class SettingsView(_Model):
     schema_: dict[str, JsonValue] = Field(alias="schema", serialization_alias="schema")
     base_hash: str = Field(description="Send back on PUT; 409 if the file changed since")
     ai: AISectionInfo | None = None
+    derived_album_strip: list[DerivedPattern] | None = Field(
+        default=None,
+        description="Search links section: the patterns read from workflow and script "
+        "actions, never saved (SEARCH-LINKS-15)",
+    )
 
 
 class SettingsBody(_Model):
@@ -204,6 +211,7 @@ def _view(state: ServerState, profile: str, section: SettingsSection) -> Setting
         schema=section.model.model_json_schema(),  # pyright: ignore[reportCallIssue]
         base_hash=profile_file_hash(state.config_root, p.name),
         ai=_ai_info(state, p) if section.id == "ai" else None,
+        derived_album_strip=derived_patterns(p) if section.id == "search_links" else None,
     )
 
 
