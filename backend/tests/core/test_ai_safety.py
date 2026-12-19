@@ -56,3 +56,23 @@ def test_AI_CORE_20_default_provider_and_no_ai() -> None:
             "this machine unless the provider's host is local",
         )
     ]
+
+
+def test_AI_SUGGEST_17_track_fields_are_listed_and_track_paths_warn() -> None:
+    got = ai_findings(
+        """
+        name: t
+        steps:
+          - id: bucket
+            uses: shell
+            with:
+              run: "true"
+              ai: {context: [albumartist, tracks.artist, tracks.path, tracks.artpath]}
+        """
+    )
+    assert got[0][:2] == ("bucket", "ai_request")
+    assert "albumartist, tracks.artist, tracks.path, tracks.artpath" in got[0][2]
+    assert got[1:] == [
+        ("bucket", "path_sent", "sends the file path field 'tracks.artpath' to the AI provider"),
+        ("bucket", "path_sent", "sends the file path field 'tracks.path' to the AI provider"),
+    ]

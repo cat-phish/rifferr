@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from rifferr.backends.base import BackendCapabilities, LibraryBackend, QueryError, TemplateError
 from rifferr.choice_memory import Counts, favourite, load_memory, lookup
@@ -37,6 +37,7 @@ from rifferr.core.choices import (
     ChoicePreview,
     ChoiceReview,
     ChoiceSuggestInput,
+    ContextField,
     CustomField,
     CustomKind,
     LearnSettings,
@@ -44,6 +45,8 @@ from rifferr.core.choices import (
     SuggestMode,
     SuggestOption,
     SuggestRule,
+    ai_context,
+    json_value,
     rules_unsure,
 )
 from rifferr.core.moves import MoveSettings
@@ -93,8 +96,8 @@ class ChoiceAIParams(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    context: list[FieldName] = Field(
-        default_factory=list[str], description="Album fields sent to the AI"
+    context: list[ContextField] = Field(
+        default_factory=list[str], description="Album fields or tracks.<field> entries"
     )
     guidance: str | None = Field(
         default=None, description="Markdown notes for the AI, relative to the profile directory"
@@ -881,12 +884,6 @@ def _group_value(value: FieldValue) -> str | None:
     return _text(value)
 
 
-def _json(value: FieldValue) -> JsonValue:
-    if isinstance(value, list):
-        return [str(v) for v in value]
-    return value
-
-
 def _ai_input(
     params: TagsChooseParams,
     ai: ChoiceAIParams,
@@ -901,7 +898,7 @@ def _ai_input(
     return ChoiceSuggestInput(
         album=album_label,
         message=message,
-        shown={k: _json(v) for k, v in shown.items()},
+        shown={k: json_value(v) for k, v in shown.items()},
         rank_by=params.rank_by,
         rank_values=rank_values(album, params.rank_by) if params.rank_by else [],
         options=[
@@ -920,7 +917,7 @@ def _ai_input(
             for r in (rules.rules if rules is not None else [])
         ],
         custom=list(params.custom),
-        context={f: _json(album.fields.get(f)) for f in ai.context},
+        context=ai_context(album, ai.context),
         guidance=ai.guidance,
         provider=ai.provider,
         max_suggestions=ai.max_suggestions,

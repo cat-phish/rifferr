@@ -344,3 +344,27 @@ async def test_SETTINGS_4_saved_settings_apply_to_the_next_run(always: AIHarness
     review = await waiting(always, bucket())
     assert review.ai is None  # the worker read the saved mode, not the one it started with
     assert always.fake.requests == []
+
+
+async def test_AI_SUGGEST_16_track_artists_reach_the_request(always: AIHarness) -> None:
+    h = always
+    h.backend.field_types["subgenres"] = list
+    names = ["The Specials", "Madness", "The Specials", "The Selecter", "Madness", "The Specials"]
+    h.album_with(
+        "G",
+        [{"title": f"t{n}", "track": n, "artist": a, "composer": "secret"}
+         for n, a in enumerate(names, start=1)],
+        subgenres=[],
+        albumartist="Various Artists",
+    )  # fmt: skip
+    h.fake.script(answer(("Punk", 0.5)))
+    step = STEP % ", ai: {context: [albumartist, tracks.artist]}"
+    review = await waiting(h, wf(step, AFTER))
+    assert review.ai_input is not None
+    assert review.ai_input.context == {
+        "albumartist": "Various Artists",
+        "tracks.artist": ["The Specials", "Madness", "The Selecter"],
+    }
+    sent = all_text(h.fake.requests)
+    assert "- tracks.artist: The Specials; Madness; The Selecter" in sent
+    assert "secret" not in sent  # only the selected track field (AI-SUGGEST-17)

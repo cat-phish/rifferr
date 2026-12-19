@@ -4,9 +4,16 @@ from __future__ import annotations
 
 from rifferr.ai.base import TaskContext
 from rifferr.ai.tasks.choice_suggest import ChoiceSuggestTask, SuggestAnswer
-from rifferr.core.choices import ChoiceSuggestInput, SuggestOption, SuggestRule
+from rifferr.ai.tasks.choice_suggest_group import ChoiceSuggestGroupTask
+from rifferr.core.choices import (
+    ChoiceGroupSuggestInput,
+    ChoiceSuggestInput,
+    SuggestOption,
+    SuggestRule,
+)
 
 TASK = ChoiceSuggestTask()
+GROUP = ChoiceSuggestGroupTask()
 
 
 def inp(**kw: object) -> ChoiceSuggestInput:
@@ -54,3 +61,29 @@ def test_AI_SUGGEST_2_prompt_names_new_values_only_when_allowed() -> None:
     assert "Other known labels:\n- Metal" in user
     system, _ = TASK.build(inp(allow_new=False), TaskContext())
     assert "Suggest only labels from the lists." in system
+
+
+TRACKS = {"albumartist": "Various Artists", "tracks.artist": ["The Specials", "Madness"]}
+
+
+def test_AI_SUGGEST_17_track_values_are_sent_and_listed() -> None:
+    i = inp(context=TRACKS)
+    assert "field tracks.artist" in TASK.sends(i)
+    _, user = TASK.build(i, TaskContext())
+    assert "- albumartist: Various Artists\n- tracks.artist: The Specials; Madness" in user
+
+
+def test_AI_SUGGEST_17_group_request_has_each_albums_track_values() -> None:
+    group = ChoiceGroupSuggestInput(
+        group_by="albumartist",
+        group_value="Various Artists",
+        albums=[
+            inp(album="VA - Dance Craze", context=TRACKS),
+            inp(album="VA - This Are Two Tone", context={"tracks.artist": ["The Beat"]}),
+        ],
+    )
+    assert "field tracks.artist" in GROUP.sends(group)
+    _, user = GROUP.build(group, TaskContext())
+    assert "Album 1: VA - Dance Craze\n- albumartist: Various Artists\n" in user
+    assert "- tracks.artist: The Specials; Madness" in user
+    assert "Album 2: VA - This Are Two Tone\n- tracks.artist: The Beat" in user
