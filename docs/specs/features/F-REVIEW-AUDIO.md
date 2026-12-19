@@ -1,5 +1,5 @@
 # F-REVIEW-AUDIO: Play an album's tracks on its review card
-Status: Approved
+Status: Implemented
 Milestone: M5
 
 ## Context
@@ -34,6 +34,15 @@ way `albums.art` finds a cover (`api/routes/covers.py`). The client never sends 
   track 1, 0:00, and moves to the next track when one ends. After the last track it stops.
 - REVIEW-AUDIO-4: Only one player plays at a time on the page. Starting a player MUST pause
   any other.
+- Note (2026-12-19, B-230): pausing a player, by its pause button or because another player
+  started (-4), also lets go of its stream (the `<audio>` element's source is removed).
+  Firefox keeps a paused element's HTTP connection open, and a few of them used up the
+  browser's 6 connections to the server, so the playing card's next seek or track request
+  never started (it showed ⏸ but stayed silent). Play then resumes the same track where it
+  was: the original file with a `#t=<seconds>` media fragment, a transcoded one with
+  `&start=` (-9). This also ends a paused card's ffmpeg process, so it no longer holds one of
+  the 2 conversions (-10). The first tap's silent clip is now `/silence.wav` instead of a
+  `data:` URL, which the CSP (`media-src 'self'`) blocked.
 - REVIEW-AUDIO-5: The player MUST keep the track list it loaded. When a track's request fails
   with `404` (file gone, or item removed), the row shows "missing" for that track and the
   player skips to the next one.
@@ -157,6 +166,6 @@ On an iPhone over Tailscale, a `.wma` track fails to decode. The player asks for
 - [x] Playwright: play on a choice card, next track, start a second card's player and see
   the first pause.
 
-- [ ] B-228: test collapsed default and lazy shared fetching with no audio on expand,
+- [x] B-228: test collapsed default and lazy shared fetching with no audio on expand,
   track ordering and duration, ordinary albums and compilations, direct selection at zero,
   playing highlight, errors, and one-player-at-a-time. Check all card types in REVIEW-AUDIO-1.

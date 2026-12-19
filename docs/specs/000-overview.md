@@ -87,7 +87,7 @@ A row gets a link once its spec file exists. Build order: [docs/roadmap.md](../r
 | [F-LANE-RETRY](features/F-LANE-RETRY.md) | Show where a failed album is and retry it from the failed step | 2, 2a | M5 | Implemented |
 | [F-LIBRARY-HUB](features/F-LIBRARY-HUB.md) | Library hub, fast browsing, read-only DB resilience and library actions | 4, 8 | M5 | Implemented |
 | [F-PACKAGING](features/F-PACKAGING.md) | PyPI package with the frontend, Docker image | 8, 10 | M5 | Approved |
-| [F-REVIEW-AUDIO](features/F-REVIEW-AUDIO.md) | Play an album's tracks on its review card | 2a, 8 | M5 | Approved |
+| [F-REVIEW-AUDIO](features/F-REVIEW-AUDIO.md) | Play an album's tracks on its review card | 2a, 8 | M5 | Implemented |
 | [F-REVIEW-CONTEXT](features/F-REVIEW-CONTEXT.md) | Show why a ChangeSet was proposed and which album it affects | 2, 4 | M5 | Implemented |
 | [F-REVIEW-POLISH](features/F-REVIEW-POLISH.md) | Review-card readability, opt-in grouping, multi-list search links, and final-write polish | 2a, 3, 6 | M5 | Implemented |
 | [F-SEARCH-LINKS](features/F-SEARCH-LINKS.md) | Search links on review fields and settings to manage them | 2, 6 | M5 | Implemented |
