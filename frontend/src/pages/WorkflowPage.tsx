@@ -34,7 +34,7 @@ export function WorkflowPage() {
         <Badge color={wf.valid ? "green" : "red"} variant="light">
           {wf.valid ? "valid" : "invalid"}
         </Badge>
-        <Badge color={wf.trusted ? "green" : "yellow"} variant="light">
+        <Badge color={wf.trusted ? "green" : "yellow"} variant="light" data-testid="trust-badge">
           {wf.trusted ? "trusted" : "needs review"}
         </Badge>
       </Group>

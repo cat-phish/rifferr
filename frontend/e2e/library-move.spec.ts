@@ -51,7 +51,8 @@ test("LIBRARY_MOVE_16 a move waits for review with old and new folders; acceptin
   );
   expect(existsSync(join(src, "01 First.flac"))).toBe(true);
 
-  await item.getByRole("button", { name: "Move album" }).click();
+  // The header's button: a card taller than 600 px repeats it at the bottom (REVIEW-QUEUE-20).
+  await item.getByTestId("item-actions").getByRole("button", { name: "Move album" }).click();
   await expect(item).toBeHidden({ timeout: 30_000 });
   await page.goBack();
   await expect(page.getByTestId("waiting-review")).toBeHidden({ timeout: 30_000 });
