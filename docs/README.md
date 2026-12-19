@@ -15,6 +15,9 @@ human review.
 - An album that needs a decision waits in the review queue. Other albums in the
   same run keep going.
 - AI steps only propose changes. A person approves them.
+  An AI suggestion step can also send a track field, for example `tracks.artist` in
+  `with.ai.context`. The AI then gets the track artists of a compilation whose album
+  artist is "Various Artists": the 20 that are on the most tracks, then "and N more".
 - Album review cards have a small player, so you can listen before you decide. Files
   the browser can't play are converted to MP3 by `ffmpeg` on the server (at most 2 at
   once per profile). Without `ffmpeg` on `PATH` those tracks are skipped. The Docker image

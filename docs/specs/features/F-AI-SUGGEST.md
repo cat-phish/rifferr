@@ -1,5 +1,5 @@
 # F-AI-SUGGEST: AI suggestions on a choice review
-Status: Approved
+Status: Implemented
 Milestone: M4
 
 ## Context
@@ -291,7 +291,7 @@ As implemented (2026-11-26; `rifferr.ai.tasks.choice_suggest`, `rifferr.steps.ta
 - [x] foobar-style `genre-bucket` gets `with.ai`; `examples/rules/genres.yaml` descriptions;
       `examples/rules/genre-guidance.md`; `docs/coverage.md` row 14
 
-- [ ] B-238: validate context selectors and test distinct values, track counts, tie order,
+- [x] B-238: validate context selectors and test distinct values, track counts, tie order,
   truncation and single-artist albums; ensure only named fields are sent.
-- [ ] B-238: cover single/group suggestions, preview and safety report including path warnings;
+- [x] B-238: cover single/group suggestions, preview and safety report including path warnings;
   add `tracks.artist` to the example genre-bucket context.

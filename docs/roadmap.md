@@ -204,7 +204,7 @@ suggestions on the genre-bucket choice) → F-SETTINGS (AI section) → F-AI-CHA
 
 - [x] C-AI-CORE: Drafted 2026-11-26, split from S-AI-TAG so every AI feature shares one core. Approved and Implemented 2026-11-26.
 - [x] S-AI-TAG: Drafted 2026-11-18, cut down to the step 2026-11-26. Approved and Implemented 2026-11-26.
-- [ ] F-AI-SUGGEST: Drafted 2026-11-26 (author's decisions; B-098). Approved and Implemented 2026-11-26. Reopened and approved 2026-12-18 (B-238).
+- [x] F-AI-SUGGEST: Drafted 2026-11-26 (author's decisions; B-098). Approved and Implemented 2026-11-26. Reopened and approved 2026-12-18 (B-238). Implemented again 2026-12-19 (`tracks.<field>` context entries).
 - [x] F-SETTINGS: Drafted 2026-11-26. Approved and Implemented 2026-11-26. Reopened and approved 2026-12-18 (B-237). Implemented again 2026-12-18.
 - [ ] F-AI-CHAT: not drafted yet.
 - [x] F-WORKFLOW-EDIT: Drafted 2026-11-28 (B-078, raw YAML; author: CodeMirror 6, GUI step editor later as B-115). Approved and Implemented 2026-11-28.
