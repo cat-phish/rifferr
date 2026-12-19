@@ -296,8 +296,9 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     });
   }
 
-  // Two runs that park albums at a batch step (F-BATCH-STEPS): one album in `one`, and in
-  // `two` an album plus one a review gate holds.
+  // Two runs that park albums at a batch step (F-BATCH-STEPS): one album in `one` and one in
+  // `two`. A run of `hold` first, whose album a review gate holds, keeps the review queue busy
+  // so the batch waits (BATCH-STEPS-8; B-239).
   cpSync(
     join(here, "batch-flow.yaml"),
     join(dirs.config, "profiles", "main", "workflows", "batch-flow.yaml"),
@@ -305,7 +306,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   for (const [folder, fixture] of [
     ["one", "album-flac"],
     ["two", "single-mp3"],
-    ["two", "album-12-mp3"],
+    ["hold", "album-12-mp3"],
   ]) {
     cpSync(
       join(backend, "tests", "fixtures", "audio", fixture),

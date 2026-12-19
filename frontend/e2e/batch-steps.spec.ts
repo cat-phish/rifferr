@@ -15,6 +15,11 @@ test("BATCH_STEPS_19 albums from two runs wait at a batch step until Run now", a
   const token = process.env.RIFFERR_E2E_TOKEN ?? "";
   const inbox = process.env.RIFFERR_E2E_BATCH_INBOX ?? "";
   await page.goto(`/auth/exchange?token=${token}`);
+  // "Twelve Tracks" waits for review before any album parks. With an empty review queue the
+  // batch would start at once (BATCH-STEPS-8), and whether earlier specs left a review pending
+  // made this test flaky (B-239).
+  await startRun(page, `${inbox}/hold`);
+  await expect(page.getByTestId("waiting-review")).toBeVisible({ timeout: 30_000 });
   const first = await startRun(page, `${inbox}/one`);
   const lanes = page.getByTestId("lanes");
   await expect(lanes.getByRole("row").filter({ hasText: "Fixture Album" })).toContainText(
@@ -27,7 +32,7 @@ test("BATCH_STEPS_19 albums from two runs wait at a batch step until Run now", a
     { timeout: 30_000 },
   );
 
-  // "Twelve Tracks" waits for review, so the batch waits for its idle time.
+  // The review queue is busy, so the batch waits for its idle time.
   await page.goto("/workflows/batch-flow?profile=main&stage=rg");
   const line = page.getByTestId("batch-text");
   await expect(line).toHaveText("Waiting for batch: rg, 2 albums, runs after 1h with no changes", {

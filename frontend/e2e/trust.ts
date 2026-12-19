@@ -10,7 +10,9 @@ export async function trustWorkflow(page: Page, button?: Locator): Promise<void>
   // It loads after the workflow details; under the full parallel run that took over 5 s (B-117).
   // Trust is by content hash and the e2e profile is shared, so an earlier spec may already
   // have trusted this workflow: there is nothing to do then.
-  const trusted = page.getByText("trusted", { exact: true }).first();
+  // This workflow's own badge: a "trusted" badge on the Workflows list, still shown for a
+  // moment after the click that opens the workflow, must not count (B-239).
+  const trusted = page.getByTestId("trust-badge").filter({ hasText: /^trusted$/ });
   await expect(page.getByTestId("ai-review-start").or(trusted)).toBeVisible({
     timeout: AI_STATUS_WAIT,
   });
