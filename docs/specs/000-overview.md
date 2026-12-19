@@ -72,7 +72,7 @@ A row gets a link once its spec file exists. Build order: [docs/roadmap.md](../r
 | [F-SETTINGS](features/F-SETTINGS.md) | Settings page, AI section first | 7 | M4 | Implemented |
 | [F-AI-SAFETY-REVIEW](features/F-AI-SAFETY-REVIEW.md) | Advisory AI review before trusting a workflow | 8 | M4 | Implemented |
 | [F-WORKFLOW-EDIT](features/F-WORKFLOW-EDIT.md) | Edit workflow YAML in the browser | 1, 8 | M4 | Implemented |
-| [F-REVIEW-ASK](features/F-REVIEW-ASK.md) | Ask a question on a choice review | 7 | M5 | Approved |
+| [F-REVIEW-ASK](features/F-REVIEW-ASK.md) | Ask a question on a choice review | 7 | M5 | Implemented |
 | F-AI-CHAT | Chat panel and tools | 7 | M4 | Planned |
 | [F-ARTIST-VARIANTS](features/F-ARTIST-VARIANTS.md) | Catch variant spellings of an artist | 4, 8 | M5 | Implemented |
 | [F-BATCH-STEPS](features/F-BATCH-STEPS.md) | Batch steps across runs; earliest-step-first job order | 2, 2a | M5 | Implemented |
