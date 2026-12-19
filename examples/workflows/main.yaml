@@ -324,7 +324,7 @@ steps:
       # the rules are unsure (the profile's `ai.suggest.mode`). Suggestions are never
       # preselected and never applied without you.
       ai:
-        context: [albumartist, album, year, label]
+        context: [albumartist, album, year, label, tracks.artist]
         guidance: rules/genre-guidance.md
         max_suggestions: 3
       # On the review page, "Group by albumartist" puts an artist's waiting albums on one

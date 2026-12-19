@@ -3399,7 +3399,7 @@
           "type": "boolean"
         },
         "context": {
-          "description": "Album fields sent to the AI",
+          "description": "Album fields or tracks.<field> entries",
           "items": {
             "type": "string"
           },

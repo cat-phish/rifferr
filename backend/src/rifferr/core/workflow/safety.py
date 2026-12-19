@@ -498,7 +498,8 @@ def _ai_findings(step_id: str, uses: str, params: Mapping[str, Any]) -> list[Fin
             "the provider's host is local",
         )
     ]
-    for name in sorted(PATH_FIELDS & set(sent)):
+    # ``tracks.path`` sends every track's path (AI-SUGGEST-17)
+    for name in sorted(n for n in set(sent) if n.removeprefix("tracks.") in PATH_FIELDS):
         findings.append(
             Finding(
                 step_id=step_id,

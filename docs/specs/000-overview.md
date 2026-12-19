@@ -68,7 +68,7 @@ A row gets a link once its spec file exists. Build order: [docs/roadmap.md](../r
 | [F-DASHBOARD](features/F-DASHBOARD.md) | Queue dashboard: inbox, runs in progress, review, recent imports with undo | 2a | M2 | Implemented |
 | [F-UI-REFRESH](features/F-UI-REFRESH.md) | Status colors, compact review cards and album-grouped queue | 2a | M2 | Implemented |
 | [F-COVER-PICKER](features/F-COVER-PICKER.md) | Cover search UI | 6 | M3 | Implemented |
-| [F-AI-SUGGEST](features/F-AI-SUGGEST.md) | AI suggestions on a choice review | 7 | M4 | Approved |
+| [F-AI-SUGGEST](features/F-AI-SUGGEST.md) | AI suggestions on a choice review | 7 | M4 | Implemented |
 | [F-SETTINGS](features/F-SETTINGS.md) | Settings page, AI section first | 7 | M4 | Implemented |
 | [F-AI-SAFETY-REVIEW](features/F-AI-SAFETY-REVIEW.md) | Advisory AI review before trusting a workflow | 8 | M4 | Implemented |
 | [F-WORKFLOW-EDIT](features/F-WORKFLOW-EDIT.md) | Edit workflow YAML in the browser | 1, 8 | M4 | Implemented |

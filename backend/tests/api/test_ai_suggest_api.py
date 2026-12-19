@@ -126,3 +126,21 @@ async def test_AI_SUGGEST_6_decision_takes_the_suggestion_rank(api: Api) -> None
     job = api.state.db.job(r.json()["job_id"])
     assert job is not None
     assert job.payload["ai_suggestion"] == 1
+
+
+async def test_AI_SUGGEST_17_preview_shows_track_values(api: Api) -> None:
+    fake = configure(api)
+    review = seed(api.state.db)
+    assert review.ai_input is not None
+    inp = review.ai_input.model_copy(
+        update={"context": {"albumartist": "Various Artists", "tracks.artist": ["Madness"]}}
+    )
+    r = await api.client.post(
+        "/api/ai/preview",
+        json={"profile": "main", "task": "choice.suggest", "input": inp.model_dump(mode="json")},
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert "- tracks.artist: Madness" in body["user"]
+    assert "field tracks.artist" in body["sends"]
+    assert fake.requests == []
