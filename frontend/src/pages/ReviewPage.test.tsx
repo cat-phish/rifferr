@@ -1762,6 +1762,7 @@ test("SEARCH_LINKS_1 the album check's cover links the cover search pages", asyn
   });
   renderApp("/review?profile=main");
   const cover = await screen.findByTestId("album-check-cover");
+  expect(cover.style.maxWidth).not.toBe("");
   const link = await within(cover).findByTestId("search-link");
   expect(link).toHaveTextContent("Search Google Images");
   expect(link).toHaveAttribute("href", "https://g.example/?q=Band%20Live&y=2001");

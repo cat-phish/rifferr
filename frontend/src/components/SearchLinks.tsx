@@ -18,7 +18,7 @@ export function SearchLinks({
 }) {
   if (!links || links.length === 0) return null;
   return (
-    <Group gap={4} data-testid="search-links">
+    <Group gap={4} wrap="wrap" data-testid="search-links">
       {label && (
         <Text size="xs" c="dimmed">
           {label}:

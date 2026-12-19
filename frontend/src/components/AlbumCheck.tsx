@@ -215,7 +215,7 @@ function Cover({
   const thumb = heldSha ? storedArt(profile, heldSha, 600) : albumArt(profile, albumId, 600);
   const size = loaded?.src === art ? loaded.size : null;
   return (
-    <Stack gap={4} align="flex-start" data-testid="album-check-cover">
+    <Stack gap={4} align="flex-start" maw={300} data-testid="album-check-cover">
       {missing === thumb ? (
         <Text size="sm" c="dimmed" w={300}>
           No cover
