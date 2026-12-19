@@ -124,6 +124,28 @@ export function deleteEdit(row: Row, field: string): Edit {
   return { op: "delete", old: row.fields[field] ?? null, new: null };
 }
 
+/**
+ * What "Set field" starts its Value box with (TAG-GRID-6): the text every row shows for
+ * ``field``, pending edits included. Otherwise empty, with a placeholder saying why.
+ */
+export function sharedText(
+  rows: Row[],
+  pending: Pending,
+  field: string,
+): { value: string; placeholder?: string } {
+  const texts = new Set<string>();
+  for (const row of rows) {
+    const edit = pending[row.key]?.changes[field];
+    const v = edit === undefined ? (row.fields[field] ?? null) : edit.new;
+    // The box sets one literal value, so a list of several entries cannot round-trip.
+    if (Array.isArray(v) && v.length > 1)
+      return { value: "", placeholder: "(several list entries)" };
+    texts.add(show(v));
+  }
+  if (texts.size > 1) return { value: "", placeholder: "(several values)" };
+  return { value: [...texts][0] ?? "" };
+}
+
 /** The request body for check and apply (TAG-GRID-7, -8). */
 export function toRequest(pending: Pending): ManualChange[] {
   return Object.values(pending).map((p) => ({

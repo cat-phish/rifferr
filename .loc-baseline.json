@@ -19,7 +19,7 @@
   "frontend/src/components/CoverPicker.tsx": 1135,
   "frontend/src/components/ImportDecisionView.tsx": 651,
   "frontend/src/components/LibraryActions.tsx": 967,
-  "frontend/src/components/LibraryBrowse.tsx": 1566,
+  "frontend/src/components/LibraryBrowse.tsx": 1508,
   "frontend/src/components/TagGrid.tsx": 898,
   "frontend/src/components/UndoAlbum.tsx": 608,
   "frontend/src/pages/ReviewPage.tsx": 2086,

@@ -1,7 +1,6 @@
 import {
   Alert,
   Anchor,
-  Autocomplete,
   Badge,
   Button,
   Checkbox,
@@ -24,6 +23,7 @@ import type { components } from "../api/schema";
 import type { ProfileSummary } from "../api/types";
 import { BeetsTerm } from "./BeetsTerm";
 import { CoverPicker } from "./CoverPicker";
+import { BulkEdit } from "./BulkEdit";
 import { SaveQueryModal } from "./LibraryOverview";
 import {
   LETTERS,
@@ -62,6 +62,7 @@ import {
   rowKey,
   savePrefs,
   setEdit,
+  sharedText,
   show,
   toRequest,
   withEdit,
@@ -1205,6 +1206,11 @@ export function LibraryBrowse({
         mode={bulk}
         fields={choices(scope === "album" ? "album" : "item").filter((f) => f !== ART_COLUMN)}
         matching={allMatching ? matched : null}
+        prefill={(field) =>
+          allMatching
+            ? { value: "", placeholder: "(not loaded)" }
+            : sharedText(selectedRows, pending, field)
+        }
         onClose={() => {
           setBulk(null);
         }}
@@ -1498,69 +1504,5 @@ function PendingPanel(props: {
         </Button>
       </Group>
     </Stack>
-  );
-}
-
-/** "Set field" / "Delete field" on the selected rows (TAG-GRID-6). Values are literal. */
-function BulkEdit({
-  mode,
-  fields,
-  matching,
-  onClose,
-  onApply,
-}: {
-  mode: "set" | "delete" | null;
-  fields: string[];
-  /** Every match is selected (LIBRARY-HUB-15): the edit starts a reviewed run on them. */
-  matching: number | null;
-  onClose: () => void;
-  onApply: (field: string, value: string) => void;
-}) {
-  const [field, setField] = useState("");
-  const [value, setValue] = useState("");
-  const valid = /^[a-z_][a-z0-9_]*$/.test(field);
-  return (
-    <Modal
-      opened={mode !== null}
-      onClose={onClose}
-      title={`${mode === "delete" ? "Delete" : "Set"} a field on ${
-        matching === null ? "the selected rows" : `all ${String(matching)} matching`
-      }`}
-    >
-      <Stack>
-        <Autocomplete
-          label="Field"
-          data={fields}
-          value={field}
-          onChange={setField}
-          error={field && !valid ? "a beets field name: lowercase letters, digits, _" : undefined}
-        />
-        {mode === "set" && (
-          <TextInput
-            label="Value"
-            description="Literal text; templates belong in tag scripts"
-            value={value}
-            onChange={(e) => {
-              setValue(e.currentTarget.value);
-            }}
-          />
-        )}
-        <Group justify="end">
-          <Button variant="default" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button
-            disabled={!valid}
-            onClick={() => {
-              onApply(field, value);
-              setField("");
-              setValue("");
-            }}
-          >
-            {matching === null ? "Add pending edits" : "Start run (changes wait in review)"}
-          </Button>
-        </Group>
-      </Stack>
-    </Modal>
   );
 }

@@ -334,6 +334,79 @@ test("TAG_GRID_6 Set field adds a pending edit to each selected row", async () =
   });
 });
 
+test("TAG_GRID_6 Set field prefills the value the selected rows share", async () => {
+  setup();
+  renderApp("/library?profile=main&tab=browse");
+  await waitFor(() => {
+    expect(screen.getAllByTestId("grid-row")).toHaveLength(2);
+  });
+  fireEvent.click(screen.getByLabelText("Select all"));
+  fireEvent.click(screen.getByRole("button", { name: "Set field…" }));
+  const field = await screen.findByLabelText("Field", { selector: "input" });
+  const value = () => screen.getByLabelText("Value");
+  // Same on every row: prefilled.
+  fireEvent.change(field, { target: { value: "albumartist" } });
+  expect(value()).toHaveValue("Band");
+  expect(value()).not.toHaveAttribute("placeholder");
+  // Rows differ: empty, with a placeholder.
+  fireEvent.change(field, { target: { value: "year" } });
+  expect(value()).toHaveValue("");
+  expect(value()).toHaveAttribute("placeholder", "(several values)");
+  // Absent on every row: empty, no placeholder.
+  fireEvent.change(field, { target: { value: "comments" } });
+  expect(value()).toHaveValue("");
+  expect(value()).not.toHaveAttribute("placeholder");
+  // Applying the prefill unchanged adds no pending edit.
+  fireEvent.change(field, { target: { value: "albumartist" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add pending edits" }));
+  expect(cellOf("album:a1", "albumartist")).not.toHaveTextContent("→");
+
+  // Typed text survives a field change; Cancel then reopen starts fresh.
+  fireEvent.click(screen.getByRole("button", { name: "Set field…" }));
+  fireEvent.change(await screen.findByLabelText("Field", { selector: "input" }), {
+    target: { value: "albumartist" },
+  });
+  fireEvent.change(value(), { target: { value: "Band (Deluxe)" } });
+  fireEvent.change(screen.getByLabelText("Field", { selector: "input" }), {
+    target: { value: "album" },
+  });
+  expect(value()).toHaveValue("Band (Deluxe)");
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  fireEvent.click(screen.getByRole("button", { name: "Set field…" }));
+  expect(await screen.findByLabelText("Field", { selector: "input" })).toHaveValue("");
+  expect(value()).toHaveValue("");
+
+  // Pending edits count: after setting year on both rows, the prefill is the new value.
+  fireEvent.change(screen.getByLabelText("Field", { selector: "input" }), {
+    target: { value: "year" },
+  });
+  fireEvent.change(value(), { target: { value: "2010" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add pending edits" }));
+  await waitFor(() => {
+    expect(cellOf("album:a2", "year")).toHaveTextContent("1999 → 2010");
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Set field…" }));
+  fireEvent.change(await screen.findByLabelText("Field", { selector: "input" }), {
+    target: { value: "year" },
+  });
+  expect(value()).toHaveValue("2010");
+});
+
+test("TAG_GRID_6 Set field leaves a list with several entries empty", async () => {
+  setup({ library: () => page(2001, { genres: ["Rock", "Pop"] }) });
+  renderApp("/library?profile=main&tab=browse");
+  await waitFor(() => {
+    expect(screen.getAllByTestId("grid-row")).toHaveLength(2);
+  });
+  fireEvent.click(screen.getByLabelText("Select album:a1"));
+  fireEvent.click(screen.getByRole("button", { name: "Set field…" }));
+  fireEvent.change(await screen.findByLabelText("Field", { selector: "input" }), {
+    target: { value: "genres" },
+  });
+  expect(screen.getByLabelText("Value")).toHaveValue("");
+  expect(screen.getByLabelText("Value")).toHaveAttribute("placeholder", "(several list entries)");
+});
+
 test("TAG_GRID_7 problems show on the cell and block Apply", async () => {
   setup({
     check: (call) => ({
@@ -931,6 +1004,8 @@ test("LIBRARY_HUB_15 select all N matching, then Set field starts a reviewed bul
   fireEvent.change(await screen.findByLabelText("Field", { selector: "input" }), {
     target: { value: "comments" },
   });
+  // TAG-GRID-6: only one page is loaded, so nothing is prefilled.
+  expect(screen.getByLabelText("Value")).toHaveAttribute("placeholder", "(not loaded)");
   fireEvent.change(screen.getByLabelText("Value"), {
     target: { value: "$5 50%" },
   });
