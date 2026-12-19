@@ -1,9 +1,14 @@
 import { expect, test } from "@playwright/test";
 import { trustWorkflow } from "./trust";
 
-test("REVIEW_AUDIO_1 REVIEW_AUDIO_3 REVIEW_AUDIO_4 play a choice card, next track, a second card pauses the first", async ({
+test("REVIEW_AUDIO_1 REVIEW_AUDIO_3 REVIEW_AUDIO_4 REVIEW_AUDIO_12 REVIEW_AUDIO_13 play a choice card, next track, a second card pauses the first, the track list", async ({
   page,
 }) => {
+  // The first tap's silent clip must load under the CSP (media-src 'self', B-230).
+  const blocked: string[] = [];
+  page.on("console", (m) => {
+    if (m.text().includes("Content Security Policy")) blocked.push(m.text());
+  });
   await page.goto(`/auth/exchange?token=${process.env.RIFFERR_E2E_TOKEN ?? ""}`);
   await page
     .getByRole("navigation")
@@ -46,6 +51,20 @@ test("REVIEW_AUDIO_1 REVIEW_AUDIO_3 REVIEW_AUDIO_4 play a choice card, next trac
   const firstAudio = first.getByTestId("review-player-audio");
   expect(await firstAudio.evaluate((el: HTMLAudioElement) => el.paused && !el.ended)).toBe(true);
   await expect(first.getByTestId("review-player-problems")).toHaveCount(0);
+  // B-230: the paused card let go of its stream, so it holds no connection to the server.
+  expect(await firstAudio.evaluate((el: HTMLAudioElement) => el.hasAttribute("src"))).toBe(false);
+
+  // The Tracks list starts collapsed; choosing a row plays that track and pauses the other.
+  const rows = first.getByTestId("review-player-row");
+  await expect(rows).toHaveCount(0);
+  await first.getByTestId("review-player-tracks-toggle").click();
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).toContainText("1. First");
+  await rows.nth(1).click();
+  await expect(rows.nth(1)).toHaveAttribute("aria-current", "true");
+  await expect(first.getByTestId("review-player-track")).toHaveText("2. Second");
+  await expect(second.getByRole("button", { name: "Play" })).toBeVisible();
+  expect(blocked).toEqual([]);
 
   // Leave the queue empty for the specs that count it.
   const cancel = await page.request.post(`/api/runs/${runId}/cancel`, {

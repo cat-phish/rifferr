@@ -1,4 +1,13 @@
-import { ActionIcon, Button, Group, Slider, Text, Tooltip } from "@mantine/core";
+import {
+  ActionIcon,
+  Button,
+  Group,
+  Slider,
+  Stack,
+  Text,
+  Tooltip,
+  UnstyledButton,
+} from "@mantine/core";
 import {
   type ReactNode,
   createContext,
@@ -15,7 +24,8 @@ import type { ItemSnapshot } from "../lib/grid";
 
 /**
  * A small player for an album's tracks on a review card (F-REVIEW-AUDIO). It loads the
- * track list on first play (REVIEW-AUDIO-2), streams each item from
+ * track list on first play or when the Tracks list is opened (REVIEW-AUDIO-2, -12), streams
+ * each item from
  * `GET /api/items/{item_id}/audio` (REVIEW-AUDIO-6) and plays one card at a time on the
  * page (REVIEW-AUDIO-4).
  */
@@ -39,6 +49,8 @@ export interface Track {
   label: string;
   /** Seconds, from the item's `length`; a transcoded stream has no duration of its own. */
   length: number | null;
+  /** The track artist, only where the list should show it (REVIEW-AUDIO-12). */
+  artist: string | null;
 }
 
 /** Problems shown next to a track the player skipped (REVIEW-AUDIO-5). */
@@ -48,22 +60,32 @@ function num(value: unknown): number {
   return typeof value === "number" ? value : Number.MAX_SAFE_INTEGER;
 }
 
-/** An album's items in disc and track order, labeled "3. Title" (REVIEW-AUDIO-2, REVIEW-4). */
-export function trackList(items: readonly ItemSnapshot[]): Track[] {
-  return [...items]
-    .sort(
-      (a, b) =>
-        num(a.fields.disc) - num(b.fields.disc) || num(a.fields.track) - num(b.fields.track),
-    )
-    .map((item, n) => {
-      const track = typeof item.fields.track === "number" ? item.fields.track : n + 1;
-      const title = typeof item.fields.title === "string" ? item.fields.title : item.id;
-      const length = typeof item.fields.length === "number" ? item.fields.length : null;
-      return { id: item.id, label: `${String(track)}. ${title}`, length };
-    });
+function text(value: unknown): string | null {
+  return typeof value === "string" && value !== "" ? value : null;
 }
 
-/** How the current track is streamed: as is, or as MP3 from `start` (REVIEW-AUDIO-8, -9). */
+/** An album's items in disc and track order, labeled "3. Title" (REVIEW-AUDIO-2, REVIEW-4).
+ * A track's artist is kept where it differs from the album artist or, with no album artist,
+ * where the tracks' artists differ (REVIEW-AUDIO-12). */
+export function trackList(items: readonly ItemSnapshot[], albumArtist?: unknown): Track[] {
+  const sorted = [...items].sort(
+    (a, b) => num(a.fields.disc) - num(b.fields.disc) || num(a.fields.track) - num(b.fields.track),
+  );
+  const album = text(albumArtist);
+  const mixed = new Set(sorted.map((item) => text(item.fields.artist))).size > 1;
+  return sorted.map((item, n) => {
+    const track = typeof item.fields.track === "number" ? item.fields.track : n + 1;
+    const title = typeof item.fields.title === "string" ? item.fields.title : item.id;
+    const length = typeof item.fields.length === "number" ? item.fields.length : null;
+    const artist = text(item.fields.artist);
+    const shown = album !== null ? (artist === album ? null : artist) : mixed ? artist : null;
+    return { id: item.id, label: `${String(track)}. ${title}`, length, artist: shown };
+  });
+}
+
+/** How the current track is streamed: as is, or as MP3 from `start` (REVIEW-AUDIO-8, -9).
+ * The original file resumes at `start` with a `#t=` media fragment, so `currentTime` already
+ * counts from the file's start; only a transcoded stream's time is offset by `start`. */
 interface Stream {
   transcode: boolean;
   start: number;
@@ -73,17 +95,18 @@ const ORIGINAL: Stream = { transcode: false, start: 0 };
 /** Seconds to wait after `429` before the one retry (REVIEW-AUDIO-10, `Retry-After: 2`). */
 export const RETRY_AFTER_MS = 2000;
 
-/** 10 ms of silence. Playing it inside the tap unlocks the element on iOS Safari, which
- * refuses `play()` that isn't started by a tap; the real track starts after the track list
- * has loaded. */
-const SILENCE =
-  "data:audio/wav;base64,UklGRnQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YVAAAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==";
+/** 10 ms of silence (`public/silence.wav`). Playing it inside the tap unlocks the element on
+ * iOS Safari, which refuses `play()` that isn't started by a tap; the real track starts after
+ * the track list has loaded. It is a same-origin file because the CSP (`media-src 'self'`)
+ * blocks a `data:` URL. */
+const SILENCE = "/silence.wav";
 
 export function audioUrl(profile: string, itemId: string, stream: Stream = ORIGINAL): string {
   const query = new URLSearchParams({ profile });
   if (stream.transcode) query.set("transcode", "1");
   if (stream.transcode && stream.start > 0) query.set("start", stream.start.toFixed(3));
-  return `/api/items/${encodeURIComponent(itemId)}/audio?${query.toString()}`;
+  const from = !stream.transcode && stream.start > 0 ? `#t=${stream.start.toFixed(3)}` : "";
+  return `/api/items/${encodeURIComponent(itemId)}/audio?${query.toString()}${from}`;
 }
 
 function clock(seconds: number): string {
@@ -133,11 +156,24 @@ export function ReviewPlayer({ profile, albumId }: { profile: string; albumId: s
   const [stream, setStream] = useState<Stream>(ORIGINAL);
   // Retries already made for the current track: one with transcode, one after a 429.
   const retried = useRef({ transcode: false, busy: false });
+  const [open, setOpen] = useState(false);
+
+  /** Pause and let go of the stream (B-230). A paused element keeps its HTTP connection
+   * (Firefox) or ffmpeg process open; a few of them use up the browser's connections to the
+   * server, and the playing card's next request never starts. Play resumes at `time`. */
+  const release = useCallback(() => {
+    const el = audio.current;
+    if (!el) return;
+    el.pause();
+    el.removeAttribute("src");
+    el.load(); // this drops the queued "pause" event, so say so here
+    setPlaying(false);
+  }, []);
 
   // Another player started: pause this one (REVIEW-AUDIO-4).
   useEffect(() => {
-    if (current !== me && playing) audio.current?.pause();
-  }, [current, me, playing]);
+    if (current !== me && playing) release();
+  }, [current, me, playing, release]);
 
   const load = useCallback(
     (list: Track[], at: number, autoplay: boolean, how: Stream = ORIGINAL, retry = false) => {
@@ -158,25 +194,11 @@ export function ReviewPlayer({ profile, albumId }: { profile: string; albumId: s
     [profile, claim, me, start],
   );
 
-  const play = async () => {
-    const el = audio.current;
-    if (!el) return;
-    if (tracks !== null) {
-      if (el.src === "") {
-        load(tracks, index, true);
-        return;
-      }
-      claim(me);
-      start(el);
-      return;
-    }
-    // Unlock the element inside this tap (iOS); the first track plays once the list loads.
-    el.src = SILENCE;
-    void el.play().catch(() => undefined);
+  /** The track list, loaded once: on the first play or when the list opens (REVIEW-AUDIO-2). */
+  const fetchTracks = async (): Promise<Track[]> => {
     setLoading(true);
     setLoadError(null);
     try {
-      // The track list loads only on the first play (REVIEW-AUDIO-2).
       const page = ok(
         await api.GET("/api/profiles/{profile}/library", {
           params: {
@@ -185,15 +207,37 @@ export function ReviewPlayer({ profile, albumId }: { profile: string; albumId: s
           },
         }),
       );
-      const list = trackList(page.albums.find((a) => a.id === albumId)?.items ?? []);
+      const album = page.albums.find((a) => a.id === albumId);
+      const list = trackList(album?.items ?? [], album?.fields.albumartist);
       setTracks(list);
       if (list.length === 0) setLoadError("no tracks");
-      else load(list, 0, true);
+      return list;
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : String(err));
+      return [];
     } finally {
       setLoading(false);
     }
+  };
+
+  const play = async () => {
+    const el = audio.current;
+    if (!el) return;
+    claim(me);
+    if (tracks !== null) {
+      if (el.src === "") {
+        // Never started, or let go of on pause: go on where it was.
+        load(tracks, index, true, { transcode: stream.transcode, start: time }, true);
+        return;
+      }
+      start(el);
+      return;
+    }
+    // Unlock the element inside this tap (iOS); the first track plays once the list loads.
+    el.src = SILENCE;
+    void el.play().catch(() => undefined);
+    const list = await fetchTracks();
+    if (list.length > 0) load(list, 0, true);
   };
 
   /** Move to track `at` (keeps playing if it was); past the last track, stop (-3). */
@@ -250,106 +294,165 @@ export function ReviewPlayer({ profile, albumId }: { profile: string; albumId: s
 
   const track = tracks?.[index];
   return (
-    <Group gap={6} wrap="nowrap" data-testid="review-player" data-album={albumId}>
-      <audio
-        ref={audio}
-        preload="none"
-        data-testid="review-player-audio"
-        onPlay={() => {
-          setPlaying(true);
-        }}
-        onPause={() => {
-          setPlaying(false);
-        }}
-        onTimeUpdate={(e) => {
-          setTime(stream.start + e.currentTarget.currentTime);
-        }}
-        onDurationChange={(e) => {
-          setDuration(e.currentTarget.duration);
-        }}
-        onEnded={() => {
-          go(index + 1, true);
-        }}
-        onError={() => {
-          void onError();
-        }}
-      />
-      <ActionIcon
-        variant="subtle"
-        size="sm"
-        aria-label="Previous track"
-        data-testid="review-player-prev"
-        disabled={tracks === null || index === 0}
-        onClick={() => {
-          go(index - 1, playing);
-        }}
-      >
-        ⏮
-      </ActionIcon>
-      <ActionIcon
-        variant="light"
-        size="sm"
-        aria-label={playing ? "Pause" : "Play"}
-        data-testid="review-player-play"
-        loading={loading}
-        onClick={() => {
-          if (playing) audio.current?.pause();
-          else void play();
-        }}
-      >
-        {playing ? "⏸" : "▶"}
-      </ActionIcon>
-      <ActionIcon
-        variant="subtle"
-        size="sm"
-        aria-label="Next track"
-        data-testid="review-player-next"
-        disabled={tracks === null || index >= tracks.length - 1}
-        onClick={() => {
-          go(index + 1, playing);
-        }}
-      >
-        ⏭
-      </ActionIcon>
-      <Slider
-        w={140}
-        size="xs"
-        min={0}
-        max={shownDuration > 0 && Number.isFinite(shownDuration) ? shownDuration : 1}
-        value={time}
-        disabled={tracks === null || !(shownDuration > 0)}
-        label={clock}
-        aria-label="Seek"
-        data-testid="review-player-seek"
-        onChange={setTime}
-        onChangeEnd={seek}
-      />
-      <Text size="xs" c="dimmed" ff="monospace" data-testid="review-player-time">
-        {clock(time)} / {clock(shownDuration)}
-      </Text>
-      <Tooltip label="Skip ahead 30 seconds">
+    <Stack gap={2} data-testid="review-player" data-album={albumId}>
+      <Group gap={6} wrap="nowrap">
+        <audio
+          ref={audio}
+          preload="none"
+          data-testid="review-player-audio"
+          onPlay={() => {
+            setPlaying(true);
+          }}
+          onPause={() => {
+            setPlaying(false);
+          }}
+          onTimeUpdate={(e) => {
+            // Letting go of the stream resets the element to 0: keep the place to resume at.
+            if (!e.currentTarget.hasAttribute("src")) return;
+            setTime((stream.transcode ? stream.start : 0) + e.currentTarget.currentTime);
+          }}
+          onDurationChange={(e) => {
+            setDuration(e.currentTarget.duration);
+          }}
+          onEnded={() => {
+            go(index + 1, true);
+          }}
+          onError={() => {
+            void onError();
+          }}
+        />
+        <ActionIcon
+          variant="subtle"
+          size="sm"
+          aria-label="Previous track"
+          data-testid="review-player-prev"
+          disabled={tracks === null || index === 0}
+          onClick={() => {
+            go(index - 1, playing);
+          }}
+        >
+          ⏮
+        </ActionIcon>
+        <ActionIcon
+          variant="light"
+          size="sm"
+          aria-label={playing ? "Pause" : "Play"}
+          data-testid="review-player-play"
+          loading={loading}
+          onClick={() => {
+            if (playing) release();
+            else void play();
+          }}
+        >
+          {playing ? "⏸" : "▶"}
+        </ActionIcon>
+        <ActionIcon
+          variant="subtle"
+          size="sm"
+          aria-label="Next track"
+          data-testid="review-player-next"
+          disabled={tracks === null || index >= tracks.length - 1}
+          onClick={() => {
+            go(index + 1, playing);
+          }}
+        >
+          ⏭
+        </ActionIcon>
+        <Slider
+          w={140}
+          size="xs"
+          min={0}
+          max={shownDuration > 0 && Number.isFinite(shownDuration) ? shownDuration : 1}
+          value={time}
+          disabled={tracks === null || !(shownDuration > 0)}
+          label={clock}
+          aria-label="Seek"
+          data-testid="review-player-seek"
+          onChange={setTime}
+          onChangeEnd={seek}
+        />
+        <Text size="xs" c="dimmed" ff="monospace" data-testid="review-player-time">
+          {clock(time)} / {clock(shownDuration)}
+        </Text>
+        <Tooltip label="Skip ahead 30 seconds">
+          <Button
+            variant="subtle"
+            size="compact-xs"
+            data-testid="review-player-skip"
+            disabled={tracks === null}
+            onClick={() => {
+              seek(time + 30);
+            }}
+          >
+            +30 s
+          </Button>
+        </Tooltip>
+        <Text size="xs" truncate data-testid="review-player-track">
+          {loadError !== null
+            ? `Can't load tracks: ${loadError}`
+            : blocked
+              ? "The browser blocked playback: press play again"
+              : (track?.label ?? "Play album")}
+        </Text>
+        <ProblemList tracks={tracks} problems={problems} />
         <Button
           variant="subtle"
           size="compact-xs"
-          data-testid="review-player-skip"
-          disabled={tracks === null}
+          data-testid="review-player-tracks-toggle"
+          aria-expanded={open}
           onClick={() => {
-            seek(time + 30);
+            setOpen((o) => !o);
+            // Opening the list loads the tracks, but never their audio (REVIEW-AUDIO-2).
+            if (tracks === null && !loading) void fetchTracks();
           }}
         >
-          +30 s
+          Tracks {open ? "▴" : "▾"}
         </Button>
-      </Tooltip>
-      <Text size="xs" truncate data-testid="review-player-track">
-        {loadError !== null
-          ? `Can't load tracks: ${loadError}`
-          : blocked
-            ? "The browser blocked playback: press play again"
-            : (track?.label ?? "Play album")}
-      </Text>
-      <ProblemList tracks={tracks} problems={problems} />
-    </Group>
+      </Group>
+      {open && tracks !== null && (
+        <Stack gap={0} data-testid="review-player-tracks">
+          {tracks.map((t, n) => (
+            <UnstyledButton
+              key={t.id}
+              data-testid="review-player-row"
+              aria-current={playing && n === index ? "true" : undefined}
+              onClick={() => {
+                load(tracks, n, true); // from 0:00, pausing any other player (-13)
+              }}
+            >
+              <Group
+                gap={6}
+                wrap="nowrap"
+                px={4}
+                bg={playing && n === index ? "var(--mantine-color-default-hover)" : undefined}
+              >
+                <Text size="xs" truncate fw={playing && n === index ? 600 : undefined}>
+                  {t.label}
+                </Text>
+                {t.artist !== null && (
+                  <Text size="xs" c="dimmed" truncate>
+                    {t.artist}
+                  </Text>
+                )}
+                {problems[t.id] !== undefined && (
+                  <Text size="xs" c="red">
+                    {problemText(problems[t.id])}
+                  </Text>
+                )}
+                <Text size="xs" c="dimmed" ff="monospace" ml="auto">
+                  {t.length === null ? "" : clock(t.length)}
+                </Text>
+              </Group>
+            </UnstyledButton>
+          ))}
+        </Stack>
+      )}
+    </Stack>
   );
+}
+
+function problemText(problem: TrackProblem | undefined): string {
+  return problem === "missing" ? "missing" : "can't play in this browser";
 }
 
 function ProblemList({
@@ -363,13 +466,7 @@ function ProblemList({
   if (skipped.length === 0) return null;
   return (
     <Text size="xs" c="dimmed" data-testid="review-player-problems">
-      {skipped
-        .map((t) =>
-          problems[t.id] === "missing"
-            ? `${t.label}: missing`
-            : `${t.label}: can't play in this browser`,
-        )
-        .join(", ")}
+      {skipped.map((t) => `${t.label}: ${problemText(problems[t.id])}`).join(", ")}
     </Text>
   );
 }

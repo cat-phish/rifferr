@@ -7,19 +7,23 @@ import { NowPlayingProvider, ReviewPlayer, trackList } from "./ReviewPlayer";
 
 const LIBRARY = "GET /api/profiles/main/library";
 
-function album(id: string, titles: string[]) {
+function album(
+  id: string,
+  titles: string[],
+  { albumartist, artists }: { albumartist?: string; artists?: string[] } = {},
+) {
   return {
     albums: [
       {
         id,
         path: "/m",
-        fields: {},
+        fields: albumartist === undefined ? {} : { albumartist },
         // Reversed, so the test sees the player sort by disc and track (REVIEW-AUDIO-2).
         items: titles
           .map((title, n) => ({
             id: `${id}-i${String(n + 1)}`,
             path: "/m",
-            fields: { title, track: n + 1, disc: 1, length: 200 },
+            fields: { title, track: n + 1, disc: 1, length: 200 + n, artist: artists?.[n] },
           }))
           .reverse(),
       },
@@ -41,11 +45,17 @@ beforeEach(() => {
     this.dispatchEvent(new Event("play"));
     return Promise.resolve();
   });
+  // jsdom has no load(); the player calls it to let go of a stream. Like a browser, load()
+  // drops the "pause" event that pause() queued just before it.
+  let pauseQueued: ReturnType<typeof setTimeout> | undefined;
+  vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {
+    clearTimeout(pauseQueued);
+  });
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(function (
     this: HTMLMediaElement,
   ) {
     Object.defineProperty(this, "paused", { configurable: true, value: true });
-    this.dispatchEvent(new Event("pause"));
+    pauseQueued = setTimeout(() => this.dispatchEvent(new Event("pause")));
   });
 });
 
@@ -258,11 +268,186 @@ test("REVIEW_AUDIO_3_first_tap_unlocks_audio_and_a_refused_start_says_so", async
   });
   show(["a1"]);
   fireEvent.click(within(0, "review-player-play"));
-  expect(srcs[0]).toMatch(/^data:audio\/wav/); // played synchronously, inside the tap
+  // Played synchronously, inside the tap, from the page's own origin: the CSP (media-src
+  // 'self') blocks a data: URL, so the unlock never happened (B-230).
+  expect(srcs[0]).toMatch(/^http:\/\/[^/]+\/silence\.wav$/);
   await waitFor(() => {
     expect(within(0, "review-player-track").textContent).toBe(
       "The browser blocked playback: press play again",
     );
   });
   expect(srcs[1]).toContain("/api/items/a1-i1/audio");
+});
+
+const pauseLabel = (n: number) => within(n, "review-player-play").getAttribute("aria-label");
+
+async function playing(n: number, path: string) {
+  await waitFor(() => {
+    expect(audioOf(n).src).toContain(path);
+  });
+  expect(pauseLabel(n)).toBe("Pause");
+}
+
+test("REVIEW_AUDIO_3_next_prev_and_skip_keep_playing", async () => {
+  mockApi({ [LIBRARY]: () => album("a1", ["One", "Two"]) });
+  show(["a1"]);
+  fireEvent.click(within(0, "review-player-play"));
+  await playing(0, "a1-i1");
+  const plays = playSpy.mock.calls.length;
+  fireEvent.click(within(0, "review-player-next"));
+  await playing(0, "a1-i2");
+  fireEvent.click(within(0, "review-player-prev"));
+  await playing(0, "a1-i1");
+  expect(playSpy.mock.calls.length).toBe(plays + 2); // each new source is started again
+  fireEvent.click(within(0, "review-player-skip"));
+  expect(pauseLabel(0)).toBe("Pause");
+  expect(audioOf(0).currentTime).toBe(30);
+});
+
+test("REVIEW_AUDIO_3_pause_lets_go_of_the_stream_and_play_resumes_where_it_was", async () => {
+  mockApi({ [LIBRARY]: () => album("a1", ["One", "Two"]) });
+  show(["a1"]);
+  fireEvent.click(within(0, "review-player-play"));
+  await playing(0, "a1-i1");
+  fireEvent.click(within(0, "review-player-skip"));
+  fireEvent.click(within(0, "review-player-play")); // pause
+  expect(pauseLabel(0)).toBe("Play");
+  // B-230: a paused element keeps its HTTP connection open (Firefox); a few of them use up
+  // the browser's connections to the server and the next request never starts.
+  expect(audioOf(0).getAttribute("src")).toBeNull();
+  expect(within(0, "review-player-time").textContent).toBe("0:30 / 3:20");
+  fireEvent.click(within(0, "review-player-play"));
+  await playing(0, "a1-i1");
+  expect(new URL(audioOf(0).src).hash).toBe("#t=30.000");
+});
+
+test("REVIEW_AUDIO_4_a_player_paused_by_another_lets_go_of_its_stream", async () => {
+  mockApi({ [LIBRARY]: (c) => album(c.search.get("album") ?? "", ["Track"]) });
+  show(["a1", "a2"]);
+  fireEvent.click(within(0, "review-player-play"));
+  await playing(0, "a1-i1");
+  fireEvent.click(within(1, "review-player-play"));
+  await playing(1, "a2-i1");
+  expect(pauseLabel(0)).toBe("Play");
+  expect(audioOf(0).getAttribute("src")).toBeNull();
+});
+
+test("REVIEW_AUDIO_9_a_paused_transcoded_track_resumes_with_start", async () => {
+  await failOnce("a1-i1", { "GET /api/items/a1-i1/audio": () => ({ status: 206, body: "x" }) });
+  await waitFor(() => {
+    expect(transcoded(0)).toBe(true);
+  });
+  fireEvent.click(within(0, "review-player-skip"));
+  fireEvent.click(within(0, "review-player-play")); // pause: ends the ffmpeg process
+  expect(audioOf(0).getAttribute("src")).toBeNull();
+  fireEvent.click(within(0, "review-player-play"));
+  await waitFor(() => {
+    expect(new URL(audioOf(0).src).searchParams.get("start")).toBe("30.000");
+  });
+  expect(transcoded(0)).toBe(true);
+});
+
+const toggle = (n: number) => within(n, "review-player-tracks-toggle");
+const rows = (n: number) => [
+  ...(players()[n]?.querySelectorAll<HTMLElement>('[data-testid="review-player-row"]') ?? []),
+];
+const row = (n: number, at: number) => rows(n)[at] as HTMLElement;
+
+test("REVIEW_AUDIO_12_track_list_starts_collapsed_and_loads_once_without_audio", async () => {
+  const { calls } = mockApi({
+    [LIBRARY]: () =>
+      album("a1", ["One", "Two"], { albumartist: "Band", artists: ["Band", "Band feat. X"] }),
+  });
+  show(["a1"]);
+  expect(toggle(0).getAttribute("aria-expanded")).toBe("false");
+  expect(rows(0)).toEqual([]);
+  expect(calls).toEqual([]);
+  fireEvent.click(toggle(0));
+  await waitFor(() => {
+    expect(rows(0)).toHaveLength(2);
+  });
+  expect(toggle(0).getAttribute("aria-expanded")).toBe("true");
+  expect(audioOf(0).getAttribute("src")).toBeNull(); // expanding requests no audio
+  expect(playSpy).not.toHaveBeenCalled();
+  expect(rows(0).map((r) => r.textContent)).toEqual(["1. One3:20", "2. TwoBand feat. X3:21"]);
+  fireEvent.click(within(0, "review-player-play"));
+  await playing(0, "a1-i1");
+  expect(calls.filter((c) => c.path === "/api/profiles/main/library")).toHaveLength(1);
+});
+
+test("REVIEW_AUDIO_12_track_artist_only_where_it_differs", () => {
+  const item = (id: string, track: number, artist?: string) => ({
+    id,
+    path: "/m",
+    fields: { track, title: id, ...(artist === undefined ? {} : { artist }) },
+  });
+  const artists = (items: ReturnType<typeof item>[], albumartist?: string) =>
+    trackList(items, albumartist).map((t) => t.artist);
+  // Same as the album artist: hidden; different: shown.
+  expect(artists([item("a", 1, "Band"), item("b", 2, "Guest")], "Band")).toEqual([null, "Guest"]);
+  // A compilation: every credited artist except one equal to the album artist.
+  expect(
+    artists(
+      [item("a", 1, "The Specials"), item("b", 2, "Madness"), item("c", 3, "Various Artists")],
+      "Various Artists",
+    ),
+  ).toEqual(["The Specials", "Madness", null]);
+  // No album artist: shown only when the tracks' artists differ.
+  expect(artists([item("a", 1, "X"), item("b", 2, "Y")])).toEqual(["X", "Y"]);
+  expect(artists([item("a", 1, "X"), item("b", 2, "X")])).toEqual([null, null]);
+  expect(artists([item("a", 1), item("b", 2)], "")).toEqual([null, null]);
+});
+
+test("REVIEW_AUDIO_13_choosing_a_row_plays_it_from_the_start_and_pauses_the_other", async () => {
+  mockApi({ [LIBRARY]: (c) => album(c.search.get("album") ?? "", ["One", "Two", "Three"]) });
+  show(["a1", "a2"]);
+  fireEvent.click(within(1, "review-player-play"));
+  await playing(1, "a2-i1");
+  fireEvent.click(toggle(0));
+  await waitFor(() => {
+    expect(rows(0)).toHaveLength(3);
+  });
+  fireEvent.click(row(0, 1));
+  await playing(0, "a1-i2");
+  expect(new URL(audioOf(0).src).hash).toBe("");
+  expect(within(0, "review-player-time").textContent).toBe("0:00 / 3:21");
+  expect(rows(0).map((r) => r.getAttribute("aria-current"))).toEqual([null, "true", null]);
+  expect(pauseLabel(1)).toBe("Play");
+});
+
+test("REVIEW_AUDIO_13_rows_show_missing_and_cant_play_marks", async () => {
+  mockApi({
+    [LIBRARY]: () => album("a1", ["Gone", "Odd", "Fine"]),
+    "GET /api/items/a1-i1/audio": () => err(404, "not_found"),
+    "GET /api/items/a1-i2/audio": (c) =>
+      c.search.get("transcode") === "1" ? err(501, "no_transcoder") : { status: 206, body: "x" },
+  });
+  show(["a1"]);
+  fireEvent.click(toggle(0));
+  await waitFor(() => {
+    expect(rows(0)).toHaveLength(3);
+  });
+  fireEvent.click(row(0, 0));
+  await playing(0, "a1-i1");
+  act(() => {
+    audioOf(0).dispatchEvent(new Event("error"));
+  });
+  await waitFor(() => {
+    expect(audioOf(0).src).toContain("a1-i2");
+  });
+  act(() => {
+    audioOf(0).dispatchEvent(new Event("error"));
+  });
+  await waitFor(() => {
+    expect(transcoded(0)).toBe(true);
+  });
+  act(() => {
+    audioOf(0).dispatchEvent(new Event("error"));
+  });
+  await waitFor(() => {
+    expect(audioOf(0).src).toContain("a1-i3");
+  });
+  expect(row(0, 0).textContent).toContain("missing");
+  expect(row(0, 1).textContent).toContain("can't play in this browser");
+  expect(row(0, 2).textContent).not.toContain("missing");
 });
