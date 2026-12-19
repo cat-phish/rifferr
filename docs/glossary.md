@@ -19,3 +19,4 @@ Keep code identifiers and user-facing labels aligned with these names.
 | Library backend | The interface between Rifferr and a music library. beets is the main one. | `LibraryBackend` in `backends/base.py` | Not beets itself. |
 | Worker | A separate process per profile that runs jobs, because beets keeps one global config per process. | `worker/` | Not the API server. |
 | Trust | Your approval of a workflow's exact content, required before its shell or Python steps run. | `trust.py` | Not carried over when the file changes. |
+| Search name | An album's name with the suffixes the workflow adds (such as " (Vinyl)") removed, used only to search: search links, automatic cover search and the cover picker. The patterns come from the profile's workflows and an optional `search.album_strip` list. | | Planned (B-237). Never written to tags. |
