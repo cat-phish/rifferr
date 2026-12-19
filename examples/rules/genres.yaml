@@ -7,8 +7,10 @@
 # so specific buckets (Folk Punk, Post-Hardcore) come before broad ones (Folk, Punk, Rock).
 # Each query matches a whole sub-genre name (^...$, case-insensitive); "." stands for a
 # space or hyphen, because a query is split at spaces.
-# Sub-genres no rule matches are offered as their top-level genre (`fallback`), and with
-# `learn: true` a bucket you type in review adds a rule at the end of this file.
+# Sub-genres no rule matches are offered as their top-level genre (`fallback`), but only
+# when that genre is one of the bucket labels below (`only_labels: true`). With
+# `learn: true`, choosing such an offer, or typing a bucket in review, adds a rule at the
+# end of this file for the album's unmatched sub-genres. Undoing the decision removes it.
 #
 # Not mapped from sub-genres: "+Cross-Genre Collabs", a collaboration whose artists usually
 # come from two or more different buckets. Pick it by hand in review (custom value) until
@@ -217,4 +219,5 @@ rules:
   actions: [set: {genres: ["Rock"]}]
 fallback:
   template: "%genre_root{{{ value }}}"
+  only_labels: true  # offer only roots that name one of the buckets above (B-234)
   actions: [set: {genres: ["{{ choice }}"]}]

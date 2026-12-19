@@ -210,6 +210,16 @@ class LearnSettings(BaseModel):
     )
 
 
+class LearnedRule(BaseModel):
+    """A rule a decision added to the rules file; undo removes it again (B-234)."""
+
+    model_config = _FROZEN
+
+    label: str
+    when: str | None = Field(default=None, description="None: a known value (TAGS-CHOOSE-8)")
+    value: FieldValue = Field(description="What the rule sets on the rules file's target")
+
+
 class MatchedTrack(BaseModel):
     """A track of the album that ``show_tracks`` matched (CHOICE-GROUPS-12)."""
 
@@ -332,6 +342,10 @@ class ChoiceReview(BaseModel):
     changeset_id: str | None = None
     learned: str | None = Field(
         default=None, description="What the decision added to a rules file (TAGS-CHOOSE-10, -13)"
+    )
+    learned_rules: list[LearnedRule] = Field(
+        default_factory=list[LearnedRule],
+        description="Rules the decision added to the learn rules file; undo removes them",
     )
     ai_input: ChoiceSuggestInput | None = Field(
         default=None, description="What an AI suggestion request sends (AI-SUGGEST-2)"

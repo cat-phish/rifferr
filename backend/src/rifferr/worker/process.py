@@ -13,7 +13,6 @@ import asyncio
 import contextlib
 import logging
 import os
-import shlex
 import shutil
 import sys
 import threading
@@ -52,11 +51,10 @@ from rifferr.backends.loader import load_backend
 from rifferr.choice_memory import favourite, load_memory, lookup, record
 from rifferr.choice_rules import (
     RulesError,
-    append_rule,
-    load_rules,
-    query_literal,
+    chosen_value,
+    learn_rules,
     resolve_rules,
-    rule_values,
+    unlearn_rules,
 )
 from rifferr.core.changeset import (
     ChangeSet,
@@ -72,6 +70,7 @@ from rifferr.core.choices import (
     ChoiceOffer,
     ChoicePreview,
     ChoiceReview,
+    LearnSettings,
     VariantChoice,
     VariantEdit,
 )
@@ -1385,21 +1384,20 @@ class Worker:
                     edits += variants.carry(vctx, review, review.variant_value, typed.strip())
             review.variant_edits = edits
             learned += [_edit_line(e) for e in edits]
-            if (
-                option == CUSTOM
-                and not known_name
-                and review.learn is not None
-                and payload.get("learn") is not False
-            ):
-                unmatched = payload.get("learn_unmatched")
+            unmatched = payload.get("learn_unmatched")
+            fallback = offer is not None and offer.key.startswith("f")  # B-234
+            learn = review.learn if payload.get("learn") is not False and not known_name else None
+            if learn is not None and (option == CUSTOM or fallback or isinstance(unmatched, list)):
                 if isinstance(unmatched, list):  # CHOICE-GROUPS-8: the group's union, once
-                    review_learn = review.learn.model_copy(
-                        update={"unmatched": [str(v) for v in unmatched]}
-                    )
-                    learned += self._learn(review.model_copy(update={"learn": review_learn}),
-                                           values or {})  # fmt: skip
-                else:
-                    learned += self._learn(review, values or {})
+                    learn = learn.model_copy(update={"unmatched": [str(v) for v in unmatched]})
+                value = (
+                    (values or {}).get(learn.target)
+                    if option == CUSTOM
+                    else chosen_value(actions, learn.target, label)
+                )
+                path = resolve_rules(self.profile.root, learn.rules_file)
+                lines, review.learned_rules = learn_rules(path, learn, value)
+                learned += lines
         except Exception as exc:  # the album is gone, or the library refused: still waiting
             log.warning("choice review %s: applying failed: %s", review_id, exc)
             self.choices.set_claim(review_id, None)
@@ -1730,6 +1728,9 @@ class Worker:
                         review.variant_rename_changeset_id = None
                         review.variant_rename_applied_ids = []
                         changed = True
+                if step_in and review.learned_rules and review.learn is not None:  # B-234
+                    self._unlearn(review, review.learn)
+                    changed = True
                 if changed:
                     self.choices.release(review)
             if not step_in or review.remembered is None:
@@ -1737,6 +1738,17 @@ class Worker:
             if self._remember(review, review.remembered, -1) is not None:
                 review.remembered = None
                 self.choices.release(review)
+
+    def _unlearn(self, review: ChoiceReview, learn: LearnSettings) -> None:
+        """Remove the rules an undone decision learned (B-234), logged on its run."""
+        emit = self._changeset_emitter(review.run_id, review.step_id)
+        try:
+            path = resolve_rules(self.profile.root, learn.rules_file)
+            for line in unlearn_rules(path, learn.target, review.learned_rules):
+                emit("run.step.log", {"stream": "info", "line": f"{review.label}: {line}"})
+        except (RulesError, OSError) as exc:
+            emit("run.step.log", {"stream": "error", "line": f"{review.label}: {exc}"})
+        review.learned_rules = []
 
     def _execute_pending_renames(
         self, cs: ChangeSet, emit: EmitChange, resolved_by: str | None
@@ -1817,31 +1829,6 @@ class Worker:
             for found in self.backend.query(Selection(scope="album", ids=tuple(ids))):
                 out.update(item.id for item in found.items)
         return out
-
-    def _learn(self, review: ChoiceReview, values: dict[str, Any]) -> list[str]:
-        """TAGS-CHOOSE-10: the album's rank_by values no rule matched get a rule setting
-        the custom value of the rules file's target; with none, a value no rule gives yet
-        is added as a known value (a rule without a query)."""
-        learn = review.learn
-        assert learn is not None
-        value = values.get(learn.target)
-        if value in (None, "", []):
-            return []
-        path = resolve_rules(self.profile.root, learn.rules_file)
-        label = ", ".join(str(v) for v in value) if isinstance(value, list) else str(value)
-        if learn.unmatched:
-            # One query term, quoted: backend queries are split at spaces like a shell line.
-            when = shlex.quote(
-                f"{learn.rank_by}::" + "|".join(query_literal(v) for v in learn.unmatched)
-            )
-            return [append_rule(path, label, when, learn.target, value)]
-        known = set(rule_values(load_rules(path)))
-        given = [str(v).strip() for v in (value if isinstance(value, list) else [value])]
-        return [
-            append_rule(path, v, None, learn.target, [v] if isinstance(value, list) else v)
-            for v in dict.fromkeys(given)
-            if v and v not in known
-        ]
 
     def _retry_move(self, job: Job) -> None:
         """Plan a conflicted album again with its step's settings (LIBRARY-MOVE-5a). Still
