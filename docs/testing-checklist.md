@@ -85,7 +85,7 @@ What is on `testing` and still needs trying on the test server before it goes to
 
 - [ ] Cover search name: add `search.album_strip: [' \(Vinyl\)$']` to `profile.yaml` (or use a workflow action that adds " (Vinyl)"). Run `covers.search` on an album tagged "Abbey Road (Vinyl)". The run log and the cover review's Album box should show "Abbey Road", and the album tag should keep " (Vinyl)". In the library, "Change cover" should also start with "Abbey Road", and the picker's search links should use it. A cover review already waiting before the change should open with the search name and its stored covers. (9dd1615, 2026-12-18)
 
-## 2026-12-19 — dev 45b2362..31e26d7
+## 2026-12-19 — dev 45b2362..73f6936
 
 - [ ] Choice year: open a `genre-bucket` card for an album with `original_year` 1979 and `year` 2020. The album name should read "Album (1979)". An album without `original_year` should show its `year`, and one with neither no year. Turn on grouping: each album row should show the same. Release search links should still use 2020. (31e26d7, 2026-12-19)
 - [ ] Custom fields: on a single `album-kind` card pick Custom. `albumartists` should start empty and `albumartist` with its current value. Change only `albumartist` and apply: the album's `albumartists` must stay as it was. On a grouped `genre-bucket` card, Custom should start with every field empty, and applying with only one field edited must not clear the others. (31e26d7, 2026-12-19)
