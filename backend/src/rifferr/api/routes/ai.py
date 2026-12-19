@@ -30,6 +30,7 @@ from rifferr.ai.tasks.workflow_review import (
 )
 from rifferr.api.errors import ERROR_RESPONSES, ApiError, not_found
 from rifferr.api.models import _Model  # pyright: ignore[reportPrivateUsage]
+from rifferr.api.routes.review_ask import preview_input
 from rifferr.api.routes.workflows import (
     Checked,
     check,
@@ -51,6 +52,7 @@ from rifferr.core.choices import (
     ChoiceReview,
     ChoiceSuggestInput,
 )
+from rifferr.core.review_ask import ASK_TASK
 from rifferr.core.workflow import expand
 from rifferr.profile_store import profile_dir
 from rifferr.review_inputs import review_inputs
@@ -96,8 +98,12 @@ async def preview(body: AIPreviewBody, state: State) -> AIPreview:
     task = service.task(body.task)
     if task is None:
         raise not_found(f"AI task '{body.task}'")
-    try:
-        inp = task.input_model.model_validate(body.input)
+    try:  # review.ask: the server resolves the album data from the review (REVIEW-ASK-6)
+        inp = (
+            preview_input(state, body.profile, body.input)
+            if body.task == ASK_TASK
+            else task.input_model.model_validate(body.input)
+        )
     except PydanticValidationError as exc:
         first = exc.errors(include_url=False)[0]
         where = ".".join(str(x) for x in first["loc"])

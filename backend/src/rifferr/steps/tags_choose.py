@@ -27,6 +27,7 @@ from rifferr.choice_rules import (
     resolve_rules,
     rule_values,
 )
+from rifferr.core.ai_context import ContextField, ai_context, json_value
 from rifferr.core.changeset import ChangeSetProposal, FieldName
 from rifferr.core.choices import (
     CUSTOM,
@@ -37,7 +38,6 @@ from rifferr.core.choices import (
     ChoicePreview,
     ChoiceReview,
     ChoiceSuggestInput,
-    ContextField,
     CustomField,
     CustomKind,
     LearnSettings,
@@ -45,8 +45,6 @@ from rifferr.core.choices import (
     SuggestMode,
     SuggestOption,
     SuggestRule,
-    ai_context,
-    json_value,
     rules_unsure,
 )
 from rifferr.core.moves import MoveSettings

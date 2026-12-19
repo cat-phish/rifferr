@@ -333,6 +333,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/choices/{review_id}/ask": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask
+         * @description Ask the AI one question about the review's album (REVIEW-ASK-1 to -6). A provider
+         *     failure is stored and returned with its redacted error; nothing is cached for it.
+         */
+        post: operations["ask_api_choices__review_id__ask_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/choices/{review_id}/decision": {
         parameters: {
             query?: never;
@@ -2610,6 +2631,11 @@ export interface components {
             /** Names */
             names: string[];
         };
+        /** AskBody */
+        AskBody: {
+            /** Question */
+            question: string;
+        };
         /** BatchChunk */
         BatchChunk: {
             /** N */
@@ -3263,6 +3289,41 @@ export interface components {
             target: components["schemas"]["TargetRef"];
         };
         /**
+         * ChoiceQuestion
+         * @description One stored question with its answer, or the redacted error when the request
+         *     failed (REVIEW-ASK-3, -4, -6).
+         */
+        ChoiceQuestion: {
+            /** Answer */
+            answer?: string | null;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * Cached
+             * @default false
+             */
+            cached: boolean;
+            /** Error */
+            error?: string | null;
+            /** Id */
+            id: string;
+            /** Model */
+            model?: string | null;
+            /** Prompt Version */
+            prompt_version?: number | null;
+            /** Provider */
+            provider?: string | null;
+            /** Question */
+            question: string;
+            /** Usage */
+            usage?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+        };
+        /**
          * ChoiceReview
          * @description An album waiting in the review queue for a choice (TAGS-CHOOSE-3).
          */
@@ -3408,6 +3469,11 @@ export interface components {
             original_year?: number | null;
             /** Profile */
             profile: string;
+            /**
+             * Questions
+             * @description Questions asked about the album, newest first; filled when served, never stored in the review (REVIEW-ASK-5)
+             */
+            questions?: components["schemas"]["ChoiceQuestion"][];
             remember?: components["schemas"]["RememberSettings"] | null;
             /**
              * Remembered
@@ -8646,6 +8712,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChoiceReview"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ask_api_choices__review_id__ask_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                review_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AskBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChoiceQuestion"];
                 };
             };
             /** @description Bad Request */

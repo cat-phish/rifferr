@@ -52,8 +52,9 @@ def test_AI_CORE_20_default_provider_and_no_ai() -> None:
         (
             "pick",
             "ai_request",
-            "sends album data (no album fields) to the profile's default provider; it leaves "
-            "this machine unless the provider's host is local",
+            "sends album data (no album fields) to the profile's default provider, and with "
+            "questions reviewers ask about the album; it leaves this machine unless the "
+            "provider's host is local",
         )
     ]
 
