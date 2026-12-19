@@ -2,4 +2,4 @@
 # list. The genres beets found stay in `subgenres` (subgenres.yaml runs first).
 scope: album
 actions:
-  - set: { genre: "*Listen", genres: ["*Listen"] }
+  - set: { genres: ["*Listen"] }

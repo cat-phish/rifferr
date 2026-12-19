@@ -62,6 +62,8 @@ test("TAG_GRID_7 problems by cell and target labels", () => {
 
 test("TAG_GRID_3 column choice is remembered per browser and profile", () => {
   window.localStorage.clear();
+  expect(DEFAULT_COLUMNS.album).toContain("genres");
+  expect(DEFAULT_COLUMNS.album).not.toContain("genre");
   expect(loadPrefs("main", "album", DEFAULT_COLUMNS.album).columns).toEqual(DEFAULT_COLUMNS.album);
   savePrefs("main", "album", { columns: ["album"], widths: { album: 99 } });
   expect(loadPrefs("main", "album", [])).toEqual({ columns: ["album"], widths: { album: 99 } });

@@ -16,7 +16,7 @@ export const ART_COLUMN = "@art";
 export const ART_WIDTH = 64;
 
 export const DEFAULT_COLUMNS: Record<Scope, string[]> = {
-  album: [ART_COLUMN, "albumartist", "album", "year", "albumtype", "genre"],
+  album: [ART_COLUMN, "albumartist", "album", "year", "albumtype", "genres"],
   item: ["track", "title", "artist", "album", "length"],
 };
 export const DEFAULT_WIDTH = 160;

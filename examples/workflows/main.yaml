@@ -437,7 +437,7 @@ steps:
       # Album fields, and the track columns shown next to them (REVIEW-POLISH-10).
       show: &final-show
         album: [albumartist, albumartists, albumartist_sort, album, albumtype, albumtypes,
-                year, original_year, label, catalognum, country, media, albumstatus, genre,
+                year, original_year, label, catalognum, country, media, albumstatus, genres,
                 comp, disctotal, mb_albumid, mb_releasegroupid]
         item: [disc, track, tracktotal, title, artist, artists, length, format, bitrate,
                mb_trackid]

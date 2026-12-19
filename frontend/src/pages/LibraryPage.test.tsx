@@ -291,8 +291,7 @@ test("TAG_GRID_5 multi-value fields are edited as a list of entries", async () =
   await waitFor(() => {
     expect(screen.getAllByTestId("grid-row")).toHaveLength(2);
   });
-  fireEvent.click(screen.getByLabelText("Album columns", { selector: "input" }));
-  fireEvent.click(await screen.findByRole("option", { name: "genres" }));
+  expect(cellOf("album:a1", "genres")).toHaveTextContent("Rock");
   fireEvent.doubleClick(cellOf("album:a1", "genres"));
   const input = await screen.findByLabelText("genres entries", { selector: "input" });
   fireEvent.change(input, { target: { value: "Pop; Jazz" } });

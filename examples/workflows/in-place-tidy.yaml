@@ -283,7 +283,7 @@ steps:
       edit: true
       message: "Last edits for $albumartist - $album"
       show: [albumartist, albumartists, albumartist_sort, album, albumtype, albumtypes,
-             year, original_year, label, catalognum, country, media, albumstatus, genre,
+             year, original_year, label, catalognum, country, media, albumstatus, genres,
              comp, disctotal, mb_albumid, mb_releasegroupid]
   # Off by default: DATE ADDED for albums that have none, from the day beets first saw them
   # (`added`). Albums brought in with `beet import -A` have no date_added; uncomment this

@@ -4,6 +4,7 @@
 > the author can write the public root `CHANGELOG.md` in their own voice.
 
 ## Unreleased
+- Fixed: the Library tag grid's default album columns and the example `main.yaml` / `in-place-tidy.yaml` `final-write` / `final-move` fields now show `genres` (beets 2.x's stored multi-value genre field, which writes the file's `GENRE` / `TCON` tag) instead of the deprecated singular `genre`. `examples/scripts/listen-genre.yaml` now sets `genres` only.
 - Fixed: on `final-write` and `final-move` cards, cover search links under the album art now wrap to the cover's width instead of stretching the cover column into the album fields.
 - Fixed: in `library.move`, when an artifact rule with `to:` (such as `*.jpg` → `Art`) matches two files with the same name from different subfolders (for example `CD1/album.jpg` and `CD2/album.jpg`), they now keep their relative subfolders under `to:` (`Art/CD1/album.jpg`, `Art/CD2/album.jpg`) instead of stopping as a move conflict. Unique files still flatten into `Art/`, and genuine remaining name clashes still stop as conflicts.
 - `library.move` now accepts `art_in_subfolders: true` (default `false`) to also copy the album's cover into every track subfolder (such as `Disc 1/cover.jpg` and `Disc 2/cover.jpg`) alongside the album root cover, journaled and undoable. Existing matching subfolder cover copies carry along on re-moves instead of being moved to `Art/`. Enabled on `final-move` in the example `main.yaml`.
