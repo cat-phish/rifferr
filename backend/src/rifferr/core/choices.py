@@ -289,6 +289,9 @@ class ChoiceReview(BaseModel):
     )
     album: str | None = Field(default=None, description="The album's name, for a group card")
     year: int | None = Field(default=None, description="The album's year, for a group card")
+    original_year: int | None = Field(
+        default=None, description="The album's original year, shown before year (TAGS-CHOOSE-4)"
+    )
     matched_tracks: list[MatchedTrack] = Field(
         default_factory=list[MatchedTrack],
         description="Tracks show_tracks matched, at most MATCHED_TRACKS_MAX (CHOICE-GROUPS-12)",

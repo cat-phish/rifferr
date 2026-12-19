@@ -206,6 +206,52 @@ test("CHOICE_GROUPS_6 custom values go to every ticked album", async () => {
   });
 });
 
+test("CHOICE_GROUPS_4 each row shows the original year, else year, else none", async () => {
+  setup([
+    review("c1", "Bad Religion", [offer("r0", "Punk")], { original_year: 1979, year: 2020 }),
+    review("c2", "Bad Religion", [offer("r0", "Punk")]),
+    review("c3", "Bad Religion", [offer("r0", "Punk")], { year: null }),
+  ]);
+  grouped();
+  renderApp("/review?profile=main");
+  const group = await screen.findByTestId("choice-group");
+  const names = within(group)
+    .getAllByTestId("choice-group-album-name")
+    .map((e) => e.textContent);
+  expect(names).toEqual(["Album c1 (1979)", "Album c2 (1994)", "Album c3"]);
+});
+
+test("CHOICE_GROUPS_5 group custom starts empty even when albums have text values", async () => {
+  const text = { custom: [{ field: "label", kind: "text" as const, value: "Epitaph" }] };
+  setup(THREE.slice(0, 2).map((r) => ({ ...r, ...text })));
+  grouped();
+  renderApp("/review?profile=main");
+  const group = await screen.findByTestId("choice-group");
+  fireEvent.click(within(within(group).getByTestId("choice-group-custom")).getByRole("radio"));
+  expect(within(group).getByLabelText("label")).toHaveValue("");
+});
+
+test("CHOICE_GROUPS_6 group custom sends only the edited fields", async () => {
+  const both = {
+    custom: [
+      { field: "genres", kind: "list" as const, value: ["Punk"] },
+      { field: "label", kind: "text" as const, value: "Epitaph" },
+    ],
+  };
+  const { calls } = setup(THREE.slice(0, 2).map((r) => ({ ...r, ...both })));
+  grouped();
+  renderApp("/review?profile=main");
+  const group = await screen.findByTestId("choice-group");
+  fireEvent.click(within(within(group).getByTestId("choice-group-custom")).getByRole("radio"));
+  fireEvent.change(within(group).getByLabelText("label"), { target: { value: "Fat" } });
+  fireEvent.click(within(group).getByRole("button", { name: "Apply to 2 albums" }));
+  await waitFor(() => {
+    expect(posted(calls)).toHaveLength(1);
+  });
+  expect(posted(calls)[0]).toMatchObject({ values: { label: "Fat" } });
+  expect((posted(calls)[0] as { values: object }).values).not.toHaveProperty("genres");
+});
+
 test("CHOICE_GROUPS_6 failed albums are reported and stay", async () => {
   mockApi({
     "GET /api/profiles": () => PROFILES,

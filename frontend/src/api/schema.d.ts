@@ -3396,6 +3396,11 @@ export interface components {
             on_reject: "stop" | "continue";
             /** Options */
             options: components["schemas"]["ChoiceOffer"][];
+            /**
+             * Original Year
+             * @description The album's original year, shown before year (TAGS-CHOOSE-4)
+             */
+            original_year?: number | null;
             /** Profile */
             profile: string;
             remember?: components["schemas"]["RememberSettings"] | null;

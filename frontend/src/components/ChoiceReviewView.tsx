@@ -45,13 +45,18 @@ export function choiceLinkQuery(review: ChoiceReview): SearchLinkQuery {
   };
 }
 
+/** An album name with its year as `Album (1979)`: the original year, else the release
+ * year, else none (TAGS-CHOOSE-4). Reviews stored before original_year fall back to year. */
+export function withYear(name: string, review: ChoiceReview): string {
+  const year = review.original_year ?? review.year;
+  return year == null ? name : `${name} (${String(year)})`;
+}
+
+/** Custom starts list fields empty and text fields at their current value (TAGS-CHOOSE-4). */
 function initialValues(review: ChoiceReview): Record<string, FieldValue> {
   const out: Record<string, FieldValue> = {};
-  for (const c of review.custom ?? []) {
-    const v = c.value ?? null;
-    out[c.field] =
-      c.kind === "list" ? (Array.isArray(v) ? v : v === null ? [] : [String(v)]) : show(v);
-  }
+  for (const c of review.custom ?? [])
+    out[c.field] = c.kind === "list" ? [] : show(c.value ?? null);
   return out;
 }
 
@@ -81,7 +86,9 @@ export function ChoiceReviewView({ review }: { review: ChoiceReview }) {
   const setPicked = (next: string) => {
     setUserPicked(next);
   };
-  const [values, setValues] = useState<Record<string, FieldValue>>(() => initialValues(review));
+  // Only edited fields are sent: an empty value deletes the tag (engine/choices.py).
+  const [edited, setEdited] = useState<Record<string, FieldValue>>({});
+  const values = { ...initialValues(review), ...edited };
   const [note, setNote] = useState("");
   const [unpicked, setUnpicked] = useState<Set<string>>(() => new Set());
   const toggle = (key: string) => {
@@ -130,7 +137,7 @@ export function ChoiceReviewView({ review }: { review: ChoiceReview }) {
         });
       return;
     }
-    if (picked === CUSTOM) decide.mutate({ decision: "choose", option: CUSTOM, values });
+    if (picked === CUSTOM) decide.mutate({ decision: "choose", option: CUSTOM, values: edited });
     else
       decide.mutate({
         decision: "choose",
@@ -142,7 +149,9 @@ export function ChoiceReviewView({ review }: { review: ChoiceReview }) {
 
   return (
     <Stack gap="sm" data-testid="choice-review">
-      <Text size="sm">{review.label}</Text>
+      <Text size="sm" data-testid="choice-album">
+        {withYear(review.label, review)}
+      </Text>
       {review.message && <Text size="sm">{review.message}</Text>}
       <SearchLinkGroups groups={review.search_link_groups} query={choiceLinkQuery(review)} />
       {shown.length > 0 && (
@@ -267,7 +276,7 @@ export function ChoiceReviewView({ review }: { review: ChoiceReview }) {
                         label={c.field}
                         value={Array.isArray(values[c.field]) ? (values[c.field] as string[]) : []}
                         onChange={(next) => {
-                          setValues({ ...values, [c.field]: next });
+                          setEdited({ ...edited, [c.field]: next });
                         }}
                         data={c.suggestions ?? []}
                         limit={20}
@@ -285,7 +294,7 @@ export function ChoiceReviewView({ review }: { review: ChoiceReview }) {
                         limit={20}
                         value={show(values[c.field] ?? null)}
                         onChange={(next) => {
-                          setValues({ ...values, [c.field]: next });
+                          setEdited({ ...edited, [c.field]: next });
                         }}
                         description={hint(c.suggestions, review.learn != null)}
                       />
@@ -296,7 +305,7 @@ export function ChoiceReviewView({ review }: { review: ChoiceReview }) {
                         label={c.field}
                         value={show(values[c.field] ?? null)}
                         onChange={(e) => {
-                          setValues({ ...values, [c.field]: e.currentTarget.value });
+                          setEdited({ ...edited, [c.field]: e.currentTarget.value });
                         }}
                       />
                     ),

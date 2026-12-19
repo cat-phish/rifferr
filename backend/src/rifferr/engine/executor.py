@@ -583,8 +583,7 @@ class Engine:
         else:
             selection = Selection.for_run(run.id)
         try:
-            # Album fields are enough for a label: no tracks, no cover art hashing.
-            found = (
+            found = (  # Album fields are enough for a label: no tracks, no cover art hashing.
                 state.backend.browse(selection, include_items=False, include_art_hash=False)[0]
                 if selection is not None
                 else []
@@ -802,6 +801,7 @@ class Engine:
             grouped=request.grouped,
             album=request.album,
             year=request.year,
+            original_year=request.original_year,
             matched_tracks=list(request.matched_tracks),
             matched_more=request.matched_more,
             matched_all=request.matched_all,

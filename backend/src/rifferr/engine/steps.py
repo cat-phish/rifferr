@@ -287,6 +287,7 @@ class ChoiceRequest:
     grouped: bool = True  # CHOICE-GROUPS-15
     album: str | None = None
     year: int | None = None
+    original_year: int | None = None  # TAGS-CHOOSE-4
     matched_tracks: list[MatchedTrack] = field(default_factory=list[MatchedTrack])
     matched_more: int = 0  # CHOICE-GROUPS-12
     matched_all: bool = False
@@ -707,9 +708,8 @@ class StepContext:
         move_step_id: str | None = None,
         all_runs: bool = False,
     ) -> list[ChoiceReview]:
-        """Pending deferred library renames (ARTIST-VARIANTS-12h). With ``all_runs=True``,
-        across all open lanes of the profile (batch deduplication); otherwise scoped to
-        this run."""
+        """Pending deferred library renames (ARTIST-VARIANTS-12h). With ``all_runs=True``, across
+        all open lanes of the profile (batch deduplication); otherwise scoped to this run."""
         if self._pending_variant_renames is None:
             return []
         return self._pending_variant_renames(album_id, move_step_id, all_runs)
