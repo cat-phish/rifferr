@@ -131,7 +131,7 @@ test("TAGS_CHOOSE_4 options with previews, the suggestion preselected", async ()
   ]);
 });
 
-test("TAGS_CHOOSE_4 custom entry with a list field as tag input", async () => {
+test("TAGS_CHOOSE_4 custom sends only the fields the reviewer edited", async () => {
   const { calls } = setup(review({ suggested: null }));
   renderApp("/review?profile=main");
   const card = await screen.findByTestId("choice-review");
@@ -146,10 +146,63 @@ test("TAGS_CHOOSE_4 custom entry with a list field as tag input", async () => {
       known_name: false,
       decision: "choose",
       option: "custom",
-      values: { albumartist: "Split", albumartists: ["A", "B"] },
+      values: { albumartist: "Split" },
       note: null,
     },
   ]);
+});
+
+test("TAGS_CHOOSE_4 custom starts list fields empty and text fields at their value", async () => {
+  setup(review({ suggested: null }));
+  renderApp("/review?profile=main");
+  const card = await screen.findByTestId("choice-review");
+  fireEvent.click(within(within(card).getByTestId("choice-custom")).getByRole("radio"));
+  expect(within(card).getByLabelText("albumartist")).toHaveValue("A & B");
+  expect(within(card).queryByText("A", { selector: ".mantine-Pill-label" })).toBeNull();
+});
+
+test("TAGS_CHOOSE_4 custom values survive switching to an option and back", async () => {
+  const { calls } = setup(review());
+  renderApp("/review?profile=main");
+  const card = await screen.findByTestId("choice-review");
+  const customRadio = within(within(card).getByTestId("choice-custom")).getByRole("radio");
+  fireEvent.click(customRadio);
+  fireEvent.change(within(card).getByLabelText("albumartist"), { target: { value: "X" } });
+  fireEvent.click(
+    within(within(card).getAllByTestId("choice-option")[0] as HTMLElement).getByRole("radio"),
+  );
+  fireEvent.click(customRadio);
+  fireEvent.click(within(card).getByRole("button", { name: "Apply" }));
+  await waitFor(() => {
+    expect(bodies(calls)).toHaveLength(1);
+  });
+  expect(bodies(calls)[0]).toEqual(expect.objectContaining({ values: { albumartist: "X" } }));
+});
+
+test("TAGS_CHOOSE_4 offer_unchanged keeps the current option preselected; custom list empty", async () => {
+  const options = review().options.map((o, i) =>
+    i === 0 ? { ...o, current: true, no_change: true, preview: [] } : o,
+  );
+  setup(review({ suggested: "o0", options }));
+  renderApp("/review?profile=main");
+  const card = await screen.findByTestId("choice-review");
+  const [current] = within(card).getAllByTestId("choice-option");
+  expect(within(current as HTMLElement).getByRole("radio")).toBeChecked();
+  fireEvent.click(within(within(card).getByTestId("choice-custom")).getByRole("radio"));
+  expect(within(card).queryByText("A", { selector: ".mantine-Pill-label" })).toBeNull();
+});
+
+test.each([
+  [{ original_year: 1979, year: 2020 }, "A & B - Split EP (1979)"],
+  [{ year: 2020 }, "A & B - Split EP (2020)"],
+  [{ original_year: null, year: null }, "A & B - Split EP"],
+])("TAGS_CHOOSE_4 the album name shows the original year: %o", async (years, title) => {
+  setup(review(years));
+  renderApp("/review?profile=main");
+  const card = await screen.findByTestId("choice-review");
+  expect(within(card).getByTestId("choice-album")).toHaveTextContent(
+    new RegExp(`^${title.replace(/[()]/g, "\\$&")}$`),
+  );
 });
 
 test("TAGS_CHOOSE_4 a custom list field suggests known values while typing", async () => {

@@ -23,7 +23,7 @@ import type { SearchLinkQuery } from "../lib/covers";
 import { type FieldValue, show } from "../lib/grid";
 import { count } from "../lib/review";
 import { groupOptions } from "../lib/groupOptions";
-import { hint, OptionScope } from "./ChoiceReviewView";
+import { hint, OptionScope, withYear } from "./ChoiceReviewView";
 import { DecidedContext } from "./Decided";
 import { NoteField } from "./NoteField";
 import { ReviewPlayer } from "./ReviewPlayer";
@@ -182,9 +182,13 @@ export function ChoiceGroupCard({
   const renameAlbums = isRename ? (pickedVariant.album_ids?.length ?? 0) : 0;
   const renameMoves = isRename ? (pickedVariant.moves?.length ?? 0) : 0;
   const renameStep = isRename ? (pickedVariant.move_step_id ?? null) : null;
-  const [values, setValues] = useState<Record<string, FieldValue>>(() =>
-    Object.fromEntries(custom.map((c) => [c.field, c.kind === "list" ? [] : ""])),
-  );
+  // Every field starts empty and only edited fields are sent: an empty value deletes the
+  // tag on every ticked album (CHOICE-GROUPS-5, engine/choices.py).
+  const [edited, setEdited] = useState<Record<string, FieldValue>>({});
+  const values: Record<string, FieldValue> = {
+    ...Object.fromEntries(custom.map((c) => [c.field, c.kind === "list" ? [] : ""])),
+    ...edited,
+  };
   const [note, setNote] = useState("");
   const [failed, setFailed] = useState<Map<string, string>>(() => new Map());
   const show_ = group.items[0]?.choice_review?.shown ?? {};
@@ -204,7 +208,7 @@ export function ChoiceGroupCard({
    * label, else its new values (CHOICE-MEMORY-7). */
   const decision = (): { option: string; values: Record<string, FieldValue> | null } => {
     if (!current.startsWith(AI)) {
-      return { option: current, values: current === CUSTOM ? values : null };
+      return { option: current, values: current === CUSTOM ? edited : null };
     }
     const label = current.slice(AI.length);
     const offered = reviews.some((r) => r.options.some((o) => o.label === label));
@@ -311,12 +315,9 @@ export function ChoiceGroupCard({
                   </Table.Td>
                   <Table.Td>
                     <Group gap={6}>
-                      <Text size="sm">{r.album ?? r.label}</Text>
-                      {r.year != null && (
-                        <Text size="xs" c="dimmed">
-                          {String(r.year)}
-                        </Text>
-                      )}
+                      <Text size="sm" data-testid="choice-group-album-name">
+                        {withYear(r.album ?? r.label, r)}
+                      </Text>
                       {suggested !== null && suggestionFlag(r, suggested) !== null && (
                         <Badge
                           size="xs"
@@ -485,7 +486,7 @@ export function ChoiceGroupCard({
                             Array.isArray(values[c.field]) ? (values[c.field] as string[]) : []
                           }
                           onChange={(next) => {
-                            setValues({ ...values, [c.field]: next });
+                            setEdited({ ...edited, [c.field]: next });
                           }}
                           data={c.suggestions}
                           limit={20}
@@ -501,7 +502,7 @@ export function ChoiceGroupCard({
                           label={c.field}
                           value={show(values[c.field] ?? null)}
                           onChange={(e) => {
-                            setValues({ ...values, [c.field]: e.currentTarget.value });
+                            setEdited({ ...edited, [c.field]: e.currentTarget.value });
                           }}
                         />
                       ),

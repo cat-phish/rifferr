@@ -279,5 +279,5 @@ directly. Track titles render as text (REVIEW-QUEUE-17).
 
 - [ ] B-234: grouped fallback learning uses each decided album's unmatched values; undo
   removes learned rules, and unticked albums are excluded.
-- [ ] B-231/B-235: group Custom still starts empty for all fields, and individual album
+- [x] B-231/B-235: group Custom still starts empty for all fields, and individual album
   rows display the original/reissue/missing year as specified in TAGS-CHOOSE-4.

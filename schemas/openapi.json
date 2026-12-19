@@ -2573,6 +2573,18 @@
             "title": "Options",
             "type": "array"
           },
+          "original_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The album's original year, shown before year (TAGS-CHOOSE-4)",
+            "title": "Original Year"
+          },
           "profile": {
             "title": "Profile",
             "type": "string"

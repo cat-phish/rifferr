@@ -163,6 +163,10 @@ The choice-review payload adds optional `original_year` alongside `year` (B-235)
 review created before the change remains readable, falling back to its `year` when no
 original year is available. `fallback.only_labels` is a boolean (B-234).
 
+A Custom decision sends only the fields the reviewer edited (2026-12-19, B-231). An empty
+value deletes the field (TAGS-CHOOSE-5), so an untouched list field, which now starts
+empty, must not be sent. Custom with no edited field is refused ("custom needs values").
+
 ## Examples
 Album kind (foobar-style):
 ```yaml
@@ -236,5 +240,5 @@ inside `<profile>/rules/`.
 - [ ] B-234: implement/validate `only_labels`, enable it in the example genres.yaml,
   test allowed/filtered roots, no options, default false, remembers, and unsure AI.
 - [ ] B-234: learn on fallback selection and verify undo and exact unmatched-value matches.
-- [ ] B-231, B-235: test Custom list/text initial values, existing reviews, original/reissue/
+- [x] B-231, B-235: test Custom list/text initial values, existing reviews, original/reissue/
   missing year, and `offer_unchanged`; regenerate schema and TS client.

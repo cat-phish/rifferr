@@ -789,9 +789,7 @@ class TagsChooseStep:
                 )
             ctx.log(f"{album.id}: {only.label} (the only option)", target=album.id)
             return {**record, "chosen": only.label, "decided_by": "auto"}
-        message: str | None = None
-        if params.message is not None:
-            message = backend.evaluate(params.message, album)
+        message = backend.evaluate(params.message, album) if params.message is not None else None
         known = rule_values(rules) if rules is not None else []
         custom = [
             CustomField(
@@ -858,6 +856,7 @@ class TagsChooseStep:
                     grouped=grouped,
                     album=_text(album.fields.get("album")),
                     year=_year(album.fields.get("year")),
+                    original_year=_year(album.fields.get("original_year")),
                     artist=_text(album.fields.get("albumartist"))
                     or _text(album.fields.get("artist")),
                     link_lists=link_names(params.search_links),

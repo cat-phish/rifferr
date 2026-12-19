@@ -195,6 +195,29 @@ async def test_TAGS_CHOOSE_4_review_shows_fields_and_custom_inputs(h: ChooseHarn
     assert kinds == {"albumartist": ("text", "A & B"), "albumartists": ("list", ["A", "B"])}
 
 
+async def test_TAGS_CHOOSE_4_review_carries_year_and_original_year(h: ChooseHarness) -> None:
+    h.album_with(
+        "S",
+        [{"title": "a", "artist": "A"}, {"title": "b", "artist": "B"}],
+        albumartist="A & B",
+        albumartists=["A", "B"],
+        year=2020,
+        original_year=1979,
+    )
+    review = await waiting(h, kind())
+    assert (review.year, review.original_year) == (2020, 1979)
+
+
+async def test_TAGS_CHOOSE_4_original_year_is_optional(h: ChooseHarness) -> None:
+    split_album(h)
+    review = await waiting(h, kind())
+    assert review.original_year is None
+    # A review stored before original_year existed still loads (B-235).
+    old = review.model_dump(mode="json")
+    del old["original_year"]
+    assert ChoiceReview.model_validate(old).original_year is None
+
+
 async def test_TAGS_CHOOSE_4_show_includes_album_facts(h: ChooseHarness) -> None:
     split_album(h)
     shown = KIND.replace("show: [albumartist]", "show: [albumartist, rf_items]")

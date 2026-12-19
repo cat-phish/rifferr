@@ -10,7 +10,7 @@
   "backend/src/rifferr/engine/changesets.py": 794,
   "backend/src/rifferr/engine/executor.py": 1568,
   "backend/src/rifferr/engine/steps.py": 837,
-  "backend/src/rifferr/steps/tags_choose.py": 1123,
+  "backend/src/rifferr/steps/tags_choose.py": 1122,
   "backend/src/rifferr/tagscript/evaluator.py": 649,
   "backend/src/rifferr/triggers/manager.py": 913,
   "backend/src/rifferr/worker/process.py": 3044,
