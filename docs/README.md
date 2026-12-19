@@ -19,6 +19,9 @@ human review.
   the browser can't play are converted to MP3 by `ffmpeg` on the server (at most 2 at
   once per profile). Without `ffmpeg` on `PATH` those tracks are skipped. The Docker image
   includes it.
+  Its **Tracks** button opens the album's track list: click a track to play it from the
+  start. A track's artist is shown where it differs from the album artist, so you can see
+  who is on a compilation.
 - A step marked `batch:` waits until albums from several runs have reached it, then runs
   once for all of them, for example `beets.command replaygain -a` across many albums. The
   batch starts when the review queue is empty, after `idle_after` (default 5 minutes)

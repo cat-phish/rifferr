@@ -237,7 +237,7 @@ frontend, Docker image with PUID/PGID).
   albums from several runs, earliest-step-first job order).
 - [x] F-CHOICE-SCOPE: Drafted 2026-12-15, Approved 2026-12-15, Implemented 2026-12-15 (holiday-check preselects by share of tracks; "no
   change" options; match counts and highlights on choice cards).
-- [ ] F-REVIEW-AUDIO: Drafted 2026-12-15, Approved 2026-12-15, Implemented 2026-12-15 (play an album's tracks on its review card). Reopened and approved 2026-12-18 (B-228, expandable track list).
+- [x] F-REVIEW-AUDIO: Drafted 2026-12-15, Approved 2026-12-15, Implemented 2026-12-15 (play an album's tracks on its review card). Reopened and approved 2026-12-18 (B-228, expandable track list). Implemented again 2026-12-19 (track list; pause lets go of the stream, B-230).
 - [x] F-SEARCH-LINKS: Reopened and approved 2026-12-18 (B-237, shared search name). Implemented again 2026-12-18: choice cards, Settings, cover queries and the cover picker.
 - [x] S-TAGS-CHOOSE: Reopened and approved 2026-12-18 (B-234, B-231, B-235, fallback learning, Custom fields and year). Implemented again 2026-12-19.
 - [ ] F-REVIEW-ASK: drafted and approved 2026-12-18 (B-232, M5; depends on F-AI-SUGGEST).
