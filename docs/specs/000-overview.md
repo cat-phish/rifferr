@@ -53,7 +53,7 @@ A row gets a link once its spec file exists. Build order: [docs/roadmap.md](../r
 | [C-FOLDER-FACTS](core/C-FOLDER-FACTS.md) | Album facts from the files in an album's folder | 4 | M5 | Implemented |
 | [C-TEMPLATE-CONDITIONS](core/C-TEMPLATE-CONDITIONS.md) | Template conditions on tag-script actions | 4 | M5 | Implemented |
 | [C-AI-CORE](core/C-AI-CORE.md) | Shared AI core: providers, tasks, validation, cache | 7 | M4 | Implemented |
-| [S-TAGS-CHOOSE](steps/S-TAGS-CHOOSE.md) | `tags.choose` step: a review with choices | 2a, 3 | M5 | Approved |
+| [S-TAGS-CHOOSE](steps/S-TAGS-CHOOSE.md) | `tags.choose` step: a review with choices | 2a, 3 | M5 | Implemented |
 | [F-DEV-TOOLING](features/F-DEV-TOOLING.md) | Project skeleton, checks, CI, fixtures | 9, 10 | M0 | Verified |
 | [F-SECURITY](features/F-SECURITY.md) | Host/Origin checks, local token, remote auth, workflow trust | 8 | M0 | Implemented |
 | [F-API](features/F-API.md) | HTTP API and SSE event stream | 8 | M0 | Implemented |
@@ -76,7 +76,7 @@ A row gets a link once its spec file exists. Build order: [docs/roadmap.md](../r
 | F-AI-CHAT | Chat panel and tools | 7 | M4 | Planned |
 | [F-ARTIST-VARIANTS](features/F-ARTIST-VARIANTS.md) | Catch variant spellings of an artist | 4, 8 | M5 | Implemented |
 | [F-BATCH-STEPS](features/F-BATCH-STEPS.md) | Batch steps across runs; earliest-step-first job order | 2, 2a | M5 | Implemented |
-| [F-CHOICE-GROUPS](features/F-CHOICE-GROUPS.md) | Decide choice reviews by album artist; matching tracks on a card | 2a, 4 | M5 | Approved |
+| [F-CHOICE-GROUPS](features/F-CHOICE-GROUPS.md) | Decide choice reviews by album artist; matching tracks on a card | 2a, 4 | M5 | Implemented |
 | [F-CHOICE-MEMORY](features/F-CHOICE-MEMORY.md) | Remembered choices, current values and AI on group cards | 2a, 4, 7 | M5 | Implemented |
 | [F-CHOICE-SCOPE](features/F-CHOICE-SCOPE.md) | "No change" choice options; match counts and highlights on choice cards | 2a, 4 | M5 | Implemented |
 | [F-COVER-SIZES](features/F-COVER-SIZES.md) | Resolve real pixel dimensions for cover search candidates | 6 | M5 | Implemented |

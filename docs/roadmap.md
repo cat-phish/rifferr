@@ -229,16 +229,17 @@ frontend, Docker image with PUID/PGID).
 - [x] F-IN-PLACE: Drafted 2026-11-30 (author: run the import workflow's scripts and steps on
   an existing library, in batches, with review). Approved and Implemented 2026-11-30
   (rejected albums stay out of later batches with `skip_seen`).
-- [ ] F-CHOICE-GROUPS: Drafted 2026-11-28 (author: genre cards by album artist, then a
+- [x] F-CHOICE-GROUPS: Drafted 2026-11-28 (author: genre cards by album artist, then a
   holiday-keyword check that sends seasonal albums back to review). Approved and
   Implemented 2026-11-28. Reopened and approved 2026-12-18 (B-234, B-231, B-235).
+  Implemented again 2026-12-19.
 - [x] F-BATCH-STEPS: Drafted 2026-12-15, Approved 2026-12-15, Implemented 2026-12-16 (author's testing notes, ADR-001: ReplayGain once for
   albums from several runs, earliest-step-first job order).
 - [x] F-CHOICE-SCOPE: Drafted 2026-12-15, Approved 2026-12-15, Implemented 2026-12-15 (holiday-check preselects by share of tracks; "no
   change" options; match counts and highlights on choice cards).
 - [ ] F-REVIEW-AUDIO: Drafted 2026-12-15, Approved 2026-12-15, Implemented 2026-12-15 (play an album's tracks on its review card). Reopened and approved 2026-12-18 (B-228, expandable track list).
 - [x] F-SEARCH-LINKS: Reopened and approved 2026-12-18 (B-237, shared search name). Implemented again 2026-12-18: choice cards, Settings, cover queries and the cover picker.
-- [ ] S-TAGS-CHOOSE: Reopened and approved 2026-12-18 (B-234, B-231, B-235, fallback learning, Custom fields and year).
+- [x] S-TAGS-CHOOSE: Reopened and approved 2026-12-18 (B-234, B-231, B-235, fallback learning, Custom fields and year). Implemented again 2026-12-19.
 - [ ] F-REVIEW-ASK: drafted and approved 2026-12-18 (B-232, M5; depends on F-AI-SUGGEST).
 - [x] S-LIBRARY-MOVE (ahead of the main order): Implemented 2026-11-18. Journaled
   rename, move and copy into the library; conflicts wait in review; undo restores moved files.
