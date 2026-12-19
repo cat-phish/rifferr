@@ -42,7 +42,7 @@ A row gets a link once its spec file exists. Build order: [docs/roadmap.md](../r
 | [S-FILES-CLEANUP](steps/S-FILES-CLEANUP.md) | `files.cleanup` step | 3 | M2 | Implemented |
 | [S-SUBWORKFLOW](steps/S-SUBWORKFLOW.md) | `workflow` (call another workflow) step | 3 | M2 | Implemented |
 | [S-LIBRARY-PRUNE](steps/S-LIBRARY-PRUNE.md) | `library.prune` drops library entries whose files are gone | 3, 8 | M2 | Implemented |
-| [S-COVERS-SEARCH](steps/S-COVERS-SEARCH.md) | `covers.search` step and provider protocol | 6 | M3 | Approved |
+| [S-COVERS-SEARCH](steps/S-COVERS-SEARCH.md) | `covers.search` step and provider protocol | 6 | M3 | Implemented |
 | [S-COVERS-RESIZE](steps/S-COVERS-RESIZE.md) | `covers.resize` step | 5, 6, 8 | M3 | Implemented |
 | [S-AI-TAG](steps/S-AI-TAG.md) | `ai.tag` step: AI-proposed field values as ChangeSets | 7 | M4 | Implemented |
 | [S-LIBRARY-MOVE](steps/S-LIBRARY-MOVE.md) | `library.move` step: journaled rename, move and copy | 2, 3, 8 | M5 | Implemented |
@@ -67,7 +67,7 @@ A row gets a link once its spec file exists. Build order: [docs/roadmap.md](../r
 | [F-READ-ORDER](features/F-READ-ORDER.md) | Request order for superseded read-only queries (B-054) | 8 | M2 | Implemented |
 | [F-DASHBOARD](features/F-DASHBOARD.md) | Queue dashboard: inbox, runs in progress, review, recent imports with undo | 2a | M2 | Implemented |
 | [F-UI-REFRESH](features/F-UI-REFRESH.md) | Status colors, compact review cards and album-grouped queue | 2a | M2 | Implemented |
-| [F-COVER-PICKER](features/F-COVER-PICKER.md) | Cover search UI | 6 | M3 | Approved |
+| [F-COVER-PICKER](features/F-COVER-PICKER.md) | Cover search UI | 6 | M3 | Implemented |
 | [F-AI-SUGGEST](features/F-AI-SUGGEST.md) | AI suggestions on a choice review | 7 | M4 | Approved |
 | [F-SETTINGS](features/F-SETTINGS.md) | Settings page, AI section first | 7 | M4 | Implemented |
 | [F-AI-SAFETY-REVIEW](features/F-AI-SAFETY-REVIEW.md) | Advisory AI review before trusting a workflow | 8 | M4 | Implemented |
@@ -90,7 +90,7 @@ A row gets a link once its spec file exists. Build order: [docs/roadmap.md](../r
 | [F-REVIEW-AUDIO](features/F-REVIEW-AUDIO.md) | Play an album's tracks on its review card | 2a, 8 | M5 | Approved |
 | [F-REVIEW-CONTEXT](features/F-REVIEW-CONTEXT.md) | Show why a ChangeSet was proposed and which album it affects | 2, 4 | M5 | Implemented |
 | [F-REVIEW-POLISH](features/F-REVIEW-POLISH.md) | Review-card readability, opt-in grouping, multi-list search links, and final-write polish | 2a, 3, 6 | M5 | Implemented |
-| [F-SEARCH-LINKS](features/F-SEARCH-LINKS.md) | Search links on review fields and settings to manage them | 2, 6 | M5 | Approved |
+| [F-SEARCH-LINKS](features/F-SEARCH-LINKS.md) | Search links on review fields and settings to manage them | 2, 6 | M5 | Implemented |
 | [F-UNDO-STEP](features/F-UNDO-STEP.md) | Undo a review decision or send an album back to an earlier step | 2, 2a | M5 | Implemented |
 
 ## Open questions

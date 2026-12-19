@@ -80,12 +80,11 @@ from rifferr.core.choices import CUSTOM, ChoiceReview
 from rifferr.core.files import CleanupDecision
 from rifferr.core.imports import ImportDecision
 from rifferr.core.moves import MoveConflict
-from rifferr.core.profile import Profile, ProfileLoadError
+from rifferr.core.profile import Profile
 from rifferr.core.review import ReviewGate
 from rifferr.engine.changesets import StoredChangeSet, TrackList
 from rifferr.engine.choices import ChoiceDecisionError
-from rifferr.profile_store import ProfileError, load_profile
-from rifferr.search_names import album_patterns, search_name
+from rifferr.search_names import profile_patterns, search_name, with_search_query
 from rifferr.worker.gates import back_targets
 
 router = APIRouter(prefix="/api", tags=["review"])
@@ -247,7 +246,9 @@ async def review_queue(
                 prune_decision=prune,
             )
         )
+    links: dict[str, tuple[Profile, list[str]] | None] = {}  # one read per profile
     for cover in AppCoverReviews(state.db).pending(profile=profile, run_id=run):
+        found = profile_patterns(state.config_root, cover.profile, links)
         items.append(
             QueueItem(
                 kind="cover",
@@ -257,10 +258,9 @@ async def review_queue(
                 workflow=workflow(cover.run_id),
                 step_id=cover.step_id,
                 created_at=cover.created_at,
-                cover_review=cover,
+                cover_review=with_search_query(state.config_root, cover, found[1] if found else []),
             )
         )
-    links: dict[str, tuple[Profile, list[str]] | None] = {}
     for choice in AppChoiceReviews(state.db).pending(profile=profile, run_id=run):
         choice = with_search_links(state, choice, links)
         items.append(
@@ -619,13 +619,7 @@ def with_search_links(
 ) -> ChoiceReview:
     """The review with its link lists and search name from the profile now (SEARCH-LINKS-6,
     -14, REVIEW-POLISH-4). A list gone since, or a profile that no longer loads, is left out."""
-    if review.profile not in cache:
-        try:
-            p = load_profile(state.config_root, review.profile)
-            cache[review.profile] = (p, album_patterns(p))
-        except (ProfileError, ProfileLoadError):
-            cache[review.profile] = None
-    found = cache[review.profile]
+    found = profile_patterns(state.config_root, review.profile, cache)
     groups = found[0].choices.link_groups(review.link_lists) if found else []
     search = search_name(review.album, found[1]) if found and review.album else review.album
     return review.model_copy(update={"search_link_groups": groups, "search_album": search})

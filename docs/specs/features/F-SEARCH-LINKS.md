@@ -1,5 +1,5 @@
 # F-SEARCH-LINKS: Search links on review fields, and a settings section to manage them
-Status: Approved
+Status: Implemented
 Milestone: M5
 
 ## Context
@@ -249,5 +249,5 @@ an edited workflow or script is reflected on the next use.
 
 - [x] B-237: shared derivation/strip tests for literal prefixes, suffixes, variables, dynamic
   templates, all profile workflows/scripts, stacked patterns, empty fallback and live edits.
-- [ ] B-237: profile regex validation and Settings round-trip/conflict tests; choice queue,
+- [x] B-237: profile regex validation and Settings round-trip/conflict tests; choice queue,
   single choice and cover search links use the server-computed name; regenerate schemas/API.

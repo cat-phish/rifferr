@@ -192,8 +192,8 @@ S-SUBWORKFLOW → queue dashboard (F-DASHBOARD).
 Order: S-COVERS-SEARCH (provider protocol, ranking, cache, first providers) →
 F-COVER-PICKER.
 
-- [ ] S-COVERS-SEARCH: Implemented 2026-11-14. Reopened and approved 2026-12-18 (B-237).
-- [ ] F-COVER-PICKER: Implemented 2026-11-14. M3 is done: covers can be picked from Cover Art Archive, iTunes, Deezer and local files, with weights. Reopened and approved 2026-12-18 (B-237).
+- [x] S-COVERS-SEARCH: Implemented 2026-11-14. Reopened and approved 2026-12-18 (B-237). Implemented again 2026-12-18.
+- [x] F-COVER-PICKER: Implemented 2026-11-14. M3 is done: covers can be picked from Cover Art Archive, iTunes, Deezer and local files, with weights. Reopened and approved 2026-12-18 (B-237). Implemented again 2026-12-18.
 
 ## M4 — AI
 
@@ -237,7 +237,7 @@ frontend, Docker image with PUID/PGID).
 - [x] F-CHOICE-SCOPE: Drafted 2026-12-15, Approved 2026-12-15, Implemented 2026-12-15 (holiday-check preselects by share of tracks; "no
   change" options; match counts and highlights on choice cards).
 - [ ] F-REVIEW-AUDIO: Drafted 2026-12-15, Approved 2026-12-15, Implemented 2026-12-15 (play an album's tracks on its review card). Reopened and approved 2026-12-18 (B-228, expandable track list).
-- [ ] F-SEARCH-LINKS: Reopened and approved 2026-12-18 (B-237, shared search name). Choice cards and Settings done 2026-12-18; cover queries and picker next.
+- [x] F-SEARCH-LINKS: Reopened and approved 2026-12-18 (B-237, shared search name). Implemented again 2026-12-18: choice cards, Settings, cover queries and the cover picker.
 - [ ] S-TAGS-CHOOSE: Reopened and approved 2026-12-18 (B-234, B-231, B-235, fallback learning, Custom fields and year).
 - [ ] F-REVIEW-ASK: drafted and approved 2026-12-18 (B-232, M5; depends on F-AI-SUGGEST).
 - [x] S-LIBRARY-MOVE (ahead of the main order): Implemented 2026-11-18. Journaled

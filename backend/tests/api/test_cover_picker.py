@@ -427,3 +427,15 @@ async def test_COVER_PICKER_21_covers_route_returns_the_search_links(api: Api) -
     assert view["search_links"] == [
         {"name": "Discogs", "url": "https://www.discogs.com/search/?q={query}"}
     ]
+
+
+# -- COVER-PICKER-23 (B-237): the picker starts from the search name ----------------------
+
+
+async def test_COVER_PICKER_23_album_query_is_the_search_name(api: Api) -> None:
+    album = await first_album(api)
+    path = profile_dir(config_root(), "main") / "profile.yaml"
+    path.write_text(path.read_text(encoding="utf-8") + "search:\n  album_strip: [' 0$']\n")
+    body = (await api.client.get(f"/api/profiles/main/albums/{album['id']}/cover-query")).json()
+    assert body["query"]["album"] == "Album"
+    assert body["label"].endswith("Album 0")  # the album tag and label are unchanged

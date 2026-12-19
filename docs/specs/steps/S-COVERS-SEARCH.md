@@ -1,5 +1,5 @@
 # S-COVERS-SEARCH: `covers.search` step and cover provider protocol
-Status: Approved
+Status: Implemented
 Milestone: M3
 
 ## Context
@@ -422,5 +422,5 @@ Resolved (author, 2026-11-14: "approved, go with your recommendations"):
 - [x] Validation warning for a listed provider without its secret; regenerate schemas and TS
       client; docs: how to set the token (`keyring set rifferr discogs` or an `env:` reference)
 
-- [ ] B-237: test default and overridden album templates, stacked/manual patterns and
+- [x] B-237: test default and overridden album templates, stacked/manual patterns and
   provider/cache/review query values; verify other query fields and album tags are preserved.

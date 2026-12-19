@@ -7,13 +7,15 @@ search without a restart. A file that doesn't load contributes nothing.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, cast
 
-from rifferr.core.profile import Profile, merged_vars
+from rifferr.core.covers import CoverQuery, CoverReview
+from rifferr.core.profile import Profile, ProfileError, ProfileLoadError, merged_vars
 from rifferr.core.search_name import DerivedPattern, action_patterns, search_name, strip_patterns
 from rifferr.core.workflow import expand, load_workflow
 from rifferr.core.workflow.yamldoc import parse
-from rifferr.profile_store import WORKFLOWS_DIR, workflow_paths
+from rifferr.profile_store import WORKFLOWS_DIR, load_profile, workflow_paths
 from rifferr.script_store import resolve_script
 from rifferr.steps.tagscript import TagScriptStep
 from rifferr.workflow_calls import read_calls
@@ -75,3 +77,41 @@ def album_patterns(profile: Profile) -> list[str]:
 
 def search_album(profile: Profile, album: str) -> str:
     return search_name(album, album_patterns(profile))
+
+
+def profile_patterns(
+    config_root: Path, name: str, cache: dict[str, tuple[Profile, list[str]] | None]
+) -> tuple[Profile, list[str]] | None:
+    """The profile and its ``album_patterns``, read once per ``cache`` (one queue load);
+    None: the profile doesn't load."""
+    if name not in cache:
+        try:
+            p = load_profile(config_root, name)
+            cache[name] = (p, album_patterns(p))
+        except (ProfileError, ProfileLoadError):
+            cache[name] = None
+    return cache[name]
+
+
+def search_query(
+    config_root: Path, profile: str, query: CoverQuery, patterns: list[str] | None = None
+) -> CoverQuery:
+    """``query`` with its album as the profile's search name now (COVER-PICKER-23). Stripping
+    twice changes nothing, so a query the step already stripped is served as stored, and an
+    older one gets the search name too. A profile that doesn't load leaves it as it is.
+    ``patterns``: the profile's ``album_patterns``, when the caller already read them."""
+    if patterns is None:
+        try:
+            patterns = album_patterns(load_profile(config_root, profile))
+        except (ProfileError, ProfileLoadError):
+            return query
+    return query.model_copy(update={"album": search_name(query.album, patterns)})
+
+
+def with_search_query(
+    config_root: Path, review: CoverReview, patterns: list[str] | None = None
+) -> CoverReview:
+    """The review with its query album as the search name, also for a review stored before
+    B-237 (COVER-PICKER-23). The stored review is unchanged."""
+    query = search_query(config_root, review.profile, review.query, patterns)
+    return review.model_copy(update={"query": query})
