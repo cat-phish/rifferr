@@ -517,12 +517,15 @@ async function startAIStub(): Promise<{ port: number; close: () => void }> {
     });
     req.on("end", () => {
       // The Settings page's Test connection (F-SETTINGS SETTINGS-7) asks for {"ok": true}.
-      // The workflow safety review (F-AI-SAFETY-REVIEW) gets an explanation.
+      // The workflow safety review (F-AI-SAFETY-REVIEW) gets an explanation, and a
+      // reviewer's question (F-REVIEW-ASK) a plain-text answer.
       const content = body.includes("connection test")
         ? { ok: true }
         : body.includes("music-import workflow file")
           ? review
-          : answer;
+          : body.includes("The person's question")
+            ? { answer: "GBH are a UK82 band: second wave punk." }
+            : answer;
       res.setHeader("content-type", "application/json");
       res.end(
         JSON.stringify({

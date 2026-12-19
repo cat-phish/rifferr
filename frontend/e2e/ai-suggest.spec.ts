@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { trustWorkflow } from "./trust";
 
-test("AI_SUGGEST_12 Ask AI on a choice card, then choose a new value it suggested", async ({
+test("AI_SUGGEST_12 REVIEW_ASK_5 ask a question and Ask AI on a choice card, then choose", async ({
   page,
 }) => {
   await page.goto(`/auth/exchange?token=${process.env.RIFFERR_E2E_TOKEN ?? ""}`);
@@ -26,6 +26,21 @@ test("AI_SUGGEST_12 Ask AI on a choice card, then choose a new value it suggeste
   await expect(preview).toContainText("stub (stub-1)");
   await expect(preview).toContainText("Album data:");
   await page.keyboard.press("Escape");
+
+  // One question first (F-REVIEW-ASK): an answer only, the choice stays as it was.
+  await card.getByRole("button", { name: "Ask a question" }).click();
+  await card.getByLabel(/Ask a question about this album/).fill("Which wave of punk is this?");
+  await card.getByRole("button", { name: "Show what will be sent" }).last().click();
+  await expect(page.getByTestId("ai-preview").last()).toContainText("Which wave of punk is this?");
+  await page.keyboard.press("Escape");
+  await card.getByRole("button", { name: "Ask", exact: true }).click();
+  const answer = card.getByTestId("review-answer");
+  await expect(answer).toContainText("second wave punk", { timeout: 15_000 });
+  await expect(answer).toContainText("120 in / 40 out tokens");
+  await page.reload();
+  await expect(card.getByTestId("review-answer")).toContainText("second wave punk", {
+    timeout: 15_000,
+  });
 
   await card.getByRole("button", { name: "Ask AI" }).click();
   const suggestions = card.getByTestId("ai-suggestion");

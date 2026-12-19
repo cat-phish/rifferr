@@ -20,6 +20,7 @@ import { display, type FieldValue, show } from "../lib/grid";
 import { AI_PREFIX, AISuggestionsSection } from "./AISuggestions";
 import { jobOf, useMarkDecided } from "./Decided";
 import { NoteField } from "./NoteField";
+import { ReviewQuestion } from "./ReviewQuestion";
 import { SearchLinkGroups } from "./SearchLinks";
 import { VariantDetails, pairKey } from "./VariantDetails";
 
@@ -317,6 +318,7 @@ export function ChoiceReviewView({ review }: { review: ChoiceReview }) {
           {review.ai_input != null && (
             <AISuggestionsSection review={review} disabled={decide.isPending || decide.isSuccess} />
           )}
+          <ReviewQuestion review={review} />
         </Stack>
       </Radio.Group>
       {decide.error && <Alert color="red">{decide.error.message}</Alert>}

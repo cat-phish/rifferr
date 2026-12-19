@@ -26,6 +26,7 @@ import { groupOptions } from "../lib/groupOptions";
 import { hint, OptionScope, withYear } from "./ChoiceReviewView";
 import { DecidedContext } from "./Decided";
 import { NoteField } from "./NoteField";
+import { ReviewQuestion } from "./ReviewQuestion";
 import { ReviewPlayer } from "./ReviewPlayer";
 import { SearchLinkGroups } from "./SearchLinks";
 import { VariantDetails } from "./VariantDetails";
@@ -358,6 +359,7 @@ export function ChoiceGroupCard({
                       </Text>
                     )}
                     <ReviewPlayer profile={r.profile} albumId={r.album_id} />
+                    <ReviewQuestion review={r} />
                     {reason !== undefined && (
                       <Text size="xs" c="red" data-testid="choice-group-failed">
                         {reason}
