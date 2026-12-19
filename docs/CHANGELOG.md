@@ -4,6 +4,8 @@
 > the author can write the public root `CHANGELOG.md` in their own voice.
 
 ## Unreleased
+- In the Library hub, **Set field…** now starts the Value box with the value every selected row has for the chosen field, counting pending edits. A small change such as adding " (Deluxe)" to an album name no longer means retyping it. When the rows differ the box stays empty and says "(several values)". It also stays empty for a list with several entries ("(several list entries)") and when all matching albums are selected ("(not loaded)"). Once you type, changing the field keeps your text.
+- The example `rules/genre-guidance.md` tells the AI how to tell the three ska waves apart: by when and where the artist came up, not the album's release date.
 - In the example `main.yaml`, the `artist-variants` and `album-kind` choice cards show artist and release search buttons (`search_links: [artist, release]`).
 - The example `main.yaml` adds beets' `%aunique{}` after `$album` in every path format of `to-staging` and `final-move`. When two albums share album artist and album name (for example a deluxe and a standard edition kept with Keep both), the folder name gets the first field that tells them apart, such as `(deluxe edition)`. Albums without a twin keep their folder names.
 - Queued runs are picked oldest first again. For a short time they were picked by earliest next step, so every new import went ahead of every album already imported, and on a large backlog nothing reached the library until all albums were imported. An album resumed after a review now keeps its place ahead of newer albums. Batch steps still gather their albums, because a batch only starts once nothing is queued.
