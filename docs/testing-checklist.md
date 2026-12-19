@@ -80,3 +80,7 @@ What is on `testing` and still needs trying on the test server before it goes to
 ## 2026-12-18 — dev a6586fc..7cc8325
 
 - [ ] Search links: open an `artist-variants` card and an `album-kind` card. Each should show "Artist:" and "Release:" rows of search buttons. On a grouped `artist-variants` card, at least the artist row should show. (7cc8325, 2026-12-18)
+
+## 2026-12-18 — dev 81fab4c..9dd1615
+
+- [ ] Cover search name: add `search.album_strip: [' \(Vinyl\)$']` to `profile.yaml` (or use a workflow action that adds " (Vinyl)"). Run `covers.search` on an album tagged "Abbey Road (Vinyl)". The run log and the cover review's Album box should show "Abbey Road", and the album tag should keep " (Vinyl)". In the library, "Change cover" should also start with "Abbey Road", and the picker's search links should use it. A cover review already waiting before the change should open with the search name and its stored covers. (9dd1615, 2026-12-18)

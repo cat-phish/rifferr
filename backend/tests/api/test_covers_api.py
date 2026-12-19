@@ -176,3 +176,39 @@ def test_COVERS_SEARCH_22_read_only_worker_answers_album_art(tmp_path: Path) -> 
 async def test_COVERS_SEARCH_22_album_art_route_404s_without_art(api: Api) -> None:
     r = await api.client.get("/api/albums/album-x/art", params={"profile": "main"})
     assert r.status_code == 404
+
+
+async def test_COVER_PICKER_23_old_reviews_are_served_with_the_search_name(
+    api: Api, shop: Shop
+) -> None:
+    from rifferr.profile_store import config_root, profile_dir
+
+    seed_cover_review(api.state.db)  # stored query: album "Album", from before B-237
+    path = profile_dir(config_root(), "main") / "profile.yaml"
+    path.write_text(path.read_text(encoding="utf-8") + "search:\n  album_strip: ['um$']\n")
+    (item,) = [i for i in (await api.client.get("/api/review")).json() if i["kind"] == "cover"]
+    assert item["cover_review"]["query"]["album"] == "Alb"
+    assert item["cover_review"]["label"] == "Artist - Album"
+    one = (await api.client.get("/api/covers/reviews/v1")).json()
+    assert (one["query"]["album"], one["query"]["artist"]) == ("Alb", "Artist")
+    assert len(one["candidates"]) == 1  # stored candidates are kept
+    stored = AppCoverReviews(api.state.db).get("v1")
+    assert stored is not None
+    assert stored.query.album == "Album"
+
+
+async def test_COVER_PICKER_23_queue_reads_the_profile_once(
+    api: Api, shop: Shop, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import rifferr.search_names as names
+
+    run_id = seed_cover_review(api.state.db)
+    AppCoverReviews(api.state.db).add(cover_review("v2", run_id))
+    calls: list[str] = []
+    real = names.load_profile
+    monkeypatch.setattr(
+        names, "load_profile", lambda root, name: calls.append(name) or real(root, name)
+    )
+    covers = [i for i in (await api.client.get("/api/review")).json() if i["kind"] == "cover"]
+    assert len(covers) == 2
+    assert calls == ["main"]

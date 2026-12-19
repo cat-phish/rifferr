@@ -1,5 +1,5 @@
 # F-COVER-PICKER: Cover search UI
-Status: Approved
+Status: Implemented
 Milestone: M3
 
 ## Context
@@ -283,5 +283,5 @@ All resolved by the user on 2026-11-14:
 - [x] Playwright: review-mode pick through the `local` provider (no network), weight re-rank, paste an image, album-mode change and undo
 - [x] coverage row 6 note, roadmap, overview status
 
-- [ ] B-237: test album-mode and review-mode initial queries (including old pending reviews),
+- [x] B-237: test album-mode and review-mode initial queries (including old pending reviews),
   album-check links and manual editing of the album query field.

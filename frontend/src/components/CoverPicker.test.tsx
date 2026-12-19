@@ -462,3 +462,25 @@ test("COVER_PICKER_21 no search links when the profile lists none", async () => 
   const picker = await openPicker();
   expect(within(picker).queryAllByTestId("search-link")).toEqual([]);
 });
+
+test("COVER_PICKER_23 the form starts from the server's search name, not the label", async () => {
+  setup(
+    review({
+      label: "Artist - Abbey Road (Vinyl)",
+      query: { artist: "Artist", album: "Abbey Road" },
+    }),
+    {
+      "GET /api/profiles/main/covers": () => ({
+        ...VIEW,
+        search_links: [{ name: "Shop", url: "https://shop.test/s?k={album}" }],
+      }),
+    },
+  );
+  renderApp("/review?profile=main");
+  const picker = await openPicker();
+  expect(within(picker).getByLabelText("Album")).toHaveValue("Abbey Road");
+  expect(within(picker).getByTestId("search-link")).toHaveAttribute(
+    "href",
+    "https://shop.test/s?k=Abbey%20Road",
+  );
+});

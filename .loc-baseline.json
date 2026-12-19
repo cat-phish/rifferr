@@ -1,8 +1,8 @@
 {
   "backend/src/rifferr/api/models.py": 1149,
-  "backend/src/rifferr/api/routes/covers.py": 627,
+  "backend/src/rifferr/api/routes/covers.py": 628,
   "backend/src/rifferr/api/routes/library.py": 788,
-  "backend/src/rifferr/api/routes/review.py": 962,
+  "backend/src/rifferr/api/routes/review.py": 956,
   "backend/src/rifferr/api/security.py": 1063,
   "backend/src/rifferr/appdb.py": 2743,
   "backend/src/rifferr/backends/beets/__init__.py": 1263,

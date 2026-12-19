@@ -30,6 +30,8 @@ from rifferr.core.covers import (
     size_score,
 )
 from rifferr.core.duration import parse_duration
+from rifferr.core.profile import Profile
+from rifferr.core.search_name import search_name
 from rifferr.core.snapshot import AlbumSnapshot, label
 from rifferr.core.workflow.template_fields import TEMPLATE_EXTRA
 from rifferr.covers.base import CoverProvider
@@ -151,6 +153,17 @@ class CoversSearchStep:
         if unknown:
             raise StepFailure(f"no cover provider named {', '.join(unknown)}")
         from rifferr.profile_store import art_store_path, covers_cache_path
+        from rifferr.search_names import album_patterns
+
+        # COVERS-SEARCH-31: read once per step, as the workflow files don't change mid-step.
+        profile = ctx.profile_settings
+        strip = (
+            album_patterns(profile)
+            if isinstance(profile, Profile)
+            else profile.search.album_strip
+            if profile
+            else []
+        )
 
         store = ArtStore(self._art_root or art_store_path(ctx.profile))
         cache = CoverCache(
@@ -198,6 +211,7 @@ class CoversSearchStep:
                     )
                     continue
                 query = build_query(ctx, album, params.query)
+                query = query.model_copy(update={"album": search_name(query.album, strip)})
                 result = await search(
                     query,
                     settings,

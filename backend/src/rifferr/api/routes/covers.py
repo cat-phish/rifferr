@@ -67,6 +67,7 @@ from rifferr.credentials import ProfileSecrets, SecretResolver
 from rifferr.engine.events import profile_stream
 from rifferr.engine.manual import ManualChange, ManualChanges
 from rifferr.profile_store import ProfileChanged, profile_file_hash, save_cover_providers
+from rifferr.search_names import search_query, with_search_query
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["covers"])
@@ -382,7 +383,7 @@ async def stored_art(
 
 @router.get("/covers/reviews/{review_id}", response_model=CoverReview, responses=ERROR_RESPONSES)
 async def get_cover_review(review_id: str, state: State) -> CoverReview:
-    return _review(state, review_id)
+    return with_search_query(state.config_root, _review(state, review_id))
 
 
 @router.post(
@@ -455,9 +456,9 @@ async def decide_cover(review_id: str, body: CoverDecisionBody, state: State) ->
 async def album_cover_query(profile: str, album_id: str, state: State) -> CoverQueryAnswer:
     """The album's cover query from the backend templates ``covers.search`` uses by default,
     its label and its art's sha256. The folder is left out."""
-    get_profile(state, profile)
-    answer = await _album_query(state, profile, album_id)
-    return answer.model_copy(update={"query": answer.query.model_copy(update={"folder": None})})
+    answer = await _album_query(state, get_profile(state, profile).name, album_id)
+    query = search_query(state.config_root, profile, answer.query)  # COVER-PICKER-23
+    return answer.model_copy(update={"query": query.model_copy(update={"folder": None})})
 
 
 @router.post(

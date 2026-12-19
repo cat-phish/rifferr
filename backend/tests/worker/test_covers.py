@@ -331,3 +331,36 @@ async def test_COVERS_SEARCH_14_start_cancels_reviews_an_ended_run_left_pending(
     assert stored is not None
     assert stored.state == "cancelled"
     assert changesets.for_run(RUN, "proposed") == []
+
+
+# -- COVERS-SEARCH-31: the search name in the automatic query ------------------------------
+
+
+def _strip(*patterns: str) -> None:
+    path = config_root() / "profiles" / "main" / "profile.yaml"
+    lines = "".join(f"\n    - '{p}'" for p in patterns)
+    path.write_text(path.read_text(encoding="utf-8") + f"search:\n  album_strip:{lines}\n")
+
+
+async def test_COVERS_SEARCH_31_default_template_uses_the_search_name(h: CoverHarness) -> None:
+    _strip(r" \(Vinyl\)$")
+    h.album("Abbey Road (Vinyl)")
+    h.shop.answers["Abbey Road"] = [answer("mid.jpg", conf=0.3, size=700)]
+    h.submit(step())
+    await h.until(lambda: h.state() == "waiting_review")
+    assert [q.album for q in h.shop.queries] == ["Abbey Road"]
+    (review,) = h.reviews.pending(run_id=RUN)
+    assert review.query.album == "Abbey Road"
+    assert review.label == "Abbey Road (Vinyl)"  # the album tag is untouched
+    assert [c.image_url for c in review.candidates] == ["https://covers.test/mid.jpg"]
+
+
+async def test_COVERS_SEARCH_31_custom_album_template_is_stripped_too(h: CoverHarness) -> None:
+    _strip(r" \[remaster\]$")
+    h.album("B", catalognum="CAT 1")
+    h.shop.answers["B"] = [answer("big.jpg")]
+    h.submit(step(", query: {album: '$album [remaster]'}"))
+    await h.until(lambda: h.state() == "succeeded")
+    (query,) = h.shop.queries
+    assert (query.album, query.catalognum) == ("B", "CAT 1")
+    assert h.art_of("B") is not None
