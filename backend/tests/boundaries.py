@@ -10,6 +10,31 @@ from pathlib import Path
 BACKEND_CLIENT_LAYERS = ("core", "engine", "tagscript", "steps", "covers", "ai")
 #: Layers that must stay pure: no beets, network or process access.
 PURE_LAYERS = ("core", "engine", "tagscript")
+#: Grandfathered route-to-route imports (B-213, B-243). Shrink as helpers move out of routes.
+ALLOWED_ROUTE_IMPORTS: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("ai", "review_ask"),
+        ("ai", "workflows"),
+        ("covers", "library"),
+        ("covers", "workflows"),
+        ("dashboard", "workflows"),
+        ("library", "runs"),
+        ("library", "workflows"),
+        ("pipeline", "runs"),
+        ("pipeline", "workflows"),
+        ("review", "review_ask"),
+        ("review", "runs"),
+        ("rules", "workflows"),
+        ("runs", "workflows"),
+        ("scripts", "workflows"),
+        ("settings", "ai"),
+        ("settings", "workflows"),
+        ("triggers", "workflows"),
+        ("undo", "runs"),
+        ("undo", "workflows"),
+    }
+)
+ROUTE_IMPORT_RULE = "route modules must not import other route modules (use a shared api helper)"
 IO_MODULES = (
     "httpx",
     "requests",
@@ -52,7 +77,13 @@ def _matches(module: str, prefix: str) -> bool:
     return module == prefix or module.startswith(prefix + ".")
 
 
-def _rules_broken(mod: str, layer: str, in_beets_backend: bool) -> list[str]:
+def _rules_broken(
+    mod: str,
+    layer: str,
+    in_beets_backend: bool,
+    route_name: str | None = None,
+    allowed_route_imports: frozenset[tuple[str, str]] = ALLOWED_ROUTE_IMPORTS,
+) -> list[str]:
     broken: list[str] = []
     if _matches(mod, "beets") and not in_beets_backend:
         broken.append("only rifferr.backends.beets may import beets")
@@ -65,10 +96,18 @@ def _rules_broken(mod: str, layer: str, in_beets_backend: bool) -> list[str]:
         broken.append(f"rifferr.{layer} may import only rifferr.backends.base")
     if layer in PURE_LAYERS and any(_matches(mod, io) for io in IO_MODULES):
         broken.append(f"rifferr.{layer} is pure: no network or process modules")
+    if route_name is not None and mod.startswith("rifferr.api.routes."):
+        target = mod.split(".")[3]
+        if target != route_name and (route_name, target) not in allowed_route_imports:
+            broken.append(ROUTE_IMPORT_RULE)
     return broken
 
 
-def check(package_root: Path) -> list[Violation]:
+def check(
+    package_root: Path,
+    *,
+    allowed_route_imports: frozenset[tuple[str, str]] = ALLOWED_ROUTE_IMPORTS,
+) -> list[Violation]:
     """Check every module under ``package_root`` (the ``rifferr`` package dir)."""
     violations: list[Violation] = []
     for path in sorted(package_root.rglob("*.py")):
@@ -77,11 +116,14 @@ def check(package_root: Path) -> list[Violation]:
         parts = parts[:-1] if parts[-1] == "__init__" else parts
         own = ".".join(("rifferr", *parts))
         layer = parts[0] if parts else ""
+        route_name = parts[2] if len(parts) >= 3 and parts[:2] == ("api", "routes") else None
         in_beets_backend = _matches(own, "rifferr.backends.beets")
         tree = ast.parse(path.read_text(encoding="utf-8"), str(path))
         rules: dict[tuple[int, str], str] = {}
         for line, mod in _imports(tree, own):
-            for rule in _rules_broken(mod, layer, in_beets_backend):
+            for rule in _rules_broken(
+                mod, layer, in_beets_backend, route_name, allowed_route_imports
+            ):
                 rules.setdefault((line, rule), mod)
         violations += [Violation(str(rel), line, mod, rule) for (line, rule), mod in rules.items()]
     return violations

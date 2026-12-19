@@ -454,3 +454,32 @@ async def test_REVIEW_QUEUE_22_back_rejects_the_changeset_and_requeues(api: Api)
     assert stored.resolved_by == "back:check"
     r = await api.client.post(f"/api/runs/{job.run}/lanes/zz/back", json={"to_step": "check"})
     assert r.status_code == 404
+
+
+async def test_review_queue_query_count_is_constant_across_waiting_items(api: Api) -> None:
+    """Guard against per-item N+1 SQLite queries on GET /api/review."""
+    from rifferr.appdb import AppChoiceReviews
+    from tests.api.ai_support import seed as seed_choice
+
+    conn = api.state.db._conn  # pyright: ignore[reportPrivateUsage]
+
+    async def count_queries() -> tuple[int, int]:
+        queries: list[str] = []
+        conn.set_trace_callback(queries.append)
+        try:
+            r = await api.client.get("/api/review", params={"profile": "main"})
+        finally:
+            conn.set_trace_callback(None)
+        assert r.status_code == 200, r.text
+        return len(r.json()), len(queries)
+
+    first = seed_choice(api.state.db, "c1")
+    count_one, sql_one = await count_queries()
+    assert count_one == 1
+
+    store = AppChoiceReviews(api.state.db)
+    for i in range(2, 6):
+        store.add(first.model_copy(update={"id": f"c{i}", "album_id": f"album-c{i}"}))
+    count_five, sql_five = await count_queries()
+    assert count_five == 5
+    assert sql_five == sql_one

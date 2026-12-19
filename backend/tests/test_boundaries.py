@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 import rifferr
-from tests.boundaries import check
+from tests.boundaries import ROUTE_IMPORT_RULE, check
 
 PACKAGE_ROOT = Path(rifferr.__file__).parent
 
@@ -94,3 +94,21 @@ def test_DEV_TOOLING_5_pure_layer_io_import_is_flagged(
 def test_DEV_TOOLING_5_non_pure_layers_may_do_io(tmp_path: Path, layer: str) -> None:
     pkg = make_pkg(tmp_path, {f"{layer}/x.py": "import subprocess\nimport httpx\n"})
     assert check(pkg) == []
+
+
+@pytest.mark.parametrize(
+    "src",
+    [
+        "from rifferr.api.routes.runs import helper\n",
+        "from rifferr.api.routes import runs\n",
+        "from .runs import helper\n",
+    ],
+)
+def test_route_to_route_import_is_flagged(tmp_path: Path, src: str) -> None:
+    pkg = make_pkg(tmp_path, {"api/routes/other.py": src})
+    assert [v.rule for v in check(pkg, allowed_route_imports=frozenset())] == [ROUTE_IMPORT_RULE]
+
+
+def test_route_may_import_shared_api_helper(tmp_path: Path) -> None:
+    pkg = make_pkg(tmp_path, {"api/routes/other.py": "from rifferr.api.shared import helper\n"})
+    assert check(pkg, allowed_route_imports=frozenset()) == []
