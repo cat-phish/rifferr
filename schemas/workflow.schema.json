@@ -2349,6 +2349,12 @@
       "additionalProperties": false,
       "description": "``with:`` of a ``library.move`` step (LIBRARY-MOVE-1).",
       "properties": {
+        "art_in_subfolders": {
+          "default": false,
+          "description": "Also copy the album's cover into each subfolder that holds tracks (LIBRARY-MOVE-6c)",
+          "title": "Art In Subfolders",
+          "type": "boolean"
+        },
         "artifacts": {
           "description": "Untracked files that travel with the album: globs, or {match, to}",
           "items": {

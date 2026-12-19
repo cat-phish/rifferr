@@ -296,6 +296,28 @@ test("COVERS_RESIZE_6 a plain library move shows no rationale line", async () =>
   expect(screen.queryByTestId("file-changeset-rationale")).toBeNull();
 });
 
+test("LIBRARY_MOVE_6c a move with subfolder cover copies still labels as Move album", async () => {
+  const base = changeset();
+  const withSubfolderArt: S["ChangeSet"] = {
+    ...base,
+    files: [
+      ...(base.files ?? []),
+      {
+        ...effect("artifact", `${OLD}/cover.jpg`, `${NEW}/Disc 1/cover.jpg`, "album:1"),
+        mode: "copy",
+      },
+    ],
+  };
+  mockApi({
+    "GET /api/profiles": () => PROFILES,
+    "GET /api/review": () => [queueItem(withSubfolderArt)],
+  });
+  renderApp("/review?profile=main");
+  const item = await screen.findByTestId("file-changeset");
+  expect(within(item).getByText("move")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Move album" })).toBeInTheDocument();
+});
+
 test("REVIEW_QUEUE_22 the move card offers Back to the earlier gate", async () => {
   const { calls } = mockApi({
     "GET /api/profiles": () => PROFILES,

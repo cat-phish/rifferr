@@ -8,6 +8,7 @@ applies them the same way.
 from __future__ import annotations
 
 import posixpath
+from collections import Counter
 from collections.abc import Callable, Iterable
 from datetime import datetime
 from fnmatch import fnmatchcase
@@ -59,6 +60,16 @@ class ArtifactRule(BaseModel):
 ALL_ARTIFACTS = (ArtifactRule(match=["*"]),)
 
 
+def _nested_under(to: str, rel: str) -> str:
+    """``rel`` placed under ``to``, without doubling ``to`` if ``rel`` is already inside it."""
+    norm_to = posixpath.normpath(to)
+    norm_rel = posixpath.normpath(rel)
+    prefix = norm_to.lower() + "/"
+    if norm_rel.lower().startswith(prefix):
+        return posixpath.normpath(posixpath.join(norm_to, norm_rel[len(prefix) :]))
+    return posixpath.normpath(posixpath.join(norm_to, norm_rel))
+
+
 def artifact_destination(rel: str, rules: Iterable[ArtifactRule]) -> str | None:
     """Where ``rel`` (relative to the album folder, ``/``-separated) goes, relative to the
     destination album folder; ``None`` if no rule matches (it stays behind). First match wins."""
@@ -92,6 +103,7 @@ class MoveSettings(BaseModel):
     formats: list[PathFormat] | None = None
     directory: str | None = None
     artifacts: list[ArtifactRule] = Field(default_factory=lambda: list(ALL_ARTIFACTS))
+    art_in_subfolders: bool = False
     stamp: Stamp | None = None
 
 
@@ -184,11 +196,13 @@ def build_plan(
     *,
     mode: FileMode,
     artifacts: Iterable[ArtifactRule],
+    art_in_subfolders: bool = False,
     list_files: Callable[[str], list[str]],
     stat: Stat,
 ) -> MovePlan:
-    """One album's plan (LIBRARY-MOVE-3, -6): tracked files whose destination differs, then
-    untracked files under the album folder that an artifact rule sends along.
+    """One album's plan (LIBRARY-MOVE-3, -6, -6c): tracked files whose destination differs,
+    optional copies of the cover into track subfolders, then untracked files under the album
+    folder that an artifact rule sends along.
 
     ``list_files(folder)`` lists files below ``folder`` recursively, relative, with ``/``.
     """
@@ -199,29 +213,104 @@ def build_plan(
     files: list[FileEffect] = []
     problems: list[str] = []
     known = {src for _, _, src, _ in tracked}
+    planned_dsts = {dst for _, _, _, dst in tracked}
 
-    def add(target: TargetRef, kind: FileKind, src: str, dst: str) -> None:
+    def add(
+        target: TargetRef, kind: FileKind, src: str, dst: str, effect_mode: FileMode = mode
+    ) -> None:
         info = stat(src)
         if info is None:
             problems.append(f"{src} is missing")
             return
         size, sha = info
         files.append(
-            FileEffect(target=target, kind=kind, src=src, dst=dst, mode=mode, size=size, sha256=sha)
+            FileEffect(
+                target=target, kind=kind, src=src, dst=dst, mode=effect_mode, size=size, sha256=sha
+            )
         )
 
     for target, kind, src, dst in tracked:
-        if dst != src:
+        if kind == "item" and dst != src:
             add(target, kind, src, dst)
+
+    art = next(((target, src, dst) for target, kind, src, dst in tracked if kind == "art"), None)
+    if art is not None:
+        art_target, art_src, art_dst = art
+        if art_in_subfolders:
+            dst_subdirs = sorted({posixpath.dirname(d) for _, d in items} - {dst_dir})
+            art_info = stat(art_src) if dst_subdirs else None
+            if dst_subdirs and art_info is not None:
+                art_name = posixpath.basename(art_dst)
+                handled_subdirs: set[str] = set()
+                # Carry matching cover copies already sitting in source track subfolders
+                # along with their disc folder, instead of letting artifact rules dump them
+                # into Art/ on re-moves or artist-variant renames.
+                src_subdirs = sorted({posixpath.dirname(s) for s, _ in items} - {src_dir})
+                for src_sub in src_subdirs:
+                    candidate = posixpath.join(src_sub, art_name)
+                    if candidate in known or stat(candidate) != art_info:
+                        continue
+                    targets_for = sorted(
+                        {
+                            posixpath.dirname(d)
+                            for s, d in items
+                            if posixpath.dirname(s) == src_sub
+                            and posixpath.dirname(d) in dst_subdirs
+                        }
+                    )
+                    dst_sub = next((d for d in targets_for if d not in handled_subdirs), None)
+                    if dst_sub is None:
+                        continue
+                    known.add(candidate)
+                    handled_subdirs.add(dst_sub)
+                    sub_dst = posixpath.join(dst_sub, art_name)
+                    planned_dsts.add(sub_dst)
+                    if sub_dst != candidate:
+                        add(album, "artifact", candidate, sub_dst)
+                # Copy the album cover into any remaining track subfolder BEFORE the art
+                # file itself is moved, so art_src is still on disk during apply and is
+                # restored first on undo.
+                for dst_sub in dst_subdirs:
+                    if dst_sub in handled_subdirs:
+                        continue
+                    sub_dst = posixpath.join(dst_sub, art_name)
+                    planned_dsts.add(sub_dst)
+                    if stat(sub_dst) == art_info:
+                        known.add(sub_dst)
+                        continue
+                    files.append(
+                        FileEffect(
+                            target=album,
+                            kind="artifact",
+                            src=art_src,
+                            dst=sub_dst,
+                            mode="copy",
+                            size=art_info[0],
+                            sha256=art_info[1],
+                        )
+                    )
+        if art_dst != art_src:
+            add(art_target, "art", art_src, art_dst)
+
     if rules:
+        matched: list[tuple[str, str, ArtifactRule, str]] = []
+        counts: Counter[str] = Counter(planned_dsts)
         for rel in sorted(list_files(src_dir)):
             src = posixpath.join(src_dir, rel)
             if src in known:
                 continue
-            to = artifact_destination(rel, rules)
-            if to is None:
+            rule = next((r for r in rules if r.matches(rel)), None)
+            if rule is None:
                 continue  # stays behind for files.cleanup (LIBRARY-MOVE-6)
-            dst = posixpath.normpath(posixpath.join(dst_dir, to))
+            flat = rel if rule.to is None else posixpath.join(rule.to, posixpath.basename(rel))
+            flat_dst = posixpath.normpath(posixpath.join(dst_dir, flat))
+            matched.append((rel, src, rule, flat_dst))
+            counts[flat_dst] += 1
+        for rel, src, rule, flat_dst in matched:
+            if rule.to is not None and counts[flat_dst] > 1:
+                dst = posixpath.normpath(posixpath.join(dst_dir, _nested_under(rule.to, rel)))
+            else:
+                dst = flat_dst
             if not inside(dst, dst_dir):
                 problems.append(f"{src}: artifact destination {dst} leaves the album folder")
             elif dst != src:

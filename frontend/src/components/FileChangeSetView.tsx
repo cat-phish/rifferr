@@ -16,6 +16,11 @@ import { VariantMovesList, formatCarry } from "./VariantDetails";
 
 type FileEffect = NonNullable<ChangeSet["files"]>[number];
 
+/** True when every planned file effect is a copy (a move carrying subfolder cover copies is still a move). */
+export function isCopyMove(files: readonly FileEffect[] | null | undefined): boolean {
+  return !!files && files.length > 0 && files.every((f) => f.mode === "copy");
+}
+
 /** Old and new album folder: those of the tracked files (items and art), so artifacts
  * in sub-folders don't shift them. */
 export function folders(files: FileEffect[]): { from: string; to: string } {
@@ -109,7 +114,7 @@ export function FileChangeSetView({
   const canReopen =
     (changeset.run_id ?? back?.runId) != null && (changeset.album?.id ?? back?.album) != null;
   const { from, to } = folders(files);
-  const copy = files.some((f) => f.mode === "copy");
+  const copy = isCopyMove(files);
   const stamp = changeset.stamp;
   const fold = useFold(files);
   const [open, setOpen] = useState(false);

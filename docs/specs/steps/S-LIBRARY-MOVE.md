@@ -41,7 +41,9 @@ effect when this spec is Approved:
   album folder that travel with the album: each a glob string, or `{match, to}` where `match`
   is a glob list matched case-insensitively relative to the album folder and `to` is a
   sub-folder of the destination album folder; the first matching rule wins; default `["*"]`,
-  i.e. every untracked file at its current relative path; `[]` moves audio and art only) and
+  i.e. every untracked file at its current relative path; `[]` moves audio and art only),
+  `art_in_subfolders` (optional boolean, default `false`: also copy the album's cover into every
+  track subfolder such as `Disc 1/`, `Disc 2/`, LIBRARY-MOVE-6c) and
   `stamp` (optional
   `{field, format}`: a field set to the move date, default format `%Y-%m-%d`).
 - LIBRARY-MOVE-2: `paths` formats and queries MUST be beets template / query syntax evaluated by
@@ -79,10 +81,12 @@ effect when this spec is Approved:
   `.cue`, …) MUST be planned as file effects of kind `artifact`, and are hashed, journaled,
   moved and undone exactly like audio files. Files in sub-folders count. A plain glob rule keeps
   the file's path relative to the album folder; a `{match, to}` rule puts it in `to` under the
-  destination album folder, keeping only its file name (name collisions are conflicts,
-  LIBRARY-MOVE-5). The album's art file (beets `artpath`) is kind `art`, never an artifact, so
-  artifact rules don't match it. `to` MUST be a relative path that stays inside the album
-  folder. Files matching no rule stay behind for `files.cleanup`.
+  destination album folder, keeping only its file name unless two or more files in the album
+  would flatten to the same path, in which case those colliding files keep their relative
+  sub-folders under `to` (without doubling `to` if already inside it; any remaining name
+  collision is still a conflict, LIBRARY-MOVE-5). The album's art file (beets `artpath`) is
+  kind `art`, never an artifact, so artifact rules don't match it. `to` MUST be a relative path
+  that stays inside the album folder. Files matching no rule stay behind for `files.cleanup`.
 - LIBRARY-MOVE-6a: Because the step moves files itself, beets `move`/import hooks (e.g. the
   third-party `copyartifacts3` plugin) do not fire. `artifacts` replaces that plugin for this
   step; the safety report notes when the profile's beets config enables it. The safety report
@@ -92,6 +96,16 @@ effect when this spec is Approved:
 - LIBRARY-MOVE-6b: With `stamp`, the FileChangeSet MUST also carry an album-level tag change
   setting `stamp.field` to the apply date in `stamp.format`. It is journaled and undone with the
   moves, and written only once the album's files are all `done`.
+- LIBRARY-MOVE-6c: With `art_in_subfolders: true`, when an album has a cover (`artpath`) and
+  items whose destination folders sit below the album root (for example `Disc 1/`, `Disc 2/`),
+  planning MUST also place a copy of the album's cover (same file name) into each such track
+  subfolder as a journaled `artifact` effect (`mode: copy`, placed before the root art move so
+  apply reads the source before it moves and undo restores the root art before removing the
+  copies). Existing matching cover copies already sitting in source track subfolders carry along
+  with their subfolder (or stay in place when unchanged) instead of matching `artifacts` rules.
+  Single-disc albums and albums without a cover are unaffected. Review cards and bulk buttons
+  still label a move carrying subfolder cover copies as a move (only all-copy FileChangeSets
+  label as a copy).
 
 ### Apply
 - LIBRARY-MOVE-7: Applying a FileChangeSet MUST first write a journal entry listing every

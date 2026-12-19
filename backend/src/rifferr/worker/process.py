@@ -94,7 +94,7 @@ from rifferr.core.imports import (
     extras_rationale,
     merge_candidates,
 )
-from rifferr.core.moves import MoveSettings
+from rifferr.core.moves import MovePlan, MoveSettings
 from rifferr.core.profile import Profile, ProfileError, ProfileLoadError, Redactor
 from rifferr.core.review import ReviewGate
 from rifferr.core.selection import Selection
@@ -1850,13 +1850,7 @@ class Worker:
         try:
             selection = Selection(ids=(conflict.album_id,), scope="album")
             snapshots = self.backend.query(selection)
-            plans = self.backend.plan_moves(
-                selection,
-                mode=settings.mode,
-                formats=settings.formats,
-                directory=Path(settings.directory) if settings.directory else None,
-                artifacts=settings.artifacts,
-            )
+            plans = self._plan_moves(selection, settings)
             if not snapshots or not plans:
                 raise QueryError(f"{conflict.album_id} is no longer in the library")
             plan = plans[0]
@@ -2582,6 +2576,16 @@ class Worker:
             return new, problems
         return cs, problems
 
+    def _plan_moves(self, selection: Selection, settings: MoveSettings) -> list[MovePlan]:
+        return self.backend.plan_moves(
+            selection,
+            mode=settings.mode,
+            formats=settings.formats,
+            directory=Path(settings.directory) if settings.directory else None,
+            artifacts=settings.artifacts,
+            art_in_subfolders=settings.art_in_subfolders,
+        )
+
     def _replan(self, cs: ChangeSet) -> tuple[ChangeSet, list[str]]:
         if cs.replan is None or cs.album is None or cs.run_id is None or cs.step_id is None:
             return cs, []
@@ -2589,13 +2593,7 @@ class Worker:
         selection = Selection(ids=(cs.album.id,), scope="album")
         try:
             snapshots = self.backend.query(selection)
-            plans = self.backend.plan_moves(
-                selection,
-                mode=settings.mode,
-                formats=settings.formats,
-                directory=Path(settings.directory) if settings.directory else None,
-                artifacts=settings.artifacts,
-            )
+            plans = self._plan_moves(selection, settings)
             if not snapshots or not plans:
                 raise QueryError(f"{cs.album.id} is no longer in the library")
         except (QueryError, TemplateError, CapabilityError) as exc:

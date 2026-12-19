@@ -535,6 +535,7 @@ class LibraryBackend(Protocol):
         formats: Sequence[PathFormat] | None,
         directory: Path | None,
         artifacts: Sequence[ArtifactRule],
+        art_in_subfolders: bool = False,
         overrides: Mapping[str, FieldValue] | None = None,
     ) -> list[MovePlan]:
         """One plan per selected album: its items, art file and matching artifacts with

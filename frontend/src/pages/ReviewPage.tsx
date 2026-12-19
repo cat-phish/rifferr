@@ -30,7 +30,7 @@ import { ChoiceReviewView } from "../components/ChoiceReviewView";
 import { AlbumLine, TracksSection, WhyLines } from "../components/ReviewContext";
 import { CleanupDecisionView } from "../components/CleanupDecisionView";
 import { DestinationTree } from "../components/DestinationTree";
-import { FileChangeSetView } from "../components/FileChangeSetView";
+import { FileChangeSetView, isCopyMove } from "../components/FileChangeSetView";
 import { MoveConflictView } from "../components/MoveConflictView";
 import { PruneDecisionView } from "../components/PruneDecisionView";
 import { ActionsSlotContext, FooterSlotContext, HeaderActions } from "../components/HeaderActions";
@@ -860,7 +860,7 @@ function StepSectionCard({ section, focus }: { section: StepSection; focus: stri
       { replace: true },
     );
   };
-  const copies = moves && proposed.some((i) => i.changeset?.files?.some((f) => f.mode === "copy"));
+  const copies = moves && proposed.some((i) => isCopyMove(i.changeset?.files));
   const acceptVerb = moves ? (copies ? "Copy" : "Move") : "Accept";
   const what = moves ? "album" : "ChangeSet";
   const [failures, setFailures] = useState<BulkFailure[]>([]);

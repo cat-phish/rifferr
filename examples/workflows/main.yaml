@@ -481,6 +481,9 @@ steps:
       # plus every field this run changed, marked; edits belong in final-write. The cover
       # beets' fetchart found during import is reviewed here (author, 2026-11-22).
       show: *final-show  # the same fields as final-write
+      # Copy the resized album cover into each track subfolder (Disc 1/, Disc 2/, ...)
+      # as well as the album root, journaled and undoable (LIBRARY-MOVE-6c).
+      art_in_subfolders: true
       # Images other than the cover go in an Art sub-folder; everything else that came
       # along (rip logs, cue sheets) keeps its place in the album folder.
       # The kept full-size cover (art-size) and the album's own cover kept when it was

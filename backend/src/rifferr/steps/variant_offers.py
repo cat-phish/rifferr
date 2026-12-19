@@ -148,6 +148,7 @@ def move_preview(
             formats=settings.formats,
             directory=Path(settings.directory) if settings.directory else None,
             artifacts=settings.artifacts,
+            art_in_subfolders=settings.art_in_subfolders,
             overrides=overrides,
         )
     except (QueryError, TemplateError, CapabilityError) as exc:

@@ -64,6 +64,11 @@ class LibraryMoveParams(BaseModel):
         default_factory=lambda: ["*"],
         description="Untracked files that travel with the album: globs, or {match, to}",
     )
+    art_in_subfolders: bool = Field(
+        default=False,
+        description="Also copy the album's cover into each subfolder that holds tracks"
+        " (LIBRARY-MOVE-6c)",
+    )
     stamp: Stamp | None = None
     show: ShowFields | None = Field(
         default=None,
@@ -101,6 +106,7 @@ class LibraryMoveParams(BaseModel):
             formats=self.formats(),
             directory=str(root) if root is not None else None,
             artifacts=self.rules(),
+            art_in_subfolders=self.art_in_subfolders,
             stamp=self.stamp,
         )
 
@@ -123,6 +129,7 @@ class LibraryMoveStep:
                 formats=settings.formats,
                 directory=params.root(),
                 artifacts=settings.artifacts,
+                art_in_subfolders=settings.art_in_subfolders,
             )
         except (QueryError, TemplateError) as exc:
             raise StepFailure(str(exc)) from exc

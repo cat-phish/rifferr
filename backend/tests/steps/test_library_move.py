@@ -210,3 +210,30 @@ def test_LIBRARY_MOVE_6a_safety_report_notes_copyartifacts(tmp_path: Path) -> No
     assert notes[0].startswith("the profile's beets config enables copyartifacts,")
     assert "copyartifacts3" in notes[1]
     assert all("bypasses" in n for n in notes)
+
+
+async def test_LIBRARY_MOVE_6c_art_in_subfolders_flows_through_step_and_safety(h: Harness) -> None:
+    with_ = (
+        "{directory: /music, art_in_subfolders: true, "
+        "paths: [{query: default, format: '$albumartist/$album/Disc $disc/$track $title'}]}"
+    )
+    run = start(h, with_)
+    album = h.backend._albums[0]
+    album.items[0].fields["disc"] = 1
+    album.items[1].fields["disc"] = 2
+    album.fields["artpath"] = f"{SRC}/cover.jpg"
+    h.backend.add_files({f"{SRC}/cover.jpg": "art"})
+    await h.engine.execute(run)
+    [stored] = h.engine.changesets.for_run(run.id)
+    assert stored.changeset.replan is not None
+    assert stored.changeset.replan.get("art_in_subfolders") is True
+    dsts = {f.dst for f in stored.changeset.files}
+    assert "/music/The Beatles/Abbey Road/cover.jpg" in dsts
+    assert "/music/The Beatles/Abbey Road/Disc 1/cover.jpg" in dsts
+    assert "/music/The Beatles/Abbey Road/Disc 2/cover.jpg" in dsts
+    wf, _ = load_workflow(
+        "name: into\nsteps:\n  - id: into\n    uses: library.move\n"
+        "    with: {directory: /music, art_in_subfolders: true}\n"
+    )
+    [finding] = safety_report(wf).findings
+    assert "copies cover into track subfolders" in finding.detail

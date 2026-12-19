@@ -1190,6 +1190,7 @@ class FakeBackend:
         formats: Sequence[PathFormat] | None,
         directory: Path | None,
         artifacts: Sequence[ArtifactRule] = ALL_ARTIFACTS,
+        art_in_subfolders: bool = False,
         overrides: Mapping[str, FieldValue] | None = None,
     ) -> list[MovePlan]:
         self._need("move")
@@ -1202,13 +1203,13 @@ class FakeBackend:
             tracked: list[Tracked] = []
             for item in sorted(album.items, key=_sort_key):
                 env = {**album.fields, **item.fields, **(overrides or {})}
-                fmt = _pick_format(chosen, env)
-                rel = render_template(fmt, env)
-                ext = posixpath.splitext(item.path)[1]
-                dst = posixpath.normpath(posixpath.join(root, rel + ext))
+                rel = render_template(_pick_format(chosen, env), env)
+                dst = posixpath.normpath(
+                    posixpath.join(root, rel + posixpath.splitext(item.path)[1])
+                )
                 tracked.append((TargetRef(scope="item", id=item.id), "item", item.path, dst))
             if album.artpath and tracked:
-                dst_dir = posixpath.dirname(tracked[0][3])
+                dst_dir = posixpath.commonpath([posixpath.dirname(d) for _, _, _, d in tracked])
                 art_dst = posixpath.join(dst_dir, posixpath.basename(album.artpath))
                 tracked.append((ref, "art", album.artpath, art_dst))
             if not tracked:
@@ -1220,12 +1221,14 @@ class FakeBackend:
                     tracked,
                     mode=mode,
                     artifacts=artifacts,
+                    art_in_subfolders=art_in_subfolders,
                     list_files=self._list,
                     stat=self._stat,
                 )
             )
-        plans = shared_folders(plans)
-        return check_conflicts(plans, root, exists=lambda p: p in self.fs, is_dir=self._is_dir)
+        return check_conflicts(
+            shared_folders(plans), root, exists=lambda p: p in self.fs, is_dir=self._is_dir
+        )
 
     def _fail(self, *paths: str) -> None:
         for path in paths:
@@ -1273,18 +1276,15 @@ class FakeBackend:
                 album.path = posixpath.commonpath([posixpath.dirname(i.path) for i in album.items])
 
     def file_sha256(self, path: str) -> str | None:
-        info = self._stat(path)
-        return None if info is None else info[1]
+        return info[1] if (info := self._stat(path)) is not None else None
 
     def file_stat(self, path: str) -> tuple[int, str] | None:
         return self._stat(path)
 
     def reconcile_file(self, effect: FileEffect) -> FileEffect:
-        verified = self._stat(effect.dst) == (effect.size, effect.sha256)
-        if not verified:
+        if self._stat(effect.dst) != (effect.size, effect.sha256):
             return effect.model_copy(update={"state": "planned"})
-        state = "copied" if effect.src in self.fs else "done"
-        return effect.model_copy(update={"state": state})
+        return effect.model_copy(update={"state": "copied" if effect.src in self.fs else "done"})
 
     def _find(self, ref: TargetRef) -> _Album | _Item | None:
         for album in self._albums:

@@ -7647,6 +7647,11 @@
         "additionalProperties": false,
         "description": "A ``library.move`` step's resolved ``with:``, kept so a conflict can be retried\nthe same way (LIBRARY-MOVE-5a). ``directory`` is absolute, or ``None`` for beets'.",
         "properties": {
+          "art_in_subfolders": {
+            "default": false,
+            "title": "Art In Subfolders",
+            "type": "boolean"
+          },
           "artifacts": {
             "items": {
               "$ref": "#/components/schemas/ArtifactRule"

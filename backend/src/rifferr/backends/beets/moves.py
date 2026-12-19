@@ -55,6 +55,7 @@ def plan(
     formats: Sequence[PathFormat] | None,
     directory: Path | None,
     artifacts: Sequence[ArtifactRule],
+    art_in_subfolders: bool = False,
     overrides: Mapping[str, FieldValue] | None = None,
 ) -> list[MovePlan]:
     basedir = os.fsencode(str(directory)) if directory is not None else lib.directory
@@ -111,6 +112,7 @@ def plan(
                 tracked,
                 mode=mode,
                 artifacts=artifacts,
+                art_in_subfolders=art_in_subfolders,
                 list_files=localfs.list_files,
                 stat=stat,
             )

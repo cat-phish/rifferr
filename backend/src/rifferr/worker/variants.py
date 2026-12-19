@@ -136,6 +136,7 @@ def rename(
         formats=settings.formats,
         directory=Path(settings.directory) if settings.directory else None,
         artifacts=settings.artifacts,
+        art_in_subfolders=settings.art_in_subfolders,
     )
     roots = (
         [settings.directory] if settings.directory else [str(d) for d in ctx.backend.library_dirs()]

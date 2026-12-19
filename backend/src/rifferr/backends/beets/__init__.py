@@ -895,19 +895,21 @@ class BeetsBackend:
         formats: Sequence[PathFormat] | None,
         directory: Path | None,
         artifacts: Sequence[ArtifactRule] = ALL_ARTIFACTS,
+        art_in_subfolders: bool = False,
         overrides: Mapping[str, FieldValue] | None = None,
     ) -> list[MovePlan]:
         self._writable("move files")
-        albums = selection.model_copy(update={"scope": "album"})
+        sel = selection.model_copy(update={"scope": "album"})
         with self.library() as lib:
-            found = islice(self._matches(lib, albums), selection.limit)
+            albums = [a for a, _ in islice(self._matches(lib, sel), selection.limit)]
             return library_moves.plan(
                 lib,
-                [album for album, _ in found],  # beets objects: no snapshots to build
+                albums,
                 mode=mode,
                 formats=formats,
                 directory=directory,
                 artifacts=artifacts,
+                art_in_subfolders=art_in_subfolders,
                 overrides=overrides,
             )
 
@@ -928,11 +930,8 @@ class BeetsBackend:
         with self.library() as lib:
             library_moves.set_paths(lib, effects)
 
-    def file_sha256(self, path: str) -> str | None:
-        return localfs.sha256(path)
-
-    def file_stat(self, path: str) -> tuple[int, str] | None:
-        return localfs.stat_hash(path)
+    file_sha256 = staticmethod(localfs.sha256)
+    file_stat = staticmethod(localfs.stat_hash)
 
     def reconcile_file(self, effect: FileEffect) -> FileEffect:
         self._writable("move files")

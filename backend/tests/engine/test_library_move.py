@@ -202,10 +202,36 @@ def test_LIBRARY_MOVE_6_no_rules_moves_audio_and_art_only(lib: Lib) -> None:
     assert {f.kind for f in plan.files} == {"item", "art"}
 
 
-def test_LIBRARY_MOVE_6_unmatched_files_stay_and_name_clashes_conflict(lib: Lib) -> None:
-    lib.backend.add_files({f"{SRC}/a/x.png": "1", f"{SRC}/b/x.png": "2", f"{SRC}/notes.txt": "n"})
+def test_LIBRARY_MOVE_6_colliding_artifacts_keep_subfolders_and_unmatched_stay(lib: Lib) -> None:
+    lib.backend.add_files(
+        {
+            f"{SRC}/CD1/x.png": "1",
+            f"{SRC}/CD2/x.png": "2",
+            f"{SRC}/scans/unique.png": "3",
+            f"{SRC}/notes.txt": "n",
+        }
+    )
     [plan] = lib.plans(artifacts=[ArtifactRule(match=["*.png"], to="Art")])
+    assert not plan.conflicts
     assert not any(f.src.endswith("notes.txt") for f in plan.files)
+    moved = {f.src.removeprefix(SRC + "/"): f.dst.removeprefix(DEST + "/") for f in plan.files}
+    assert moved["CD1/x.png"] == "Art/CD1/x.png"
+    assert moved["CD2/x.png"] == "Art/CD2/x.png"
+    assert moved["scans/unique.png"] == "Art/unique.png"
+
+
+def test_LIBRARY_MOVE_6_already_nested_colliding_artifacts_do_not_double_to(lib: Lib) -> None:
+    lib.backend.add_files({f"{SRC}/Art/CD1/x.png": "1", f"{SRC}/Art/CD2/x.png": "2"})
+    [plan] = lib.plans(artifacts=[ArtifactRule(match=["*.png"], to="Art")])
+    assert not plan.conflicts
+    moved = {f.src.removeprefix(SRC + "/"): f.dst.removeprefix(DEST + "/") for f in plan.files}
+    assert moved["Art/CD1/x.png"] == "Art/CD1/x.png"
+    assert moved["Art/CD2/x.png"] == "Art/CD2/x.png"
+
+
+def test_LIBRARY_MOVE_6_remaining_artifact_collision_still_conflicts(lib: Lib) -> None:
+    lib.backend.add_files({f"{SRC}/x.png": "1", f"{SRC}/Art/x.png": "2"})
+    [plan] = lib.plans(artifacts=[ArtifactRule(match=["*.png"], to="Art")])
     assert any("both go to" in c for c in plan.conflicts)
 
 
@@ -571,3 +597,73 @@ def test_LIBRARY_MOVE_8_copy_never_overwrites(lib: Lib) -> None:
     lib.backend.add_files({plan.files[0].dst: "late arrival"})
     with pytest.raises(FileMoveError):
         lib.backend.copy_file(plan.files[0])
+
+
+MULTIDISC_FORMATS = [
+    PathFormat(query="default", format="$albumartist/$album/Disc $disc/$track $title")
+]
+
+
+def _make_multidisc(lib: Lib) -> None:
+    album = lib.backend._albums[0]
+    album.items[0].fields["disc"] = 1
+    album.items[1].fields["disc"] = 2
+    album.items[2].fields["disc"] = 2
+
+
+@pytest.mark.parametrize("same_fs", [True, False])
+def test_LIBRARY_MOVE_6c_art_in_subfolders_copies_and_undoes(lib: Lib, same_fs: bool) -> None:
+    _make_multidisc(lib)
+    lib.backend.same_filesystem = same_fs
+    before = dict(lib.backend.fs)
+    art_bytes = before[f"{SRC}/cover.jpg"]
+    outcome = lib.move(formats=MULTIDISC_FORMATS, art_in_subfolders=True)
+    assert outcome.state == "applied", outcome
+    assert outcome.entry is not None
+    assert lib.backend.fs[f"{DEST}/cover.jpg"] == art_bytes
+    assert lib.backend.fs[f"{DEST}/Disc 1/cover.jpg"] == art_bytes
+    assert lib.backend.fs[f"{DEST}/Disc 2/cover.jpg"] == art_bytes
+    assert f"{SRC}/cover.jpg" not in lib.backend.fs
+
+    undo = undo_entry(outcome.entry.id, lib.ctx())
+    assert undo.undone, undo
+    assert lib.backend.fs == before
+
+
+def test_LIBRARY_MOVE_6c_art_in_subfolders_noop_for_single_disc(lib: Lib) -> None:
+    [plan] = lib.plans(art_in_subfolders=True)
+    assert [f.dst for f in plan.files if f.dst.endswith("cover.jpg")] == [f"{DEST}/cover.jpg"]
+
+
+def test_LIBRARY_MOVE_6c_art_in_subfolders_preserves_existing_copies_on_remove_and_idempotent(
+    lib: Lib,
+) -> None:
+    _make_multidisc(lib)
+    outcome = lib.move(formats=MULTIDISC_FORMATS, artifacts=REFERENCE_RULES, art_in_subfolders=True)
+    assert outcome.state == "applied", outcome
+    # Re-running in place is a no-op: Disc 1/cover.jpg and Disc 2/cover.jpg are NOT moved to Art/.
+    [again] = lib.plans(
+        formats=MULTIDISC_FORMATS, artifacts=REFERENCE_RULES, art_in_subfolders=True
+    )
+    assert not again.conflicts
+    assert again.files == []
+    # Moving the album to a new folder moves the existing subfolder covers with it, not into Art/.
+    renamed = [
+        PathFormat(query="default", format="$albumartist/$album (Deluxe)/Disc $disc/$track $title")
+    ]
+    [move2] = lib.plans(formats=renamed, artifacts=REFERENCE_RULES, art_in_subfolders=True)
+    assert not move2.conflicts
+    assert not any("/Art/" in f.dst for f in move2.files)
+    assert f"{DEST} (Deluxe)/Disc 1/cover.jpg" in {f.dst for f in move2.files}
+    assert f"{DEST} (Deluxe)/Disc 2/cover.jpg" in {f.dst for f in move2.files}
+
+
+def test_LIBRARY_MOVE_6c_art_in_subfolders_undo_never_deletes_only_copy(lib: Lib) -> None:
+    _make_multidisc(lib)
+    outcome = lib.move(formats=MULTIDISC_FORMATS, art_in_subfolders=True)
+    assert outcome.entry is not None
+    del lib.backend.fs[f"{DEST}/cover.jpg"]
+    undo = undo_entry(outcome.entry.id, lib.ctx())
+    assert not undo.undone
+    assert f"{DEST}/Disc 1/cover.jpg" in lib.backend.fs
+    assert f"{DEST}/Disc 2/cover.jpg" in lib.backend.fs

@@ -5530,6 +5530,11 @@ export interface components {
          *     the same way (LIBRARY-MOVE-5a). ``directory`` is absolute, or ``None`` for beets'.
          */
         MoveSettings: {
+            /**
+             * Art In Subfolders
+             * @default false
+             */
+            art_in_subfolders: boolean;
             /** Artifacts */
             artifacts?: components["schemas"]["ArtifactRule"][];
             /** Directory */

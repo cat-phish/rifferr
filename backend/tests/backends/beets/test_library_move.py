@@ -184,6 +184,7 @@ def test_LIBRARY_MOVE_3_reference_workflow_paths_match_the_pattern(env: Env) -> 
         ("albumkind:soundtrack", SPLIT),
         ("default", REGULAR),
     ]
+    assert moves["final-move"].with_.get("art_in_subfolders") is True
     # Staging uses the same names, so the final move only changes the root folder.
     assert moves["to-staging"].with_["paths"] == moves["final-move"].with_["paths"]
     env.set(disctotal=2)
@@ -333,3 +334,57 @@ def test_LIBRARY_MOVE_13_undo_puts_files_and_paths_back(env: Env) -> None:
     assert undo_entry(outcome.entry.id, ctx).undone
     assert env.paths() == before
     assert all(Path(p).is_file() for p in before)
+
+
+def test_LIBRARY_MOVE_6c_beets_multidisc_art_in_subfolders_and_colliding_art_undo(
+    env: Env,
+) -> None:
+    env.set(disctotal=2)
+    with env.backend.library() as lib:
+        [album] = lib.albums()
+        items = sorted(album.items(), key=lambda i: i.track)
+        items[0].disctotal = 2
+        items[0].disc = 1
+        items[0].store()
+        items[1].disctotal = 2
+        items[1].disc = 2
+        items[1].store()
+        cover = env.folder / "cover.jpg"
+        cover.write_bytes(b"\xff\xd8\xff\xe0main-cover")
+        album.artpath = os.fsencode(str(cover))
+        album.store()
+    (env.folder / "CD1").mkdir()
+    (env.folder / "CD2").mkdir()
+    (env.folder / "CD1" / "scan.jpg").write_bytes(b"disc1-scan")
+    (env.folder / "CD2" / "scan.jpg").write_bytes(b"disc2-scan")
+    rules = [ArtifactRule(match=["*.jpg"], to="Art"), ArtifactRule(match=["*"])]
+    before = env.paths()
+    plan = env.plan(directory=None, artifacts=rules, art_in_subfolders=True)
+    assert not plan.conflicts, plan.conflicts
+    outcome = env.apply(plan)
+    assert outcome.state == "applied", outcome
+    assert outcome.entry is not None
+    dst = env.env.music / "Beatles, The" / "(1969) Abbey Road [FLAC]"
+    assert (dst / "cover.jpg").read_bytes() == b"\xff\xd8\xff\xe0main-cover"
+    assert (dst / "Disc 1" / "cover.jpg").read_bytes() == b"\xff\xd8\xff\xe0main-cover"
+    assert (dst / "Disc 2" / "cover.jpg").read_bytes() == b"\xff\xd8\xff\xe0main-cover"
+    assert (dst / "Art" / "CD1" / "scan.jpg").read_bytes() == b"disc1-scan"
+    assert (dst / "Art" / "CD2" / "scan.jpg").read_bytes() == b"disc2-scan"
+    assert not env.folder.exists()
+
+    ctx = UndoContext(
+        backend=env.backend,
+        journal=env.journal,
+        store=env.store,
+        new_id=env.new_id,
+        now=env.now,
+        emitter_for=env.emitter_for,
+    )
+    assert undo_entry(outcome.entry.id, ctx).undone
+    assert env.paths() == before
+    assert (env.folder / "cover.jpg").read_bytes() == b"\xff\xd8\xff\xe0main-cover"
+    assert (env.folder / "CD1" / "scan.jpg").read_bytes() == b"disc1-scan"
+    assert (env.folder / "CD2" / "scan.jpg").read_bytes() == b"disc2-scan"
+    assert not (dst / "Disc 1" / "cover.jpg").exists()
+    assert not (dst / "Disc 2" / "cover.jpg").exists()
+    assert not dst.exists()

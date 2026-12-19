@@ -130,6 +130,10 @@ def inverse_files(
     """
     out: list[FileEffect] = []
     changed: list[str] = []
+    # Move-backs already planned earlier in ``out``: a copy whose source was also moved
+    # later in the same ChangeSet (e.g. ``art_in_subfolders``) will find its original
+    # back at ``f.src`` by the time Pass 1 verifies it and Pass 3 removes the copy.
+    restored: dict[str, str] = {}
     for f in reversed(files):
         if f.state not in ("copied", "done"):
             continue
@@ -144,8 +148,12 @@ def inverse_files(
         both = f.mode == "copy" or f.state == "copied"
         if not both:  # moved back as it is now: the verified copy checks today's content
             size, sha = now
-            out.append(back.model_copy(update={"state": "planned", "size": size, "sha256": sha}))
-        elif (info := stat(f.src)) is not None and info[1] == f.sha256:
+            planned = back.model_copy(update={"state": "planned", "size": size, "sha256": sha})
+            out.append(planned)
+            restored[planned.dst] = sha
+        elif ((info := stat(f.src)) is not None and info[1] == f.sha256) or (
+            restored.get(f.src) == f.sha256
+        ):
             out.append(back.model_copy(update={"state": "copied"}))
         else:
             note = f"{f.src} is missing or changed; {f.dst} is the only copy"

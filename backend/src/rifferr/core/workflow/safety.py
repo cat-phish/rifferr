@@ -297,6 +297,8 @@ def _move_findings(
     names = [_artifact_rule(r) for r in (cast(list[Any], rules) if isinstance(rules, list) else [])]
     travel = ", ".join(names) or "none"
     detail = f"{verb} album files into {where}; other files that travel: {travel}"
+    if params.get("art_in_subfolders"):
+        detail += "; copies cover into track subfolders"
     out = [Finding(step_id=step_id, kind="file_move", detail=detail)]
     for plugin in sorted(ARTIFACT_PLUGINS & beets_plugins):
         out.append(
