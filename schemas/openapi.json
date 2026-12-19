@@ -670,6 +670,21 @@
         "title": "ArtistNamesOut",
         "type": "object"
       },
+      "AskBody": {
+        "additionalProperties": false,
+        "properties": {
+          "question": {
+            "maxLength": 500,
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question"
+        ],
+        "title": "AskBody",
+        "type": "object"
+      },
       "BatchChunk": {
         "additionalProperties": false,
         "properties": {
@@ -2269,6 +2284,99 @@
         "title": "ChoicePreview",
         "type": "object"
       },
+      "ChoiceQuestion": {
+        "additionalProperties": false,
+        "description": "One stored question with its answer, or the redacted error when the request\nfailed (REVIEW-ASK-3, -4, -6).",
+        "properties": {
+          "answer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer"
+          },
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "cached": {
+            "default": false,
+            "title": "Cached",
+            "type": "boolean"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "prompt_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Version"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "usage": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Usage",
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "question",
+          "at"
+        ],
+        "title": "ChoiceQuestion",
+        "type": "object"
+      },
       "ChoiceReview": {
         "additionalProperties": false,
         "description": "An album waiting in the review queue for a choice (TAGS-CHOOSE-3).",
@@ -2596,6 +2704,14 @@
           "profile": {
             "title": "Profile",
             "type": "string"
+          },
+          "questions": {
+            "description": "Questions asked about the album, newest first; filled when served, never stored in the review (REVIEW-ASK-5)",
+            "items": {
+              "$ref": "#/components/schemas/ChoiceQuestion"
+            },
+            "title": "Questions",
+            "type": "array"
           },
           "remember": {
             "anyOf": [
@@ -14156,6 +14272,89 @@
         "summary": "Suggest One",
         "tags": [
           "ai"
+        ]
+      }
+    },
+    "/api/choices/{review_id}/ask": {
+      "post": {
+        "description": "Ask the AI one question about the review's album (REVIEW-ASK-1 to -6). A provider\nfailure is stored and returned with its redacted error; nothing is cached for it.",
+        "operationId": "ask_api_choices__review_id__ask_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "review_id",
+            "required": true,
+            "schema": {
+              "title": "Review Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AskBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChoiceQuestion"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Ask",
+        "tags": [
+          "review"
         ]
       }
     },

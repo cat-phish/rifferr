@@ -490,12 +490,14 @@ def _ai_findings(step_id: str, uses: str, params: Mapping[str, Any]) -> list[Fin
         f"provider '{provider}'" if isinstance(provider, str) else "the profile's default provider"
     )
     fields = ", ".join(sent) if sent else "no album fields"
+    # A reviewer's question goes out with the same album data (REVIEW-ASK-2)
+    asks = "" if uses == "ai.tag" else ", and with questions reviewers ask about the album"
     findings = [
         Finding(
             step_id=step_id,
             kind="ai_request",
-            detail=f"sends album data ({fields}) to {where}; it leaves this machine unless "
-            "the provider's host is local",
+            detail=f"sends album data ({fields}) to {where}{asks}; it leaves this machine "
+            "unless the provider's host is local",
         )
     ]
     # ``tracks.path`` sends every track's path (AI-SUGGEST-17)

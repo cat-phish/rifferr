@@ -1,5 +1,5 @@
 # F-REVIEW-ASK: Ask a question on a choice review
-Status: Approved
+Status: Implemented
 Milestone: M5
 
 ## Context
@@ -84,10 +84,10 @@ Resolved by the author, 2026-12-18: a question box per album row on group cards,
 500 characters per question, and retain the latest 10 Q&As per review (REVIEW-ASK-1, -5).
 
 ## Tasks
-- [ ] Implement the registered task, validated text output and shared context/preview;
+- [x] Implement the registered task, validated text output and shared context/preview;
   test exactly what is sent, including track context, safety report and absence of history.
-- [ ] Implement waiting-review-only API and Q&A storage, cleanup on all decisions and
+- [x] Implement waiting-review-only API and Q&A storage, cleanup on all decisions and
   stale-response protection; test cache hits, usage, redacted errors and reload.
-- [ ] Add the question UI with the agreed group placement and limits, test visibility,
+- [x] Add the question UI with the agreed group placement and limits, test visibility,
   separate Ask AI and Custom controls, plain-text output and unchanged review/lane state.
-- [ ] Regenerate API schemas and TS client; Playwright test asking and deciding a review.
+- [x] Regenerate API schemas and TS client; Playwright test asking and deciding a review.

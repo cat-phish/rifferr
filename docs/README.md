@@ -18,6 +18,9 @@ human review.
   An AI suggestion step can also send a track field, for example `tracks.artist` in
   `with.ai.context`. The AI then gets the track artists of a compilation whose album
   artist is "Various Artists": the 20 that are on the most tracks, then "and N more".
+  On a choice card with AI, **Ask a question** sends one question about that album, with
+  the same album data as Ask AI, and shows a plain-text answer with its token use. The
+  answer never changes the card. The last 10 answers stay on the card until it is decided.
 - Album review cards have a small player, so you can listen before you decide. Files
   the browser can't play are converted to MP3 by `ffmpeg` on the server (at most 2 at
   once per profile). Without `ffmpeg` on `PATH` those tracks are skipped. The Docker image

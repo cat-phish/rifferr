@@ -56,6 +56,37 @@ def _values(value: Any) -> str:
     return str(value)
 
 
+def album_parts(inp: ChoiceSuggestInput) -> list[str]:
+    """The album data a request about one review sends (AI-SUGGEST-2), shared with
+    ``review.ask`` (REVIEW-ASK-2)."""
+    parts = [f"Album: {inp.album}"]
+    if inp.message:
+        parts.append(f"Question: {inp.message}")
+    fields = {**inp.context, **inp.shown}
+    if inp.rank_by and inp.rank_by not in fields:
+        fields[inp.rank_by] = list(inp.rank_values)
+    if fields:
+        parts.append("Album data:\n" + "\n".join(f"- {k}: {_values(v)}" for k, v in fields.items()))
+    if inp.remembered:  # CHOICE-MEMORY-8a
+        earlier = ", ".join(f"{k} {v}" for k, v in inp.remembered.items())
+        parts.append(
+            f"The person's earlier choices for albums with the same "
+            f"{inp.remembered_by or 'value'}: {earlier}"
+        )
+    if inp.options:
+        offered = []
+        for o in inp.options:
+            note = f" (matches {o.matched} of the album's {inp.rank_by})" if o.matched else ""
+            desc = f": {o.description}" if o.description else ""
+            offered.append(f"- {o.label}{note}{desc}")
+        parts.append("Options the rules offer for this album:\n" + "\n".join(offered))
+    others = [r for r in inp.rules if r.label not in {o.label for o in inp.options}]
+    if others:
+        listed = [f"- {r.label}" + (f": {r.description}" if r.description else "") for r in others]
+        parts.append("Other known labels:\n" + "\n".join(listed))
+    return parts
+
+
 class ChoiceSuggestTask:
     id = SUGGEST_TASK
     prompt_version = 1
@@ -84,35 +115,7 @@ class ChoiceSuggestTask:
         guidance = ctx.files.get(GUIDANCE)
         if guidance:
             system += "\n\nThe person's notes:\n" + guidance.strip()
-        parts = [f"Album: {inp.album}"]
-        if inp.message:
-            parts.append(f"Question: {inp.message}")
-        fields = {**inp.context, **inp.shown}
-        if inp.rank_by and inp.rank_by not in fields:
-            fields[inp.rank_by] = list(inp.rank_values)
-        if fields:
-            parts.append(
-                "Album data:\n" + "\n".join(f"- {k}: {_values(v)}" for k, v in fields.items())
-            )
-        if inp.remembered:  # CHOICE-MEMORY-8a
-            earlier = ", ".join(f"{k} {v}" for k, v in inp.remembered.items())
-            parts.append(
-                f"The person's earlier choices for albums with the same "
-                f"{inp.remembered_by or 'value'}: {earlier}"
-            )
-        if inp.options:
-            offered = []
-            for o in inp.options:
-                note = f" (matches {o.matched} of the album's {inp.rank_by})" if o.matched else ""
-                desc = f": {o.description}" if o.description else ""
-                offered.append(f"- {o.label}{note}{desc}")
-            parts.append("Options the rules offer for this album:\n" + "\n".join(offered))
-        others = [r for r in inp.rules if r.label not in {o.label for o in inp.options}]
-        if others:
-            listed = [
-                f"- {r.label}" + (f": {r.description}" if r.description else "") for r in others
-            ]
-            parts.append("Other known labels:\n" + "\n".join(listed))
+        parts = album_parts(inp)
         parts.append(
             f"Answer with at most {inp.max_suggestions} suggestions as JSON: "
             + json.dumps({"suggestions": [{"choice": "…", "confidence": 0.8, "rationale": "…"}]})

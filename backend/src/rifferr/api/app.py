@@ -39,6 +39,7 @@ from rifferr.api.routes import (
     pipeline,
     profiles,
     review,
+    review_ask,
     rules,
     runs,
     scripts,
@@ -296,6 +297,7 @@ def create_api(settings: ApiSettings | None = None) -> FastAPI:
     app.include_router(scripts.router)
     app.include_router(library.router)
     app.include_router(review.router)
+    app.include_router(review_ask.router)  # F-REVIEW-ASK
     app.include_router(triggers.router)
     app.include_router(hooks.router)
     app.include_router(dashboard.router)

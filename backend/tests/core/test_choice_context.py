@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
-from rifferr.core.choices import ContextField, ai_context, track_values
+from rifferr.core.ai_context import ContextField, ai_context, track_values
 from rifferr.core.snapshot import AlbumSnapshot, ItemSnapshot
 from rifferr.core.workflow import load_workflow, validate
 from rifferr.steps.registry import load_step_types

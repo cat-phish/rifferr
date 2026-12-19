@@ -240,7 +240,7 @@ frontend, Docker image with PUID/PGID).
 - [x] F-REVIEW-AUDIO: Drafted 2026-12-15, Approved 2026-12-15, Implemented 2026-12-15 (play an album's tracks on its review card). Reopened and approved 2026-12-18 (B-228, expandable track list). Implemented again 2026-12-19 (track list; pause lets go of the stream, B-230).
 - [x] F-SEARCH-LINKS: Reopened and approved 2026-12-18 (B-237, shared search name). Implemented again 2026-12-18: choice cards, Settings, cover queries and the cover picker.
 - [x] S-TAGS-CHOOSE: Reopened and approved 2026-12-18 (B-234, B-231, B-235, fallback learning, Custom fields and year). Implemented again 2026-12-19.
-- [ ] F-REVIEW-ASK: drafted and approved 2026-12-18 (B-232, M5; depends on F-AI-SUGGEST).
+- [x] F-REVIEW-ASK: drafted and approved 2026-12-18 (B-232, M5; depends on F-AI-SUGGEST). Implemented 2026-12-19.
 - [x] S-LIBRARY-MOVE (ahead of the main order): Implemented 2026-11-18. Journaled
   rename, move and copy into the library; conflicts wait in review; undo restores moved files.
 
