@@ -151,7 +151,7 @@ def test_BATCH_STEPS_20_reference_replaygain_is_a_batch_before_the_move() -> Non
     path = Path(__file__).parents[3] / "examples" / "workflows" / "main.yaml"
     workflow, _ = load_workflow(path.read_text(), str(path))
     ids = [s.id for s in workflow.steps]
-    assert ids.index("final-write") + 1 == ids.index("replaygain") == ids.index("final-move") - 1
+    assert ids.index("replaygain") + 1 == ids.index("final-write") == ids.index("final-move") - 1
     step = workflow.steps[ids.index("replaygain")]
     assert step.batch is not None
     assert step.batch.model_dump(exclude_unset=True) == {}

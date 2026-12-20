@@ -159,10 +159,11 @@ step for the albums parked there; it runs in **chunks** of at most `chunk` album
   over SSE (`batch.*` events on `/api/events`), never by polling.
 
 ### Reference workflow
-- BATCH-STEPS-20: In `examples/workflows/main.yaml`, `replaygain` MUST move after
-  `final-write` and before `final-move` (the album is still in staging) and set `batch: {}`.
-  All manual edits then come before the batch, and the move review follows it.
-  `docs/coverage.md` MUST say so.
+- BATCH-STEPS-20: In `examples/workflows/main.yaml`, `replaygain` MUST sit immediately before
+  `final-write` (followed directly by `final-move`, while the album is still in staging) and
+  set `batch: {}` (amended 2026-12-19, author: placing `replaygain` between `final-write` and
+  `final-move` caused send-backs from `final-move` to `final-write` to cross a non-undoable
+  command and re-queue ReplayGain). `docs/coverage.md` MUST say so.
 
 ## Interfaces
 ```yaml

@@ -4,6 +4,7 @@
 > the author can write the public root `CHANGELOG.md` in their own voice.
 
 ## Unreleased
+- In the example `main.yaml`, `replaygain` now runs right before `final-write` (instead of between `final-write` and `final-move`), so sending an album back from `final-move` to `final-write` no longer crosses the ReplayGain batch step or re-runs it.
 - Fixed: the Library tag grid's default album columns and the example `main.yaml` / `in-place-tidy.yaml` `final-write` / `final-move` fields now show `genres` (beets 2.x's stored multi-value genre field, which writes the file's `GENRE` / `TCON` tag) instead of the deprecated singular `genre`. `examples/scripts/listen-genre.yaml` now sets `genres` only.
 - Fixed: on `final-write` and `final-move` cards, cover search links under the album art now wrap to the cover's width instead of stretching the cover column into the album fields.
 - Fixed: in `library.move`, when an artifact rule with `to:` (such as `*.jpg` → `Art`) matches two files with the same name from different subfolders (for example `CD1/album.jpg` and `CD2/album.jpg`), they now keep their relative subfolders under `to:` (`Art/CD1/album.jpg`, `Art/CD2/album.jpg`) instead of stopping as a move conflict. Unique files still flatten into `Art/`, and genuine remaining name clashes still stop as conflicts.
