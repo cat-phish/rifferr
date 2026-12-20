@@ -49,6 +49,14 @@ choices:
       - name: Last.fm
         url: https://www.last.fm/search/albums?q={query}
 covers:
+  providers:
+    - name: coverartarchive
+    - name: local
+      settings:
+        # Match front-cover names first (avoid adopting back.jpg / cd.jpg alphabetically).
+        patterns: ["cover.*", "folder.*", "front.*"]
+    - name: itunes
+    - name: deezer
   search_links:
     - name: Google Images
       url: https://www.google.com/search?tbm=isch&q={query}

@@ -259,13 +259,14 @@ steps:
   # by default). Every such album waits in the review queue with the ranked covers, best
   # first, so each added cover is seen before it's used (author, 2026-11-22); only that
   # album's lane waits. The cover is a ChangeSet, so undo removes it.
-  # Albums that already have art skip the search: art beets' fetchart set during import,
-  # or a cover image that came in the album folder (folder.jpg, cover.jpg), which becomes
-  # the album's art here (adopt_local). Their cover is checked in the final review.
+  # Albums that already have beets art (`artpath`) skip the search; `local_counts: false`
+  # makes albums with only folder images stop here too so back covers or disc scans in the
+  # folder are never silently adopted (they still appear as local candidates to pick).
   - id: art
     uses: covers.search
     with:
       choose: review
+      local_counts: false
   # Covers larger than 1200x1200 shrink to 1200 on their longest side; the original stays
   # next to the cover as cover-hires.jpg (author, 2026-11-22). Runs on every album, so a
   # cover fetchart found during import is resized too. Journaled; undo restores the original.
