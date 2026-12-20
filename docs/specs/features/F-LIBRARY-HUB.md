@@ -163,8 +163,10 @@ only, so the folders keep the old name. A profile's folder rules usually live in
   tags.script, not library.move".
 - LIBRARY-HUB-19: When `move_with` is set with no problem, the `Set field…` and
   `Delete field…` dialogs MUST show a checkbox "Move files to match", unticked by default,
-  with a one-line hint naming the step (for example "Uses the folder rules of final-move in
-  main.yaml"). When `move_with` is set with a problem, the checkbox MUST be shown disabled
+  with a hint naming the step and saying that the move needs no second review, for example
+  "Folders move automatically, using the folder rules of final-move in main.yaml, as soon as
+  you accept the tag change." While it is ticked, the dialog's confirm button MUST read
+  "Edit and move" instead of its usual label. When `move_with` is set with a problem, the checkbox MUST be shown disabled
   with the problem as its hint. When `move_with` is not set, the checkbox MUST NOT be shown.
 - LIBRARY-HUB-20: `POST /library/bulk-edit` MUST accept `move: true` (default `false`) and
   `album_ids` (1 to 1000 beets album ids) as an alternative to `query` (give exactly one of a
@@ -177,7 +179,7 @@ only, so the folders keep the old name. A profile's folder rules usually live in
   LIBRARY-HUB-18 and refuse with `409 move_with_invalid` (the problem sentence as the message)
   when it is unset or has a problem. Otherwise the run MUST be `library.select` →
   `tags.script` (unchanged from LIBRARY-HUB-15) → a third step `id: move`, `uses:
-  library.move`, `apply: review`, `mode: move`, whose `with:` copies exactly `paths`,
+  library.move`, `apply: auto`, `mode: move`, whose `with:` copies exactly `paths`,
   `directory`, `artifacts` and `art_in_subfolders` from the named step (keys the step leaves
   out stay out, so S-LIBRARY-MOVE's defaults apply). `stamp`, `when`, `show`, `mode` and
   `apply` MUST NOT be copied: a copied `stamp` such as `{field: date_added}` would reset the
@@ -185,7 +187,14 @@ only, so the folders keep the old name. A profile's folder rules usually live in
   in a run of the named workflow: the profile's `vars`, then that workflow's declared defaults
   (PROFILE-6). The move step runs for each album after its tag ChangeSet was accepted, so it
   plans folders from the new tags; a rejected tag ChangeSet ends that album's lane before the
-  move. With `scope: item`, the whole album of each matched track is moved.
+  move. With `scope: item`, the whole album of each matched track is moved. The move is
+  automatic (author, 2026-12-20): accepting the tag change is the decision for both.
+- LIBRARY-HUB-21a (author, 2026-12-20): Because the move needs no review of its own, the run
+  MUST say clearly that it will happen. Every tag ChangeSet card from such a run, and the
+  bulk item (LIBRARY-HUB-16), MUST show the notice "Accepting also moves the album's folder
+  to match the new tags (folder rules: final-move in main.yaml)", with the step and file from
+  `ui.move_with`. After the move, the run page MUST list each moved album's old → new folder
+  (from its FileChangeSet, LIBRARY-MOVE-16), and `Undo this run` stays available.
 - LIBRARY-HUB-22: An album the run selected whose files lie outside the resolved `directory`
   MUST NOT be moved (it is never moved in from outside, as ARTIST-VARIANTS-12d). Its tag
   change still goes to review as usual. The move step MUST skip it without proposing a
@@ -194,11 +203,10 @@ only, so the folders keep the old name. A profile's folder rules usually live in
   another run of the profile (for example waiting in staging) is handled the same way: its own
   `library.move` step files it later.
 - LIBRARY-HUB-23: Moves are planned, checked and applied by S-LIBRARY-MOVE: conflicts
-  (LIBRARY-MOVE-5) become move conflicts in the review queue (LIBRARY-MOVE-5a), the move
-  review shows each old → new folder (LIBRARY-MOVE-16, -18), an old artist folder left empty
+  (LIBRARY-MOVE-5) still stop that album as a move conflict in the review queue
+  (LIBRARY-MOVE-5a) even though the step is `apply: auto`, an old artist folder left empty
   is removed (LIBRARY-MOVE-11), and `Undo this run` moves the files back before restoring the
-  tags (LIBRARY-MOVE-13 .. -15, REVIEW-QUEUE-8). A move step that proposes more than
-  `BULK_REVIEW_MIN` FileChangeSets appears as one bulk item (LIBRARY-HUB-16).
+  tags (LIBRARY-MOVE-13 .. -15, REVIEW-QUEUE-8).
 
 ## Interfaces
 - Core models (`rifferr.core.library`): `FormatCount`, `RecentAlbum`, `LibraryAttention`,
@@ -283,7 +291,9 @@ ui:
 
 The run's third step copies `paths`, `directory: "{{ vars.library }}"`, `artifacts` and
 `art_in_subfolders` from `final-move`, but not its `stamp: {field: date_added}` or `show`.
-After both tag changes are accepted, the move review shows each folder change, for example
+Both tag cards in the review queue carry the notice "Accepting also moves the album's folder
+to match the new tags (folder rules: final-move in main.yaml)". Accepting a card moves that
+album at once, and the run page then lists the folder change, for example
 `/music/library/Culture Shock/Some Album (1986) [FLAC]` →
 `/music/library/Culture Shock (2)/Some Album (1986) [FLAC]`.
 
@@ -319,17 +329,18 @@ ui:
 - Editing `ui.library_commands` from the UI (configured in `profile.yaml` and trusted via UI).
 - Editing `ui.move_with` from the UI; it is set in `profile.yaml`.
 - Moving files from the client-side manual ChangeSet path (TAG-GRID-8): a move always goes
-  through a bulk-edit run, so it gets a run page, review and `Undo this run`.
+  through a bulk-edit run, so it gets a run page, review of the tag change and
+  `Undo this run`.
+- A preview of each album's new folder on the tag card before accepting; the card names the
+  folder rules, and the run page shows the result (author, 2026-12-20).
 - Full-text search indexing outside beets' own SQLite query engine.
 
 ## Open questions
 LIBRARY-HUB-1 .. -16: none (approved 2026-12-02; -13 .. -16 approved 2026-12-03).
 
 LIBRARY-HUB-17 .. -23 (Draft, 2026-12-20), for the author:
-1. The move step uses `apply: review` (LIBRARY-HUB-21), so a rename gets two reviews per
-   album: the tag change, then the folder move. Is that wanted, or should the move apply at
-   once (`apply: auto`) once the tag change is accepted? It stays undoable either way, but
-   with `auto` the old → new folders are not shown before files move.
+1. Settled (author, 2026-12-20): the move is automatic once the tag change is accepted, and
+   the UI says so clearly (LIBRARY-HUB-19, -21, -21a).
 2. The `move` quick action (LIBRARY-HUB-10) and the path-drift check (LIBRARY-HUB-6) still
    use the beets config's `paths:`. For the author's `main` profile those differ from
    `final-move`, so the quick action would re-file albums into the older layout. Should both
@@ -350,7 +361,8 @@ LIBRARY-HUB-17 .. -23 (Draft, 2026-12-20), for the author:
 - [x] Bulk review item + `GET /api/runs/{id}/changes` (LIBRARY-HUB-16); cross-reference in F-REVIEW-QUEUE
 - [ ] `ui.move_with` in `UiSettings` with shape validation (LIBRARY-HUB-17) + `move_with` status in `GET /library/config` (LIBRARY-HUB-18)
 - [ ] `LibraryBulkEditBody` `move` + `album_ids`; run source with the copied `library.move` step, no `stamp` (LIBRARY-HUB-20, -21); regenerate schemas & TS client
+- [ ] "Folders move automatically" notice on the tag cards and bulk item, old → new folders on the run page (LIBRARY-HUB-21a)
 - [ ] Outside-folder and in-pipeline albums skipped by the move with a logged reason, listed on the run page (LIBRARY-HUB-22)
 - [ ] `Set field…` / `Delete field…` "Move files to match" checkbox and its disabled/hidden states (LIBRARY-HUB-19, -20) + Vitest
-- [ ] Backend tests naming LIBRARY-HUB-17 .. -23; Playwright: rename two albums' album artist with the move ticked, accept both reviews, check the new folders and undo
+- [ ] Backend tests naming LIBRARY-HUB-17 .. -23; Playwright: rename two albums' album artist with the move ticked, check the notice, accept, check the new folders and undo
 - [ ] Set `ui.move_with: main.yaml#final-move` in `examples/profiles/main/profile.yaml`
