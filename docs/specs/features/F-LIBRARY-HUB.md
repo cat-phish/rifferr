@@ -1,5 +1,5 @@
 # F-LIBRARY-HUB: Library hub, fast browsing, read-only DB resilience and library actions
-Status: Implemented
+Status: Draft
 Milestone: M5
 
 ## Context
@@ -11,7 +11,8 @@ fresh `listen` profile).
 
 This spec turns `/library` into a fast, tabbed Library hub (Overview, Browse, Actions)
 without breaking existing tag-grid capabilities (F-TAG-GRID) or in-place workflows
-(F-IN-PLACE). Approved by the author (2026-12-02).
+(F-IN-PLACE). Approved by the author (2026-12-02). LIBRARY-HUB-1 .. -16 are implemented;
+LIBRARY-HUB-17 .. -23 (move files after a bulk edit) are a Draft amendment from 2026-12-20.
 
 Architecture: §4 (tag grid), §8 (LibraryBackend, read-only worker, security).
 
@@ -138,11 +139,76 @@ Batch actions on every match (asked for by the author, 2026-12-03):
   the run page offers `Undo this run` (REVIEW-QUEUE-8). Conflicted ChangeSets stay listed
   separately, as today.
 
+### Move files after a bulk edit (Draft, 2026-12-20)
+Why: renaming an artist that is already in the library (for example two different bands
+both tagged "Culture Shock", one renamed to "Culture Shock (2)") changes `albumartist` and
+`albumartist_sort`, which the folder names are built from. Today bulk edit changes the tags
+only, so the folders keep the old name. A profile's folder rules usually live in a workflow's
+`library.move` step (the author's `main.yaml` `final-move`), not in the beets config's
+`paths:`, so the move has to reuse that step's settings instead of beets' (author,
+2026-12-20: no copy of the rules in the beets config, no separate rename workflow).
+
+- LIBRARY-HUB-17: `profile.yaml` `ui.move_with` MUST accept an optional string
+  `<workflow file>#<step id>` (example: `main.yaml#final-move`), naming a `library.move` step
+  in a workflow file of the profile's `workflows/` folder. Loading the profile MUST check only
+  the shape: one `#`, a plain file name ending in `.yaml` or `.yml` (no `/`, `\` or `..`), and
+  a non-empty step id; anything else is a profile validation error. Whether the file and step
+  exist is checked when the setting is used (LIBRARY-HUB-18), because workflow files change
+  without a profile reload.
+- LIBRARY-HUB-18: `GET /api/profiles/{profile}/library/config` MUST add `move_with: {value,
+  problem} | null` (null when `ui.move_with` is not set). `problem` is null when the named
+  file loads as a valid workflow (C-WORKFLOW validation) and has a step with that id whose
+  `uses` is `library.move`; otherwise it is one plain sentence naming what is wrong, for
+  example "main.yaml has no step final-move" or "step final-move in main.yaml is
+  tags.script, not library.move".
+- LIBRARY-HUB-19: When `move_with` is set with no problem, the `Set field…` and
+  `Delete field…` dialogs MUST show a checkbox "Move files to match", unticked by default,
+  with a one-line hint naming the step (for example "Uses the folder rules of final-move in
+  main.yaml"). When `move_with` is set with a problem, the checkbox MUST be shown disabled
+  with the problem as its hint. When `move_with` is not set, the checkbox MUST NOT be shown.
+- LIBRARY-HUB-20: `POST /library/bulk-edit` MUST accept `move: true` (default `false`) and
+  `album_ids` (1 to 1000 beets album ids) as an alternative to `query` (give exactly one of a
+  non-empty `query` or `album_ids`; `422` otherwise). With `album_ids`, `library.select` MUST
+  select exactly those albums. With the checkbox ticked, the dialog MUST call bulk-edit for
+  both selections: "Select all N matching" sends `query` (as LIBRARY-HUB-15), ticked rows
+  send `album_ids`, instead of the client-side manual ChangeSet (TAG-GRID-8). With the
+  checkbox unticked, both keep today's behavior.
+- LIBRARY-HUB-21: With `move: true`, the server MUST check `ui.move_with` again as
+  LIBRARY-HUB-18 and refuse with `409 move_with_invalid` (the problem sentence as the message)
+  when it is unset or has a problem. Otherwise the run MUST be `library.select` →
+  `tags.script` (unchanged from LIBRARY-HUB-15) → a third step `id: move`, `uses:
+  library.move`, `apply: review`, `mode: move`, whose `with:` copies exactly `paths`,
+  `directory`, `artifacts` and `art_in_subfolders` from the named step (keys the step leaves
+  out stay out, so S-LIBRARY-MOVE's defaults apply). `stamp`, `when`, `show`, `mode` and
+  `apply` MUST NOT be copied: a copied `stamp` such as `{field: date_added}` would reset the
+  date an album entered the library. `{{ vars.* }}` in the copied `directory` MUST resolve as
+  in a run of the named workflow: the profile's `vars`, then that workflow's declared defaults
+  (PROFILE-6). The move step runs for each album after its tag ChangeSet was accepted, so it
+  plans folders from the new tags; a rejected tag ChangeSet ends that album's lane before the
+  move. With `scope: item`, the whole album of each matched track is moved.
+- LIBRARY-HUB-22: An album the run selected whose files lie outside the resolved `directory`
+  MUST NOT be moved (it is never moved in from outside, as ARTIST-VARIANTS-12d). Its tag
+  change still goes to review as usual. The move step MUST skip it without proposing a
+  FileChangeSet and log "<albumartist> - <album>: outside the library folder, not moved"; the
+  run page MUST list these albums under the move step. An album with an unfinished lane in
+  another run of the profile (for example waiting in staging) is handled the same way: its own
+  `library.move` step files it later.
+- LIBRARY-HUB-23: Moves are planned, checked and applied by S-LIBRARY-MOVE: conflicts
+  (LIBRARY-MOVE-5) become move conflicts in the review queue (LIBRARY-MOVE-5a), the move
+  review shows each old → new folder (LIBRARY-MOVE-16, -18), an old artist folder left empty
+  is removed (LIBRARY-MOVE-11), and `Undo this run` moves the files back before restoring the
+  tags (LIBRARY-MOVE-13 .. -15, REVIEW-QUEUE-8). A move step that proposes more than
+  `BULK_REVIEW_MIN` FileChangeSets appears as one bulk item (LIBRARY-HUB-16).
+
 ## Interfaces
 - Core models (`rifferr.core.library`): `FormatCount`, `RecentAlbum`, `LibraryAttention`,
   `LibraryStats`, `DuplicateEntry`, `DuplicateGroup`, `DuplicateScope`, `DriftedAlbum`,
   `PathDriftResult`, `PruneScanAlbum`, `PruneScanResult`.
-- Profile settings (`rifferr.core.profile`): `SavedQuery`, `LibraryCommand` on `UiSettings`.
+- Profile settings (`rifferr.core.profile`): `SavedQuery`, `LibraryCommand`, `move_with`
+  (LIBRARY-HUB-17) on `UiSettings`.
+- API models: `LibraryBulkEditBody` gains `move` and `album_ids` (LIBRARY-HUB-20);
+  `LibraryConfigOut` gains `move_with: {value, problem} | null` (LIBRARY-HUB-18).
+- Error code `409 move_with_invalid` on `POST /library/bulk-edit` (LIBRARY-HUB-21).
 - Backend protocol (`rifferr.backends.base`): `browse`, `album_art_info`, `library_stats`,
   `find_duplicates`, `preview_path_drift`, `configured_plugins`.
 - Read-only worker kinds: `library.stats`, `library.duplicates`, `library.path_drift`,
@@ -161,6 +227,7 @@ Batch actions on every match (asked for by the author, 2026-12-03):
   - `GET /library/promote-targets`
   - `POST /library/promote` (`202`)
   - `POST /library/actions/run` (`202`)
+  - `POST /library/bulk-edit` (`202`; `move`, `album_ids`, LIBRARY-HUB-20)
 - `GET /api/albums/{album_id}/art?profile=&thumb=true`
 
 ## Examples
@@ -198,6 +265,28 @@ Letter bar (LIBRARY-HUB-13), typed query `genre:metal`, default `skip_words: ["T
 | `Øystein`, `Œuvre` | `O` |
 | `Ærosmith` | `A` |
 
+Move files after a bulk edit (LIBRARY-HUB-17 .. -21). With this profile setting, ticking
+the two "Culture Shock" albums of the second band, choosing `Set field…` with
+`albumartist` = `Culture Shock (2)` and `albumartist_sort` = `Culture Shock (2)`, and ticking
+"Move files to match" sends:
+
+```yaml
+# profile.yaml
+ui:
+  move_with: main.yaml#final-move
+```
+
+```json
+{"album_ids": [412, 977], "scope": "album", "move": true,
+ "set": {"albumartist": "Culture Shock (2)", "albumartist_sort": "Culture Shock (2)"}}
+```
+
+The run's third step copies `paths`, `directory: "{{ vars.library }}"`, `artifacts` and
+`art_in_subfolders` from `final-move`, but not its `stamp: {field: date_added}` or `show`.
+After both tag changes are accepted, the move review shows each folder change, for example
+`/music/library/Culture Shock/Some Album (1986) [FLAC]` →
+`/music/library/Culture Shock (2)/Some Album (1986) [FLAC]`.
+
 ```yaml
 # profile.yaml
 ui:
@@ -218,13 +307,33 @@ ui:
   refuse `import`, `config`, and `edit`.
 - Mutating built-in `beets.command` actions require explicit `confirm: true` and respect
   `changes.protect`.
+- `ui.move_with` names only a file inside the profile's `workflows/` folder (no path
+  separators or `..`, LIBRARY-HUB-17), and only the four listed `library.move` keys are
+  copied into the bulk-edit run (LIBRARY-HUB-21). `library.move` is not a trust-gated step,
+  and the copied `paths` are beets templates evaluated by the backend as in any move step
+  (LIBRARY-MOVE-2), so the run needs no workflow trust. Destinations outside `directory`
+  stay conflicts (LIBRARY-MOVE-5), and albums outside it are never moved in
+  (LIBRARY-HUB-22).
 
 ## Non-goals
 - Editing `ui.library_commands` from the UI (configured in `profile.yaml` and trusted via UI).
+- Editing `ui.move_with` from the UI; it is set in `profile.yaml`.
+- Moving files from the client-side manual ChangeSet path (TAG-GRID-8): a move always goes
+  through a bulk-edit run, so it gets a run page, review and `Undo this run`.
 - Full-text search indexing outside beets' own SQLite query engine.
 
 ## Open questions
-None (approved 2026-12-02). LIBRARY-HUB-13 added and approved 2026-12-03. LIBRARY-HUB-14 .. -16 added and approved 2026-12-03.
+LIBRARY-HUB-1 .. -16: none (approved 2026-12-02; -13 .. -16 approved 2026-12-03).
+
+LIBRARY-HUB-17 .. -23 (Draft, 2026-12-20), for the author:
+1. The move step uses `apply: review` (LIBRARY-HUB-21), so a rename gets two reviews per
+   album: the tag change, then the folder move. Is that wanted, or should the move apply at
+   once (`apply: auto`) once the tag change is accepted? It stays undoable either way, but
+   with `auto` the old → new folders are not shown before files move.
+2. The `move` quick action (LIBRARY-HUB-10) and the path-drift check (LIBRARY-HUB-6) still
+   use the beets config's `paths:`. For the author's `main` profile those differ from
+   `final-move`, so the quick action would re-file albums into the older layout. Should both
+   also use `ui.move_with` when it is set? (Kept out of this amendment until decided.)
 
 ## Tasks
 - [x] Core models (`core/library.py`, `core/profile.py`, `engine/manual.py`)
@@ -239,3 +348,9 @@ None (approved 2026-12-02). LIBRARY-HUB-13 added and approved 2026-12-03. LIBRAR
 - [x] All-matches scope for Run workflow / script and quick actions (LIBRARY-HUB-14)
 - [x] Select all N matching + `library/bulk-edit` route (LIBRARY-HUB-15)
 - [x] Bulk review item + `GET /api/runs/{id}/changes` (LIBRARY-HUB-16); cross-reference in F-REVIEW-QUEUE
+- [ ] `ui.move_with` in `UiSettings` with shape validation (LIBRARY-HUB-17) + `move_with` status in `GET /library/config` (LIBRARY-HUB-18)
+- [ ] `LibraryBulkEditBody` `move` + `album_ids`; run source with the copied `library.move` step, no `stamp` (LIBRARY-HUB-20, -21); regenerate schemas & TS client
+- [ ] Outside-folder and in-pipeline albums skipped by the move with a logged reason, listed on the run page (LIBRARY-HUB-22)
+- [ ] `Set field…` / `Delete field…` "Move files to match" checkbox and its disabled/hidden states (LIBRARY-HUB-19, -20) + Vitest
+- [ ] Backend tests naming LIBRARY-HUB-17 .. -23; Playwright: rename two albums' album artist with the move ticked, accept both reviews, check the new folders and undo
+- [ ] Set `ui.move_with: main.yaml#final-move` in `examples/profiles/main/profile.yaml`
