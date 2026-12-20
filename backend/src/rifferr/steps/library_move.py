@@ -8,6 +8,7 @@ user code and needs no trust.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Literal, Self
 
@@ -20,6 +21,7 @@ from rifferr.core.workflow.template_fields import TEMPLATE_EXTRA
 from rifferr.engine import StepContext, StepFailure, StepResult
 from rifferr.engine.steps import FileExtras
 from rifferr.steps import variant_offers
+from rifferr.steps.variant_offers import under
 
 BEETS_PATHS = (
     "https://beets.readthedocs.io/en/stable/reference/config.html#path-format-configuration"
@@ -68,6 +70,12 @@ class LibraryMoveParams(BaseModel):
         default=False,
         description="Also copy the album's cover into each subfolder that holds tracks"
         " (LIBRARY-MOVE-6c)",
+    )
+    in_library_only: bool = Field(
+        default=False,
+        description="Leave albums outside the library folder (directory, else the library's"
+        " own folders) and albums another run still holds where they are, logged as not"
+        " moved (LIBRARY-HUB-22)",
     )
     stamp: Stamp | None = None
     show: ShowFields | None = Field(
@@ -135,10 +143,22 @@ class LibraryMoveStep:
             raise StepFailure(str(exc)) from exc
         proposed = files = conflicts = 0
         open_albums: set[str] | None = None
+        roots: list[str] = []
+        busy: Mapping[str, str] = {}
+        if params.in_library_only:
+            roots = [settings.directory] if settings.directory else []
+            roots = roots or [str(d) for d in ctx.backend.library_dirs()]
+            busy = ctx.busy_albums()
         for plan in plans:
             if ctx.cancelled:
                 break
             album = plan.album.id
+            if album in busy:
+                ctx.log(f"{plan.label}: still in another run, not moved", target=album)
+                continue
+            if roots and plan.src_dir and not any(under(plan.src_dir, r) for r in roots):
+                ctx.log(f"{plan.label}: outside the library folder, not moved", target=album)
+                continue
             if plan.conflicts:  # LIBRARY-MOVE-5: never overwrite, never merge
                 conflicts += 1
                 for line in plan.conflicts:

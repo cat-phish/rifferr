@@ -18,6 +18,7 @@ import { Link, useParams } from "react-router";
 import { api, ok } from "../api/client";
 import type { LaneOut, RunDetail, RunEvent } from "../api/types";
 import { LogView } from "../components/LogView";
+import { MovedFolders } from "../components/MovedFolders";
 import { StatusBadge } from "../components/StatusBadge";
 import { useEventStream } from "../hooks/useEventStream";
 import { useProfile } from "../hooks/useProfile";
@@ -166,6 +167,11 @@ function LiveRun({ run, onFinished }: { run: RunDetail; onFinished: () => void }
           finished={view.status === "failed" || view.status === "succeeded"}
         />
       )}
+      <MovedFolders
+        runId={run.id}
+        refresh={`${view.status}:${view.lanes.map((l) => l.state).join()}`}
+        notMoved={view.log.filter((l) => l.text.endsWith(", not moved"))}
+      />
       <LogView lines={view.log} />
     </Stack>
   );

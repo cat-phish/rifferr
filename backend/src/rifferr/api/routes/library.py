@@ -29,17 +29,19 @@ from rifferr.api.models import (
     LibraryPromoteBody,
     LibraryRemoveBody,
     ManualEdit,
+    MoveWithStatus,
     PromoteTarget,
     PruneScanBody,
     RunCreated,
     SavedQueriesBody,
     UndoBody,
 )
+from rifferr.api.move_with import MoveWith, require_move_with, resolve_move_with
 from rifferr.api.readonly import READ_ONLY_RESPONSES, ask
 from rifferr.api.routes.runs import SSE_RESPONSE
 from rifferr.api.routes.workflows import get_profile, workflow_source
 from rifferr.api.state import ServerState, State
-from rifferr.appdb import AppChangeSets, AppJournal
+from rifferr.appdb import AppChangeSets, AppJournal, AppLanes
 from rifferr.beets_config import enabled_plugins
 from rifferr.core.ids import new_ulid
 from rifferr.core.library import (
@@ -269,7 +271,12 @@ def _library_config(state: ServerState, p: Profile) -> LibraryConfigOut:
         commands_sha256=sha,
         commands_trusted=trusted,
         protect_fields=list(p.changes.protect),
+        move_with=_move_with_status(resolve_move_with(state, p)),
     )
+
+
+def _move_with_status(found: MoveWith | None) -> MoveWithStatus | None:
+    return None if found is None else MoveWithStatus(value=found.value, problem=found.problem)
 
 
 @router.get("/library/stats", response_model=LibraryStats, responses=READ_ONLY_RESPONSES)
@@ -374,17 +381,37 @@ async def library_path_drift(
     query: Annotated[str, Query(max_length=1000)] = "",
     limit: Annotated[int, Query(ge=1, le=500)] = 200,
 ) -> PathDriftResult:
-    """Preview albums whose paths differ from configured path formats (LIBRARY-HUB-6)."""
-    get_profile(state, profile)
-    result = await ask(
-        state,
-        profile,
-        "library.path_drift",
-        {"query": query, "limit": limit},
-        timeout=QUERY_TIMEOUT,
-        timeout_code="query_timeout",
+    """Preview albums whose paths differ from configured path formats (LIBRARY-HUB-6), or
+    from ``ui.move_with``'s folder rules when it is set (LIBRARY-HUB-24)."""
+    p = get_profile(state, profile)
+    payload: dict[str, JsonValue] = {"query": query, "limit": limit}
+    move_with = require_move_with(state, p) if p.ui.move_with is not None else None
+    if move_with is not None:
+        payload["in_library_only"] = True
+        payload["paths"] = move_with.settings.get("paths")
+        payload["directory"] = move_with.directory
+    result = PathDriftResult.model_validate(
+        await ask(
+            state,
+            profile,
+            "library.path_drift",
+            payload,
+            timeout=QUERY_TIMEOUT,
+            timeout_code="query_timeout",
+        )
     )
-    return PathDriftResult.model_validate(result)
+    if move_with is None:
+        return result
+    # Albums another run still holds are never moved from here either (LIBRARY-HUB-22).
+    held = AppLanes(state.db).open_in_profile(profile)
+    stay = [a for a in result.albums if a.id not in held]
+    return result.model_copy(
+        update={
+            "albums": stay,
+            "drifted": len(stay),
+            "outside": [*result.outside, *(a for a in result.albums if a.id in held)],
+        }
+    )
 
 
 @router.post("/library/prune-scan", response_model=PruneScanResult, responses=READ_ONLY_RESPONSES)
@@ -496,13 +523,10 @@ def _action_workflow(
         }
         return workflow_source("library-adopt", [step]), "library:adopt", False
     if kind == "move":
-        src = workflow_source(
-            "library-move",
-            [
-                _select_step(body.query, body),
-                {"id": "move", "uses": "library.move", "apply": "review"},
-            ],
-        )
+        move: dict[str, JsonValue] = {"id": "move", "uses": "library.move", "apply": "review"}
+        if p.ui.move_with is not None:  # LIBRARY-HUB-24: the profile's real folder rules
+            move["with"] = require_move_with(state, p).step_with()
+        src = workflow_source("library-move", [_select_step(body.query, body), move])
         return src, "library:move", False
     if kind == "prune":
         src = workflow_source(
@@ -622,10 +646,14 @@ async def run_library_action(profile: str, body: LibraryActionRunBody, state: St
     return RunCreated(id=run_id)
 
 
-def bulk_edit_source(body: LibraryBulkEditBody) -> tuple[str, dict[str, str]]:
-    """The run for a bulk Set/Delete field (LIBRARY-HUB-15): every match, then one inline
-    ``tags.script`` action, every change to review. Values travel as run-supplied vars, so
-    the executor escapes them as literal text (SEC-22)."""
+def bulk_edit_source(
+    body: LibraryBulkEditBody, move_with: MoveWith | None = None
+) -> tuple[str, dict[str, str]]:
+    """The run for a bulk Set/Delete field (LIBRARY-HUB-15): every match (or the given
+    albums, LIBRARY-HUB-20), then one inline ``tags.script`` action, every change to review.
+    Values travel as run-supplied vars, so the executor escapes them as literal text
+    (SEC-22). With ``move_with``, a third step moves each accepted album's folder at once
+    with that step's folder rules (LIBRARY-HUB-21)."""
     run_vars: dict[str, str] = {}
     action: dict[str, JsonValue]
     if body.set is not None:
@@ -645,13 +673,27 @@ def bulk_edit_source(body: LibraryBulkEditBody) -> tuple[str, dict[str, str]]:
         action["scope"] = "item"
         if body.query.strip():
             action["when"] = body.query
+    select: dict[str, JsonValue] = {"query": body.query, "all": True}
+    if body.album_ids is not None:
+        select["album_ids"] = list(body.album_ids)
+    steps: list[JsonValue] = [
+        {"id": "select", "uses": "library.select", "with": select},
+        {"id": "edit", "uses": "tags.script", "apply": "review", "with": {"actions": [action]}},
+    ]
+    if move_with is not None:
+        steps.append(
+            {
+                "id": "move",
+                "uses": "library.move",
+                "apply": "auto",
+                "with": {"mode": "move", **move_with.step_with()},
+            }
+        )
     source = workflow_source(
         "library-bulk-edit",
-        [
-            {"id": "select", "uses": "library.select", "with": {"query": body.query, "all": True}},
-            {"id": "edit", "uses": "tags.script", "apply": "review", "with": {"actions": [action]}},
-        ],
+        steps,
         vars_={name: {} for name in run_vars},
+        description=move_with.notice if move_with is not None else None,
     )
     return source, run_vars
 
@@ -663,8 +705,9 @@ def bulk_edit_source(body: LibraryBulkEditBody) -> tuple[str, dict[str, str]]:
     responses=ERROR_RESPONSES,
 )
 async def library_bulk_edit(profile: str, body: LibraryBulkEditBody, state: State) -> RunCreated:
-    """Set or delete fields on every album or item the Browse query matches, as a run whose
-    changes all go to review (LIBRARY-HUB-15)."""
+    """Set or delete fields on every album or item the Browse query matches (or on the given
+    albums), as a run whose tag changes all go to review (LIBRARY-HUB-15, -20); with
+    ``move``, accepted albums then move to match (LIBRARY-HUB-21)."""
     p = get_profile(state, profile)
     if "{{" in body.query:
         raise ApiError(400, "bad_request", "the query can't contain {{ }}")
@@ -672,7 +715,8 @@ async def library_bulk_edit(profile: str, body: LibraryBulkEditBody, state: Stat
     protected = sorted(set(fields) & set(p.changes.protect))
     if protected:
         raise ApiError(409, "protected_field", f"protected fields: {', '.join(protected)}")
-    source, run_vars = bulk_edit_source(body)
+    move_with = require_move_with(state, p) if body.move else None
+    source, run_vars = bulk_edit_source(body, move_with)
     run_id = await state.supervisor.submit_run(
         profile,
         source,

@@ -1,0 +1,16 @@
+# Folder rules for the Library bulk edit that moves files (F-LIBRARY-HUB LIBRARY-HUB-17 ..
+# -21): the e2e test points the profile's ui.move_with at final-move. The bulk-edit run
+# copies only paths, directory, artifacts and art_in_subfolders, never the stamp.
+name: hub-paths
+description: Folder rules used by the Library page's "Move files to match".
+vars:
+  library:
+    default: HUB_LIBRARY_DIR
+steps:
+  - id: final-move
+    uses: library.move
+    with:
+      directory: "{{ vars.library }}"
+      paths:
+        - { query: default, format: "$albumartist/$album/$track $title" }
+      stamp: { field: date_added }

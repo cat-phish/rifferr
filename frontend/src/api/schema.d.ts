@@ -1228,8 +1228,9 @@ export interface paths {
         put?: never;
         /**
          * Library Bulk Edit
-         * @description Set or delete fields on every album or item the Browse query matches, as a run whose
-         *     changes all go to review (LIBRARY-HUB-15).
+         * @description Set or delete fields on every album or item the Browse query matches (or on the given
+         *     albums), as a run whose tag changes all go to review (LIBRARY-HUB-15, -20); with
+         *     ``move``, accepted albums then move to match (LIBRARY-HUB-21).
          */
         post: operations["library_bulk_edit_api_profiles__profile__library_bulk_edit_post"];
         delete?: never;
@@ -1307,7 +1308,8 @@ export interface paths {
         };
         /**
          * Library Path Drift
-         * @description Preview albums whose paths differ from configured path formats (LIBRARY-HUB-6).
+         * @description Preview albums whose paths differ from configured path formats (LIBRARY-HUB-6), or
+         *     from ``ui.move_with``'s folder rules when it is set (LIBRARY-HUB-24).
          */
         get: operations["library_path_drift_api_profiles__profile__library_path_drift_get"];
         put?: never;
@@ -5154,8 +5156,19 @@ export interface components {
          *     (LIBRARY-HUB-15).
          */
         LibraryBulkEditBody: {
+            /**
+             * Album Ids
+             * @description Exactly these albums instead of a query (LIBRARY-HUB-20)
+             */
+            album_ids?: string[] | null;
             /** Delete */
             delete?: string[] | null;
+            /**
+             * Move
+             * @description Then move each accepted album's folder with ui.move_with's folder rules (LIBRARY-HUB-21)
+             * @default false
+             */
+            move: boolean;
             /**
              * Query
              * @description The Browse query
@@ -5232,6 +5245,8 @@ export interface components {
             commands_trusted: boolean;
             /** Library Commands */
             library_commands?: components["schemas"]["LibraryCommand"][];
+            /** @description ui.move_with checked now; null when not set (LIBRARY-HUB-18) */
+            move_with?: components["schemas"]["MoveWithStatus"] | null;
             /** Protect Fields */
             protect_fields?: string[];
             /** Saved Queries */
@@ -5549,6 +5564,22 @@ export interface components {
             mode: "move" | "copy";
             stamp?: components["schemas"]["Stamp"] | null;
         };
+        /**
+         * MoveWithStatus
+         * @description ``ui.move_with`` and what is wrong with it, if anything (LIBRARY-HUB-18).
+         */
+        MoveWithStatus: {
+            /**
+             * Problem
+             * @description One sentence naming what is wrong; null when usable
+             */
+            problem: string | null;
+            /**
+             * Value
+             * @description <workflow file>#<step id>, as in profile.yaml
+             */
+            value: string;
+        };
         /** NotifyTestBody */
         NotifyTestBody: {
             /**
@@ -5586,6 +5617,11 @@ export interface components {
              * @default 0
              */
             drifted: number;
+            /**
+             * Outside
+             * @description Albums outside the library folder (or still in another run): listed, never moved (LIBRARY-HUB-24)
+             */
+            outside?: components["schemas"]["DriftedAlbum"][];
             /**
              * Truncated
              * @default false
@@ -6232,6 +6268,11 @@ export interface components {
              */
             kind: "changeset" | "gate" | "import" | "cleanup" | "cover" | "move" | "prune" | "choice" | "bulk";
             move_conflict?: components["schemas"]["MoveConflict"] | null;
+            /**
+             * Notice
+             * @description What accepting also does, for a Library-page run that says so: its workflow description (LIBRARY-HUB-21a)
+             */
+            notice?: string | null;
             /** Profile */
             profile: string;
             prune_decision?: components["schemas"]["PruneDecision"] | null;

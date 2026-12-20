@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -28,6 +29,7 @@ from rifferr.core.library import (
     PathDriftResult,
     RecentAlbum,
 )
+from rifferr.core.moves import PathFormat
 
 _ID_CHUNK = 500
 
@@ -314,15 +316,29 @@ def _item_duplicates(items: list[Item], limit: int) -> list[DuplicateGroup]:
     return out
 
 
-def preview_path_drift(lib: Library, *, parts: list[str], limit: int) -> PathDriftResult:
+def preview_path_drift(
+    lib: Library,
+    *,
+    parts: list[str],
+    limit: int,
+    formats: Sequence[PathFormat] | None = None,
+    directory: Path | None = None,
+    in_library_only: bool = False,
+) -> PathDriftResult:
     """Compare each album's current item paths with beets' ``item.destination()`` without
-    moving or writing anything (LIBRARY-HUB-6)."""
+    moving or writing anything (LIBRARY-HUB-6). ``formats`` / ``directory`` replace beets'
+    ``paths:`` / ``directory`` as in a ``library.move`` step; with ``in_library_only``,
+    albums outside that folder go in ``outside`` (LIBRARY-HUB-24)."""
     try:
         albums = list(lib.albums(parts))
     except dbcore.InvalidQueryError as exc:
         raise QueryError(str(exc)) from exc
     music_dir = os.fsdecode(lib.directory)
+    basedir = os.fsencode(str(directory)) if directory is not None else lib.directory
+    root = os.path.normpath(os.fsdecode(basedir))
+    pairs = [(f.query, f.format) for f in formats] if formats else None
     drifted: list[DriftedAlbum] = []
+    outside: list[DriftedAlbum] = []
     truncated = False
     for album in albums:
         items = list(album.items())
@@ -336,29 +352,41 @@ def preview_path_drift(lib: Library, *, parts: list[str], limit: int) -> PathDri
             cur = os.path.normpath(
                 raw_cur if os.path.isabs(raw_cur) else os.path.join(music_dir, raw_cur)
             )
-            exp = os.path.normpath(os.fsdecode(item.destination()))
+            try:
+                dest = item.destination(basedir=basedir, path_formats=pairs)
+            except Exception as exc:  # a broken template or query in the rules
+                raise QueryError(f"path format for {raw_cur}: {exc}") from exc
+            exp = os.path.normpath(os.fsdecode(dest))
             if cur != exp:
                 diff += 1
                 if first_cur is None:
-                    first_cur = os.path.dirname(cur)
-                    first_exp = os.path.dirname(exp)
-        if diff > 0:
+                    first_cur, first_exp = os.path.dirname(cur), os.path.dirname(exp)
+        here = os.path.dirname(
+            os.path.normpath(os.path.join(music_dir, os.fsdecode(items[0].path)))
+        )
+        aid = int(album.id) if album.id is not None else 0
+        found = DriftedAlbum(
+            id=f"{ALBUM_PREFIX}{aid}",
+            label=_album_label(
+                album.get("albumartist"), album.get("album"), f"{ALBUM_PREFIX}{aid}"
+            ),
+            current_dir=first_cur or here,
+            expected_dir=first_exp or here,
+            item_count=len(items),
+            drifted_files=diff,
+        )
+        if in_library_only and os.path.commonpath([root, here]) != root:
+            if len(outside) < limit:
+                outside.append(found)
+        elif diff > 0:
             if len(drifted) >= limit:
                 truncated = True
                 break
-            aid = int(album.id) if album.id is not None else 0
-            drifted.append(
-                DriftedAlbum(
-                    id=f"{ALBUM_PREFIX}{aid}",
-                    label=_album_label(
-                        album.get("albumartist"), album.get("album"), f"{ALBUM_PREFIX}{aid}"
-                    ),
-                    current_dir=first_cur or "",
-                    expected_dir=first_exp or "",
-                    item_count=len(items),
-                    drifted_files=diff,
-                )
-            )
+            drifted.append(found)
     return PathDriftResult(
-        checked=len(albums), drifted=len(drifted), truncated=truncated, albums=drifted
+        checked=len(albums),
+        drifted=len(drifted),
+        truncated=truncated,
+        albums=drifted,
+        outside=outside,
     )

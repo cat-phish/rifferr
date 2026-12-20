@@ -85,7 +85,7 @@ A row gets a link once its spec file exists. Build order: [docs/roadmap.md](../r
 | [F-IMPORT-EXTRAS](features/F-IMPORT-EXTRAS.md) | Import matches with files the release doesn't list | 2a, 8 | M5 | Implemented |
 | [F-IN-PLACE](features/F-IN-PLACE.md) | Run workflows on albums already in the library | 2, 8 | M5 | Implemented |
 | [F-LANE-RETRY](features/F-LANE-RETRY.md) | Show where a failed album is and retry it from the failed step | 2, 2a | M5 | Implemented |
-| [F-LIBRARY-HUB](features/F-LIBRARY-HUB.md) | Library hub, fast browsing, read-only DB resilience and library actions | 4, 8 | M5 | Draft |
+| [F-LIBRARY-HUB](features/F-LIBRARY-HUB.md) | Library hub, fast browsing, read-only DB resilience and library actions | 4, 8 | M5 | Implemented |
 | [F-PACKAGING](features/F-PACKAGING.md) | PyPI package with the frontend, Docker image | 8, 10 | M5 | Approved |
 | [F-REVIEW-AUDIO](features/F-REVIEW-AUDIO.md) | Play an album's tracks on its review card | 2a, 8 | M5 | Implemented |
 | [F-REVIEW-CONTEXT](features/F-REVIEW-CONTEXT.md) | Show why a ChangeSet was proposed and which album it affects | 2, 4 | M5 | Implemented |

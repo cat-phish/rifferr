@@ -29,6 +29,13 @@ class SelectParams(BaseModel):
         f"default {DEFAULT_LIMIT}",
     )
     all_: bool = Field(default=False, alias="all", description="Take every match (no limit)")
+    album_ids: list[str] | None = Field(
+        default=None,
+        min_length=1,
+        max_length=MAX_LIMIT,
+        description="Only these albums (backend album ids), e.g. the rows ticked on the "
+        "Library page (LIBRARY-HUB-20)",
+    )
     skip_seen: bool = Field(
         default=False,
         description="Skip albums an earlier run of this workflow already had, whatever "
@@ -78,7 +85,8 @@ class LibrarySelectStep:
             raise StepFailure(str(exc)) from None
         # Only the batch gets snapshots (a whole library's take minutes); the counts
         # and sort read the backend's own fields (C-BACKEND BACKEND-5).
-        base = Selection(query=params.query)
+        ids = tuple(params.album_ids) if params.album_ids is not None else None
+        base = Selection(query=params.query, ids=ids)
         busy = ctx.busy_albums()
         seen = ctx.seen_albums() if params.skip_seen else set[str]()
         matched = ctx.backend.count(base)

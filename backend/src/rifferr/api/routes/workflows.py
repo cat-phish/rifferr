@@ -89,10 +89,16 @@ class Checked:
 
 
 def workflow_source(
-    name: str, steps: list[JsonValue], *, vars_: dict[str, JsonValue] | None = None
+    name: str,
+    steps: list[JsonValue],
+    *,
+    vars_: dict[str, JsonValue] | None = None,
+    description: str | None = None,
 ) -> str:
     """YAML for a workflow the app builds itself. The dumper quotes, so no value can break out."""
     doc: dict[str, JsonValue] = {"name": name, "steps": steps}
+    if description:
+        doc["description"] = description
     if vars_:
         doc["vars"] = vars_
     out = StringIO()

@@ -7,6 +7,7 @@ Current values come from the profile's read-only worker (WORKER-11).
 
 from __future__ import annotations
 
+import contextlib
 import json
 from typing import Annotated, Any
 
@@ -83,6 +84,8 @@ from rifferr.core.imports import ImportDecision
 from rifferr.core.moves import MoveConflict
 from rifferr.core.profile import Profile
 from rifferr.core.review import ReviewGate
+from rifferr.core.workflow.errors import WorkflowLoadError
+from rifferr.core.workflow.loader import load_workflow
 from rifferr.engine.changesets import StoredChangeSet, TrackList
 from rifferr.engine.choices import ChoiceDecisionError
 from rifferr.search_names import profile_patterns, with_search_query
@@ -124,6 +127,20 @@ async def review_queue(
     def workflow(run_id: str) -> str | None:
         job = job_of(run_id)
         return job.workflow if job is not None else None
+
+    notices: dict[str, str | None] = {}
+
+    def notice(run_id: str) -> str | None:
+        """A Library-page run's description: what accepting also does (LIBRARY-HUB-21a)."""
+        if run_id not in notices:
+            job = job_of(run_id)
+            text = job.payload.get("source") if job is not None else None
+            found = None
+            if isinstance(text, str) and (workflow(run_id) or "").startswith(LIBRARY_RUN_PREFIXES):
+                with contextlib.suppress(WorkflowLoadError):
+                    found = load_workflow(text)[0].description
+            notices[run_id] = found
+        return notices[run_id]
 
     backs: dict[str, dict[str, tuple[str, str]]] = {}
 
@@ -172,6 +189,7 @@ async def review_queue(
                 step_id=step_id,
                 created_at=first.created_at,
                 bulk=bulk_review(run_id, step_id, [m.changeset for m in members]),
+                notice=notice(run_id),
             )
         )
     for stored in waiting:
@@ -191,6 +209,7 @@ async def review_queue(
                 created_at=cs.created_at,
                 changeset=cs,
                 state=stored.state,
+                notice=notice(cs.run_id),
                 back_to=to[0] if to else None,
                 back_album=to[1] if to else None,
             )

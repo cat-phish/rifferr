@@ -6910,6 +6910,23 @@
         "additionalProperties": false,
         "description": "Set or delete fields on every match of a Browse query, as a reviewed run\n(LIBRARY-HUB-15).",
         "properties": {
+          "album_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 1000,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Exactly these albums instead of a query (LIBRARY-HUB-20)",
+            "title": "Album Ids"
+          },
           "delete": {
             "anyOf": [
               {
@@ -6925,6 +6942,12 @@
               }
             ],
             "title": "Delete"
+          },
+          "move": {
+            "default": false,
+            "description": "Then move each accepted album's folder with ui.move_with's folder rules (LIBRARY-HUB-21)",
+            "title": "Move",
+            "type": "boolean"
           },
           "query": {
             "default": "",
@@ -7069,6 +7092,17 @@
             },
             "title": "Library Commands",
             "type": "array"
+          },
+          "move_with": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MoveWithStatus"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ui.move_with checked now; null when not set (LIBRARY-HUB-18)"
           },
           "protect_fields": {
             "items": {
@@ -7707,6 +7741,35 @@
         "title": "MoveSettings",
         "type": "object"
       },
+      "MoveWithStatus": {
+        "additionalProperties": false,
+        "description": "``ui.move_with`` and what is wrong with it, if anything (LIBRARY-HUB-18).",
+        "properties": {
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "One sentence naming what is wrong; null when usable",
+            "title": "Problem"
+          },
+          "value": {
+            "description": "<workflow file>#<step id>, as in profile.yaml",
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "problem"
+        ],
+        "title": "MoveWithStatus",
+        "type": "object"
+      },
       "NotifyTestBody": {
         "additionalProperties": false,
         "properties": {
@@ -7773,6 +7836,14 @@
             "default": 0,
             "title": "Drifted",
             "type": "integer"
+          },
+          "outside": {
+            "description": "Albums outside the library folder (or still in another run): listed, never moved (LIBRARY-HUB-24)",
+            "items": {
+              "$ref": "#/components/schemas/DriftedAlbum"
+            },
+            "title": "Outside",
+            "type": "array"
           },
           "truncated": {
             "default": false,
@@ -9359,6 +9430,18 @@
                 "type": "null"
               }
             ]
+          },
+          "notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What accepting also does, for a Library-page run that says so: its workflow description (LIBRARY-HUB-21a)",
+            "title": "Notice"
           },
           "profile": {
             "title": "Profile",
@@ -18302,7 +18385,7 @@
     },
     "/api/profiles/{profile}/library/bulk-edit": {
       "post": {
-        "description": "Set or delete fields on every album or item the Browse query matches, as a run whose\nchanges all go to review (LIBRARY-HUB-15).",
+        "description": "Set or delete fields on every album or item the Browse query matches (or on the given\nalbums), as a run whose tag changes all go to review (LIBRARY-HUB-15, -20); with\n``move``, accepted albums then move to match (LIBRARY-HUB-21).",
         "operationId": "library_bulk_edit_api_profiles__profile__library_bulk_edit_post",
         "parameters": [
           {
@@ -18677,7 +18760,7 @@
     },
     "/api/profiles/{profile}/library/path-drift": {
       "get": {
-        "description": "Preview albums whose paths differ from configured path formats (LIBRARY-HUB-6).",
+        "description": "Preview albums whose paths differ from configured path formats (LIBRARY-HUB-6), or\nfrom ``ui.move_with``'s folder rules when it is set (LIBRARY-HUB-24).",
         "operationId": "library_path_drift_api_profiles__profile__library_path_drift_get",
         "parameters": [
           {

@@ -580,6 +580,11 @@ class QueueItem(_Model):
     move_conflict: MoveConflict | None = None
     prune_decision: PruneDecision | None = None
     bulk: BulkReview | None = None
+    notice: str | None = Field(
+        default=None,
+        description="What accepting also does, for a Library-page run that says so: its"
+        " workflow description (LIBRARY-HUB-21a)",
+    )
     busy: bool = Field(
         default=False,
         description="A decision job holds it; it isn't waiting any more (REVIEW-QUEUE-19)",
@@ -1050,6 +1055,13 @@ class CoverDecided(_Model):
 # -- Library Hub (F-LIBRARY-HUB) ------------------------------------------------------
 
 
+class MoveWithStatus(_Model):
+    """``ui.move_with`` and what is wrong with it, if anything (LIBRARY-HUB-18)."""
+
+    value: str = Field(description="<workflow file>#<step id>, as in profile.yaml")
+    problem: str | None = Field(description="One sentence naming what is wrong; null when usable")
+
+
 class LibraryConfigOut(_Model):
     """Saved queries, custom beet commands (with trust status), and protected fields
     for a profile (LIBRARY-HUB-11)."""
@@ -1059,6 +1071,9 @@ class LibraryConfigOut(_Model):
     commands_sha256: str = ""
     commands_trusted: bool = True
     protect_fields: list[str] = Field(default_factory=list[str])
+    move_with: MoveWithStatus | None = Field(
+        default=None, description="ui.move_with checked now; null when not set (LIBRARY-HUB-18)"
+    )
 
 
 class SavedQueriesBody(_Model):
@@ -1120,11 +1135,22 @@ class LibraryBulkEditBody(_Model):
     (LIBRARY-HUB-15)."""
 
     query: str = Field(default="", max_length=2000, description="The Browse query")
+    album_ids: list[str] | None = Field(
+        default=None,
+        min_length=1,
+        max_length=1000,
+        description="Exactly these albums instead of a query (LIBRARY-HUB-20)",
+    )
     scope: Literal["album", "item"] = "album"
     set: dict[FieldName, str | list[str]] | None = Field(
         default=None, max_length=50, description="Field -> literal value (a list for lists)"
     )
     delete: list[FieldName] | None = Field(default=None, min_length=1, max_length=50)
+    move: bool = Field(
+        default=False,
+        description="Then move each accepted album's folder with ui.move_with's folder rules"
+        " (LIBRARY-HUB-21)",
+    )
 
     @model_validator(mode="after")
     def _one_kind(self) -> Self:
@@ -1132,6 +1158,8 @@ class LibraryBulkEditBody(_Model):
             raise ValueError("give exactly one of set or delete")
         if self.set is not None and not self.set:
             raise ValueError("set needs at least one field")
+        if self.album_ids is not None and self.query.strip():
+            raise ValueError("give either query or album_ids, not both")
         return self
 
 

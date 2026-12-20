@@ -272,8 +272,19 @@ class LibraryBackend(Protocol):
         settings when None; S-LIBRARY-EDITIONS LIBRARY-EDITIONS-7)."""
         ...
 
-    def preview_path_drift(self, *, query: str = "", limit: int = 200) -> PathDriftResult:
-        """Albums whose current item paths differ from configured destinations (LIBRARY-HUB-6)."""
+    def preview_path_drift(
+        self,
+        *,
+        query: str = "",
+        limit: int = 200,
+        formats: Sequence[PathFormat] | None = None,
+        directory: Path | None = None,
+        in_library_only: bool = False,
+    ) -> PathDriftResult:
+        """Albums whose current item paths differ from configured destinations (LIBRARY-HUB-6).
+        ``formats`` / ``directory`` replace the backend's own, as in ``plan_moves``; with
+        ``in_library_only``, albums outside ``directory`` (or the library's folder) are
+        listed in ``outside`` instead (LIBRARY-HUB-24)."""
         ...
 
     def configured_plugins(self) -> list[str]:

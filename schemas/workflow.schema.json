@@ -2383,6 +2383,12 @@
           "description": "Destination root instead of beets' directory",
           "title": "Directory"
         },
+        "in_library_only": {
+          "default": false,
+          "description": "Leave albums outside the library folder (directory, else the library's own folders) and albums another run still holds where they are, logged as not moved (LIBRARY-HUB-22)",
+          "title": "In Library Only",
+          "type": "boolean"
+        },
         "mode": {
           "default": "move",
           "enum": [
@@ -2559,6 +2565,24 @@
     "With_library_select": {
       "additionalProperties": false,
       "properties": {
+        "album_ids": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 10000,
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Only these albums (backend album ids), e.g. the rows ticked on the Library page (LIBRARY-HUB-20)",
+          "title": "Album Ids"
+        },
         "all": {
           "default": false,
           "description": "Take every match (no limit)",

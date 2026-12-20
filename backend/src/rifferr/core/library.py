@@ -115,6 +115,11 @@ class PathDriftResult(BaseModel):
     drifted: int = 0
     truncated: bool = False
     albums: list[DriftedAlbum] = Field(default_factory=list[DriftedAlbum])
+    outside: list[DriftedAlbum] = Field(
+        default_factory=list[DriftedAlbum],
+        description="Albums outside the library folder (or still in another run): listed, "
+        "never moved (LIBRARY-HUB-24)",
+    )
 
 
 class PruneScanAlbum(BaseModel):

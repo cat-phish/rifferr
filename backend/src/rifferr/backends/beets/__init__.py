@@ -410,14 +410,29 @@ class BeetsBackend:
                 lib, by=by, parts=parts, limit=limit, loose=loose or LooseMatch()
             )
 
-    def preview_path_drift(self, *, query: str = "", limit: int = 200) -> PathDriftResult:
+    def preview_path_drift(
+        self,
+        *,
+        query: str = "",
+        limit: int = 200,
+        formats: Sequence[PathFormat] | None = None,
+        directory: Path | None = None,
+        in_library_only: bool = False,
+    ) -> PathDriftResult:
         parts = split_words(query)
         if self._empty_readonly():
             if parts:
                 parse_parts(parts, Album)
             return PathDriftResult()
         with self.library() as lib:
-            return library_ops.preview_path_drift(lib, parts=parts, limit=limit)
+            return library_ops.preview_path_drift(
+                lib,
+                parts=parts,
+                limit=limit,
+                formats=formats,
+                directory=directory,
+                in_library_only=in_library_only,
+            )
 
     @staticmethod
     def _is_plain_all_albums(selection: Selection) -> bool:

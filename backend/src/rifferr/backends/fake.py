@@ -641,10 +641,21 @@ class FakeBackend:
         ]
         return out[:limit]
 
-    def preview_path_drift(self, *, query: str = "", limit: int = 200) -> PathDriftResult:
+    def preview_path_drift(
+        self,
+        *,
+        query: str = "",
+        limit: int = 200,
+        formats: Sequence[PathFormat] | None = None,
+        directory: Path | None = None,
+        in_library_only: bool = False,
+    ) -> PathDriftResult:
         self._need("query")
         albums = self.query(Selection(query=query, scope="album"))
+        root = posixpath.normpath(str(directory)) if directory is not None else self.directory
+        chosen = list(formats) if formats else self.path_formats
         drifted: list[DriftedAlbum] = []
+        outside: list[DriftedAlbum] = []
         truncated = False
         for album in albums:
             if not album.items:
@@ -653,30 +664,35 @@ class FakeBackend:
             expected_dirs: list[str] = []
             for item in album.items:
                 env = {**album.fields, **item.fields}
-                fmt = _pick_format(self.path_formats, env)
-                rel = render_template(fmt, env)
+                rel = render_template(_pick_format(chosen, env), env)
                 ext = posixpath.splitext(item.path)[1]
-                dest = posixpath.normpath(posixpath.join(self.directory, rel + ext))
+                dest = posixpath.normpath(posixpath.join(root, rel + ext))
                 if dest != item.path:
                     diff += 1
                 expected_dirs.append(posixpath.dirname(dest))
-            if diff > 0:
+            cur = album.path or posixpath.dirname(album.items[0].path)
+            found = DriftedAlbum(
+                id=album.id,
+                label=label(album),
+                current_dir=cur,
+                expected_dir=expected_dirs[0],
+                item_count=len(album.items),
+                drifted_files=diff,
+            )
+            if in_library_only and not (cur + "/").startswith(root.rstrip("/") + "/"):
+                if len(outside) < limit:
+                    outside.append(found)
+            elif diff > 0:
                 if len(drifted) >= limit:
                     truncated = True
                     break
-                cur = album.path or posixpath.dirname(album.items[0].path)
-                drifted.append(
-                    DriftedAlbum(
-                        id=album.id,
-                        label=label(album),
-                        current_dir=cur,
-                        expected_dir=expected_dirs[0],
-                        item_count=len(album.items),
-                        drifted_files=diff,
-                    )
-                )
+                drifted.append(found)
         return PathDriftResult(
-            checked=len(albums), drifted=len(drifted), truncated=truncated, albums=drifted
+            checked=len(albums),
+            drifted=len(drifted),
+            truncated=truncated,
+            albums=drifted,
+            outside=outside,
         )
 
     def matches(self, condition: str, target: ItemSnapshot | AlbumSnapshot) -> bool:

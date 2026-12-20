@@ -288,6 +288,26 @@ class UiSettings(BaseModel):
         default_factory=list[LibraryCommand],
         description="Custom beet commands surfaced on the Library Actions tab; require trust",
     )
+    move_with: str | None = Field(
+        default=None,
+        description="<workflow file>#<step id> of a library.move step in this profile's "
+        "workflows/ folder whose folder rules bulk edits and the Out-of-place paths check "
+        "use, e.g. main.yaml#final-move (LIBRARY-HUB-17)",
+    )
+
+    @field_validator("move_with")
+    @classmethod
+    def _move_with_shape(cls, value: str | None) -> str | None:
+        # Only the shape here: the file and step are checked when used (LIBRARY-HUB-18).
+        if value is not None and (not MOVE_WITH_PATTERN.fullmatch(value) or ".." in value):
+            raise ValueError(
+                "move_with must be <workflow file>#<step id>, a plain .yaml or .yml file name "
+                "in the profile's workflows/ folder, e.g. main.yaml#final-move"
+            )
+        return value
+
+
+MOVE_WITH_PATTERN: Final = re.compile(r"[^/\\#]+\.ya?ml#[^#]+")
 
 
 VarName = Annotated[str, Field(pattern=VAR_NAME_PATTERN)]

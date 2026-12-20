@@ -67,6 +67,7 @@ import {
   toRequest,
   withEdit,
 } from "../lib/grid";
+import { moveWithRules } from "../lib/format";
 import { tc } from "../theme";
 
 /** Queries and checks wait this long after the last keystroke or edit. */
@@ -503,12 +504,21 @@ export function LibraryBrowse({
   const runTake = runAll ? { all: true, limit: null } : { all: false, limit: RUN_LIMIT };
 
   const bulkEdit = useMutation({
-    mutationFn: async (input: { mode: "set" | "delete"; field: string; value: string }) =>
+    mutationFn: async (input: {
+      mode: "set" | "delete";
+      field: string;
+      value: string;
+      move?: boolean;
+      /** The ticked albums instead of every match (LIBRARY-HUB-20). */
+      albumIds?: string[];
+    }) =>
       ok(
         await api.POST("/api/profiles/{profile}/library/bulk-edit", {
           params: { path: { profile } },
           body: {
-            query: activeQuery,
+            query: input.albumIds ? "" : activeQuery,
+            album_ids: input.albumIds ?? null,
+            move: input.move ?? false,
             scope,
             set:
               input.mode === "set"
@@ -770,6 +780,18 @@ export function LibraryBrowse({
   const pageKeys = [...rows.values()].filter((r) => r.target.scope === scope).map((r) => r.key);
   const pageAllSelected = pageKeys.length > 0 && pageKeys.every((k) => selected.has(k));
   const allMatching = pageAllSelected && allMatchingKey === matchKey;
+  const moveWith = config.data?.move_with ?? null;
+  const bulkMove =
+    moveWith === null
+      ? null
+      : {
+          rules: moveWithRules(moveWith.value),
+          problem:
+            moveWith.problem ??
+            (scope === "item" && !allMatching
+              ? "Tick albums in the album view to move their folders"
+              : null),
+        };
   const conflictCells = useMemo(
     () => new Map(conflicts.map((c) => [cellKey(c.row.key, c.field), c])),
     [conflicts],
@@ -1214,9 +1236,12 @@ export function LibraryBrowse({
         onClose={() => {
           setBulk(null);
         }}
-        onApply={(field, value) => {
-          if (allMatching && bulk !== null) {
-            bulkEdit.mutate({ mode: bulk, field, value });
+        move={bulkMove}
+        onApply={(field, value, move) => {
+          if ((allMatching || move) && bulk !== null) {
+            // LIBRARY-HUB-20: a move always goes through a bulk-edit run.
+            const albumIds = allMatching ? undefined : selectedAlbumIds;
+            bulkEdit.mutate({ mode: bulk, field, value, move, albumIds });
             setBulk(null);
             return;
           }

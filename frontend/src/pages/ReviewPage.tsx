@@ -1315,6 +1315,12 @@ function ItemCard({
           </Group>
           <div ref={setSlot} data-testid="item-actions" style={{ marginLeft: "auto" }} />
         </Group>
+        {item.notice && (
+          // LIBRARY-HUB-21a: what accepting also does, e.g. moving the album's folder.
+          <Alert color="blue" p="xs" data-testid="item-notice">
+            {item.notice}
+          </Alert>
+        )}
         <ItemIdContext.Provider value={item.id}>
           <ActionsSlotContext.Provider value={slot}>
             <FooterSlotContext.Provider value={tall ? footer : null}>

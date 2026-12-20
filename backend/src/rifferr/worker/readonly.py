@@ -15,6 +15,7 @@ import logging
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import cast
 
 from pydantic import BaseModel, JsonValue
@@ -24,6 +25,7 @@ from rifferr.backends.base import LibraryBackend, QueryError
 from rifferr.core.changeset import ChangeSet
 from rifferr.core.covers import ART_FIELD
 from rifferr.core.library import DuplicateScope, PruneScanAlbum, PruneScanResult
+from rifferr.core.moves import PathFormat
 from rifferr.core.profile import Profile
 from rifferr.core.prune import find_missing
 from rifferr.core.selection import Selection
@@ -515,8 +517,20 @@ def library_path_drift(
     query = str(payload.get("query") or "")
     raw_limit = payload.get("limit")
     limit = raw_limit if isinstance(raw_limit, int) and 1 <= raw_limit <= 500 else 200
+    # LIBRARY-HUB-24: ui.move_with's folder rules instead of the backend's own.
+    raw_paths = payload.get("paths")
+    formats = (
+        [PathFormat.model_validate(f) for f in raw_paths] if isinstance(raw_paths, list) else None
+    )
+    directory = payload.get("directory")
     try:
-        result = backend.preview_path_drift(query=query, limit=limit)
+        result = backend.preview_path_drift(
+            query=query,
+            limit=limit,
+            formats=formats,
+            directory=Path(directory) if isinstance(directory, str) else None,
+            in_library_only=payload.get("in_library_only") is True,
+        )
     except QueryError as exc:
         raise RequestFailed("bad_query", str(exc)) from None
     return result.model_dump(mode="json")

@@ -1,5 +1,5 @@
 # F-LIBRARY-HUB: Library hub, fast browsing, read-only DB resilience and library actions
-Status: Draft
+Status: Implemented
 Milestone: M5
 
 ## Context
@@ -11,9 +11,9 @@ fresh `listen` profile).
 
 This spec turns `/library` into a fast, tabbed Library hub (Overview, Browse, Actions)
 without breaking existing tag-grid capabilities (F-TAG-GRID) or in-place workflows
-(F-IN-PLACE). Approved by the author (2026-12-02). LIBRARY-HUB-1 .. -16 are implemented;
-LIBRARY-HUB-17 .. -24 (move files after a bulk edit, and the same folder rules for the
-"Out-of-place paths" card) are a Draft amendment from 2026-12-20.
+(F-IN-PLACE). Approved by the author (2026-12-02). LIBRARY-HUB-17 .. -24 (move files after
+a bulk edit, and the same folder rules for the "Out-of-place paths" card) were approved as
+an amendment on 2026-12-20. All behaviors are implemented.
 
 Architecture: §4 (tag grid), §8 (LibraryBackend, read-only worker, security).
 
@@ -140,7 +140,7 @@ Batch actions on every match (asked for by the author, 2026-12-03):
   the run page offers `Undo this run` (REVIEW-QUEUE-8). Conflicted ChangeSets stay listed
   separately, as today.
 
-### Move files after a bulk edit, and shared folder rules (Draft, 2026-12-20)
+### Move files after a bulk edit, and shared folder rules (approved 2026-12-20)
 Why: renaming an artist that is already in the library (for example two different bands
 both tagged "Culture Shock", one renamed to "Culture Shock (2)") changes `albumartist` and
 `albumartist_sort`, which the folder names are built from. Today bulk edit changes the tags
@@ -237,6 +237,12 @@ only, so the folders keep the old name. A profile's folder rules usually live in
   `LibraryConfigOut` gains `move_with: {value, problem} | null` (LIBRARY-HUB-18).
 - Error code `409 move_with_invalid` on `POST /library/bulk-edit` (LIBRARY-HUB-21), and on
   `GET /library/path-drift` and `POST /library/actions/run` `kind: move` (LIBRARY-HUB-24).
+- Step parameters used by the app-built runs: `library.select` `album_ids` (exactly these
+  albums, LIBRARY-HUB-20) and `library.move` `in_library_only` (skip and log albums outside
+  the library folder or held by another run, LIBRARY-HUB-22, -24). The copied `directory`
+  is put into the run already resolved, escaped as literal text.
+- `QueueItem.notice`: a Library-page run's workflow description, shown on its tag cards and
+  bulk item (LIBRARY-HUB-21a).
 - `PathDriftResult` gains the albums outside the library folder (LIBRARY-HUB-24); the
   backend's `preview_path_drift` and the read-only `library.path_drift` job take optional
   `paths` and `directory`.
@@ -361,7 +367,7 @@ ui:
 ## Open questions
 LIBRARY-HUB-1 .. -16: none (approved 2026-12-02; -13 .. -16 approved 2026-12-03).
 
-LIBRARY-HUB-17 .. -24 (Draft, 2026-12-20), both settled by the author:
+LIBRARY-HUB-17 .. -24 (approved 2026-12-20), both settled by the author:
 1. Settled (author, 2026-12-20): the move is automatic once the tag change is accepted, and
    the UI says so clearly (LIBRARY-HUB-19, -21, -21a).
 2. Settled (author, 2026-12-20): the "Out-of-place paths" check and its Move button also use
@@ -380,11 +386,11 @@ LIBRARY-HUB-17 .. -24 (Draft, 2026-12-20), both settled by the author:
 - [x] All-matches scope for Run workflow / script and quick actions (LIBRARY-HUB-14)
 - [x] Select all N matching + `library/bulk-edit` route (LIBRARY-HUB-15)
 - [x] Bulk review item + `GET /api/runs/{id}/changes` (LIBRARY-HUB-16); cross-reference in F-REVIEW-QUEUE
-- [ ] `ui.move_with` in `UiSettings` with shape validation (LIBRARY-HUB-17) + `move_with` status in `GET /library/config` (LIBRARY-HUB-18)
-- [ ] `LibraryBulkEditBody` `move` + `album_ids`; run source with the copied `library.move` step, no `stamp` (LIBRARY-HUB-20, -21); regenerate schemas & TS client
-- [ ] "Folders move automatically" notice on the tag cards and bulk item, old → new folders on the run page (LIBRARY-HUB-21a)
-- [ ] Outside-folder and in-pipeline albums skipped by the move with a logged reason, listed on the run page (LIBRARY-HUB-22)
-- [ ] `Set field…` / `Delete field…` "Move files to match" checkbox and its disabled/hidden states (LIBRARY-HUB-19, -20) + Vitest
-- [ ] "Out-of-place paths" check and Move use `ui.move_with` (`preview_path_drift` + `library.path_drift` take `paths`/`directory`; outside-folder list; card text; 409 and disabled state) (LIBRARY-HUB-24)
-- [ ] Backend tests naming LIBRARY-HUB-17 .. -24; Playwright: rename two albums' album artist with the move ticked, check the notice, accept, check the new folders and undo
-- [ ] Set `ui.move_with: main.yaml#final-move` in `examples/profiles/main/profile.yaml`
+- [x] `ui.move_with` in `UiSettings` with shape validation (LIBRARY-HUB-17) + `move_with` status in `GET /library/config` (LIBRARY-HUB-18)
+- [x] `LibraryBulkEditBody` `move` + `album_ids`; run source with the copied `library.move` step, no `stamp` (LIBRARY-HUB-20, -21); regenerate schemas & TS client
+- [x] "Folders move automatically" notice on the tag cards and bulk item, old → new folders on the run page (LIBRARY-HUB-21a)
+- [x] Outside-folder and in-pipeline albums skipped by the move with a logged reason, listed on the run page (LIBRARY-HUB-22)
+- [x] `Set field…` / `Delete field…` "Move files to match" checkbox and its disabled/hidden states (LIBRARY-HUB-19, -20) + Vitest
+- [x] "Out-of-place paths" check and Move use `ui.move_with` (`preview_path_drift` + `library.path_drift` take `paths`/`directory`; outside-folder list; card text; 409 and disabled state) (LIBRARY-HUB-24)
+- [x] Backend tests naming LIBRARY-HUB-17 .. -24; Playwright: rename two albums' album artist with the move ticked, check the notice, accept, check the new folders and undo
+- [x] Set `ui.move_with: main.yaml#final-move` in `examples/profiles/main/profile.yaml`

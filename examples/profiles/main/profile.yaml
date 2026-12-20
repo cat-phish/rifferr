@@ -64,3 +64,8 @@ covers:
       url: https://www.amazon.com/s?k={query}&i=popular
 scripts:
   run_on_library: []
+ui:
+  # Library page: "Move files to match" on Set field / Delete field, and the Out-of-place
+  # paths check, use final-move's folder rules (paths, directory, artifacts,
+  # art_in_subfolders; never its date_added stamp), not the beets config's paths:.
+  move_with: main.yaml#final-move

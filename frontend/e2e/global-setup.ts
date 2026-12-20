@@ -199,6 +199,34 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     ],
     { env, encoding: "utf8" },
   );
+  // Two "Culture Shock" albums in the library, for the bulk edit that moves files
+  // (F-LIBRARY-HUB LIBRARY-HUB-17 .. -21), and the library.move step whose folder rules
+  // it uses. The test sets ui.move_with itself and restores profile.yaml afterwards.
+  for (const name of ["Shock One", "Shock Two"]) {
+    const src = join(root, "hub-move", name);
+    cpSync(join(backend, "tests", "fixtures", "audio", "album-flac"), src, { recursive: true });
+    execFileSync(
+      uv,
+      [
+        "run",
+        "--project",
+        backend,
+        "beet",
+        "import",
+        "-q",
+        "--set",
+        "albumartist=Culture Shock",
+        "--set",
+        `album=${name}`,
+        src,
+      ],
+      { env, encoding: "utf8" },
+    );
+  }
+  writeFileSync(
+    join(dirs.config, "profiles", "main", "workflows", "hub-paths.yaml"),
+    readFileSync(join(here, "hub-paths.yaml"), "utf8").replace("HUB_LIBRARY_DIR", dirs.library),
+  );
   // Cover picker (F-COVER-PICKER e2e): only the local provider, so no
   // network; an album in the library with an image in its folder, and one to import.
   const profileYaml = join(dirs.config, "profiles", "main", "profile.yaml");
@@ -443,6 +471,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   process.env.RIFFERR_E2E_BATCH_INBOX = dirs.batch;
   process.env.RIFFERR_E2E_AUDIO_INBOX = dirs.audio;
   process.env.RIFFERR_E2E_LIBRARY = dirs.library;
+  process.env.RIFFERR_E2E_PROFILE_YAML = join(dirs.config, "profiles", "main", "profile.yaml");
   process.env.RIFFERR_E2E_FIXTURE = join(backend, "tests", "fixtures", "audio", "album-flac");
 
   return async () => {

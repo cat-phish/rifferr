@@ -65,3 +65,9 @@ export function sameValue(a: FieldValue | undefined, b: FieldValue | undefined):
 }
 
 export type FieldValue = boolean | number | string | string[] | null;
+
+/** `main.yaml#final-move` as the UI names it: "final-move in main.yaml" (LIBRARY-HUB-19). */
+export function moveWithRules(value: string): string {
+  const [file = "", step = ""] = value.split("#");
+  return `${step} in ${file}`;
+}

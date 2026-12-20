@@ -1014,6 +1014,8 @@ test("LIBRARY_HUB_15 select all N matching, then Set field starts a reviewed bul
   });
   expect(calls(all, "POST", "/api/profiles/main/library/bulk-edit")[0]?.body).toEqual({
     query: "genre:metal",
+    album_ids: null,
+    move: false,
     scope: "album",
     set: { comments: "$5 50%" },
     delete: null,
@@ -1025,4 +1027,66 @@ test("LIBRARY_HUB_15 select all N matching, then Set field starts a reviewed bul
   await waitFor(() => {
     expect(screen.queryByTestId("select-all-matching")).toBeNull();
   });
+});
+
+// -- LIBRARY-HUB-19, -20: "Move files to match" ---------------------------------------
+
+const withMoveWith = (problem: string | null) => () => ({
+  ...defaultConfig(),
+  move_with: { value: "main.yaml#final-move", problem },
+});
+
+async function openSetField() {
+  renderApp("/library?profile=main&tab=browse");
+  await waitFor(() => {
+    expect(screen.getAllByTestId("grid-row")).toHaveLength(2);
+  });
+  fireEvent.click(screen.getByLabelText("Select all"));
+  fireEvent.click(screen.getByRole("button", { name: "Set field…" }));
+  return screen.findByRole("dialog");
+}
+
+test("LIBRARY_HUB_19 no move checkbox when ui.move_with is not set", async () => {
+  setup();
+  const dialog = await openSetField();
+  expect(within(dialog).queryByTestId("bulk-move")).toBeNull();
+});
+
+test("LIBRARY_HUB_19 move checkbox is disabled with the problem as its hint", async () => {
+  setup({ config: withMoveWith("main.yaml has no step final-move") });
+  const dialog = await openSetField();
+  const box = await within(dialog).findByRole("checkbox", { name: "Move files to match" });
+  expect(box).toBeDisabled();
+  expect(dialog).toHaveTextContent("main.yaml has no step final-move");
+});
+
+test("LIBRARY_HUB_20 ticked rows with the move start a bulk-edit run on those albums", async () => {
+  const { calls: all } = setup({ config: withMoveWith(null) });
+  const dialog = await openSetField();
+  const box = await within(dialog).findByRole("checkbox", { name: "Move files to match" });
+  expect(box).not.toBeChecked();
+  expect(dialog).toHaveTextContent(
+    "Folders move automatically, using the folder rules of final-move in main.yaml, as soon as you accept the tag change.",
+  );
+  fireEvent.change(within(dialog).getByLabelText("Field", { selector: "input" }), {
+    target: { value: "albumartist" },
+  });
+  fireEvent.change(within(dialog).getByLabelText("Value"), {
+    target: { value: "Culture Shock (2)" },
+  });
+  expect(within(dialog).getByRole("button", { name: "Add pending edits" })).toBeInTheDocument();
+  fireEvent.click(box);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Edit and move" }));
+  await waitFor(() => {
+    expect(calls(all, "POST", "/api/profiles/main/library/bulk-edit")).toHaveLength(1);
+  });
+  expect(calls(all, "POST", "/api/profiles/main/library/bulk-edit")[0]?.body).toEqual({
+    query: "",
+    album_ids: ["a1", "a2"],
+    move: true,
+    scope: "album",
+    set: { albumartist: "Culture Shock (2)" },
+    delete: null,
+  });
+  expect(calls(all, "POST", "/api/profiles/main/changes/check")).toHaveLength(0);
 });

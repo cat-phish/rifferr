@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict
 from rifferr.backends.base import BackendCapabilities
 from rifferr.backends.fake import FakeBackend
 from rifferr.engine import StepContext, StepResult, StepTypeRegistry
+from rifferr.steps.library_move import LibraryMoveStep
 from rifferr.steps.library_select import LibrarySelectStep
 from rifferr.steps.shell import ShellStep
 from rifferr.steps.tagscript import TagScriptStep
@@ -126,6 +127,7 @@ def registry() -> StepTypeRegistry:
             ShellStep(),
             WorkflowCallStep(),
             LibrarySelectStep(),
+            LibraryMoveStep(),
             TagScriptStep(),
         ]
     )

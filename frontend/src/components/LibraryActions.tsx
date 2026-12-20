@@ -21,6 +21,7 @@ import { Link, useNavigate } from "react-router";
 import { api, ok } from "../api/client";
 import type { components } from "../api/schema";
 import { withProfile } from "../hooks/useProfile";
+import { moveWithRules } from "../lib/format";
 import type { Scope } from "../lib/grid";
 
 type S = components["schemas"];
@@ -248,6 +249,9 @@ export function LibraryActions({
   const pruneMissing = pruneScan.data?.missing ?? [];
   const prunePartial = pruneScan.data?.partial ?? [];
   const driftedAlbums = driftScan.data?.albums ?? [];
+  // LIBRARY-HUB-24: ui.move_with's folder rules; with a problem, no check and no move.
+  const moveWith = config.data?.move_with ?? null;
+  const driftBlocked = !!moveWith?.problem;
 
   return (
     <Stack gap="md" data-testid="library-actions">
@@ -351,10 +355,16 @@ export function LibraryActions({
         <Card withBorder padding="md">
           <Stack gap="xs">
             <Title order={5}>Out-of-place paths</Title>
-            <Text size="sm" c="dimmed">
-              Check which albums&apos; current file paths differ from your beets path formats, then
-              move them with journaled review.
+            <Text size="sm" c="dimmed" data-testid="drift-rules">
+              {moveWith === null
+                ? "Check which albums' current file paths differ from your beets path formats, then move them with journaled review."
+                : `Compares each album's folder with the folder rules of ${moveWithRules(moveWith.value)}, then moves them with journaled review.`}
             </Text>
+            {moveWith?.problem && (
+              <Alert color="orange" p="xs" data-testid="drift-problem">
+                {moveWith.problem}
+              </Alert>
+            )}
             <Group gap="xs" align="end">
               <TextInput
                 style={{ flex: 1 }}
@@ -370,6 +380,7 @@ export function LibraryActions({
                 size="xs"
                 variant="default"
                 data-testid="drift-scan-btn"
+                disabled={driftBlocked}
                 loading={driftScan.isPending}
                 onClick={() => {
                   driftScan.mutate();
@@ -404,6 +415,7 @@ export function LibraryActions({
                         size="xs"
                         variant="light"
                         loading={runAction.isPending}
+                        disabled={driftBlocked}
                         onClick={() => {
                           runAction.mutate({ kind: "move", query: driftQuery, limit: 200 });
                         }}
@@ -412,6 +424,18 @@ export function LibraryActions({
                       </Button>
                     </Group>
                   </>
+                )}
+                {(driftScan.data.outside ?? []).length > 0 && (
+                  <Stack gap={4} data-testid="drift-outside">
+                    <Text size="xs" fw={600}>
+                      Outside the library folder or still in a run, never moved from here:
+                    </Text>
+                    {(driftScan.data.outside ?? []).slice(0, 6).map((a) => (
+                      <Text key={a.id} size="xs" c="dimmed">
+                        {a.label}: {a.current_dir}
+                      </Text>
+                    ))}
+                  </Stack>
                 )}
               </Stack>
             )}
