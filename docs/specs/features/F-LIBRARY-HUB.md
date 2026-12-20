@@ -12,7 +12,8 @@ fresh `listen` profile).
 This spec turns `/library` into a fast, tabbed Library hub (Overview, Browse, Actions)
 without breaking existing tag-grid capabilities (F-TAG-GRID) or in-place workflows
 (F-IN-PLACE). Approved by the author (2026-12-02). LIBRARY-HUB-1 .. -16 are implemented;
-LIBRARY-HUB-17 .. -23 (move files after a bulk edit) are a Draft amendment from 2026-12-20.
+LIBRARY-HUB-17 .. -24 (move files after a bulk edit, and the same folder rules for the
+"Out-of-place paths" card) are a Draft amendment from 2026-12-20.
 
 Architecture: §4 (tag grid), §8 (LibraryBackend, read-only worker, security).
 
@@ -139,7 +140,7 @@ Batch actions on every match (asked for by the author, 2026-12-03):
   the run page offers `Undo this run` (REVIEW-QUEUE-8). Conflicted ChangeSets stay listed
   separately, as today.
 
-### Move files after a bulk edit (Draft, 2026-12-20)
+### Move files after a bulk edit, and shared folder rules (Draft, 2026-12-20)
 Why: renaming an artist that is already in the library (for example two different bands
 both tagged "Culture Shock", one renamed to "Culture Shock (2)") changes `albumartist` and
 `albumartist_sort`, which the folder names are built from. Today bulk edit changes the tags
@@ -207,6 +208,24 @@ only, so the folders keep the old name. A profile's folder rules usually live in
   (LIBRARY-MOVE-5a) even though the step is `apply: auto`, an old artist folder left empty
   is removed (LIBRARY-MOVE-11), and `Undo this run` moves the files back before restoring the
   tags (LIBRARY-MOVE-13 .. -15, REVIEW-QUEUE-8).
+- LIBRARY-HUB-24 (author, 2026-12-20): When `ui.move_with` is set, the Actions tab's
+  "Out-of-place paths" card MUST use the named step's folder rules instead of the beets
+  config's `paths:`, so it agrees with new imports and with bulk-edit moves:
+  - The check (`GET /library/path-drift`, LIBRARY-HUB-6) MUST compute each album's expected
+    folder from the copied `paths` and resolved `directory` (as LIBRARY-HUB-21).
+  - The card's Move button (`POST /library/actions/run` `kind: move`, LIBRARY-HUB-10) MUST
+    add the same copied keys to its `library.move` step (`paths`, `directory`, `artifacts`,
+    `art_in_subfolders`; never `stamp`). It keeps `apply: review`, as today.
+  - Albums outside the resolved `directory`, or with an unfinished lane in another run, MUST
+    be listed by the check apart from the drifted ones, as "outside the library folder", and
+    never moved (as LIBRARY-HUB-22).
+  - The card's description MUST name the rules it uses, for example "Compares each album's
+    folder with the folder rules of final-move in main.yaml".
+  - When `ui.move_with` has a problem (LIBRARY-HUB-18), both endpoints MUST refuse with
+    `409 move_with_invalid` and the card MUST show the problem with Check and Move disabled.
+    They MUST NOT fall back to the beets config's `paths:`, because that layout can differ
+    from the profile's real one.
+  - When `ui.move_with` is not set, the card keeps today's behavior (beets config `paths:`).
 
 ## Interfaces
 - Core models (`rifferr.core.library`): `FormatCount`, `RecentAlbum`, `LibraryAttention`,
@@ -216,7 +235,11 @@ only, so the folders keep the old name. A profile's folder rules usually live in
   (LIBRARY-HUB-17) on `UiSettings`.
 - API models: `LibraryBulkEditBody` gains `move` and `album_ids` (LIBRARY-HUB-20);
   `LibraryConfigOut` gains `move_with: {value, problem} | null` (LIBRARY-HUB-18).
-- Error code `409 move_with_invalid` on `POST /library/bulk-edit` (LIBRARY-HUB-21).
+- Error code `409 move_with_invalid` on `POST /library/bulk-edit` (LIBRARY-HUB-21), and on
+  `GET /library/path-drift` and `POST /library/actions/run` `kind: move` (LIBRARY-HUB-24).
+- `PathDriftResult` gains the albums outside the library folder (LIBRARY-HUB-24); the
+  backend's `preview_path_drift` and the read-only `library.path_drift` job take optional
+  `paths` and `directory`.
 - Backend protocol (`rifferr.backends.base`): `browse`, `album_art_info`, `library_stats`,
   `find_duplicates`, `preview_path_drift`, `configured_plugins`.
 - Read-only worker kinds: `library.stats`, `library.duplicates`, `library.path_drift`,
@@ -338,13 +361,11 @@ ui:
 ## Open questions
 LIBRARY-HUB-1 .. -16: none (approved 2026-12-02; -13 .. -16 approved 2026-12-03).
 
-LIBRARY-HUB-17 .. -23 (Draft, 2026-12-20), for the author:
+LIBRARY-HUB-17 .. -24 (Draft, 2026-12-20), both settled by the author:
 1. Settled (author, 2026-12-20): the move is automatic once the tag change is accepted, and
    the UI says so clearly (LIBRARY-HUB-19, -21, -21a).
-2. The `move` quick action (LIBRARY-HUB-10) and the path-drift check (LIBRARY-HUB-6) still
-   use the beets config's `paths:`. For the author's `main` profile those differ from
-   `final-move`, so the quick action would re-file albums into the older layout. Should both
-   also use `ui.move_with` when it is set? (Kept out of this amendment until decided.)
+2. Settled (author, 2026-12-20): the "Out-of-place paths" check and its Move button also use
+   `ui.move_with` when it is set (LIBRARY-HUB-24).
 
 ## Tasks
 - [x] Core models (`core/library.py`, `core/profile.py`, `engine/manual.py`)
@@ -364,5 +385,6 @@ LIBRARY-HUB-17 .. -23 (Draft, 2026-12-20), for the author:
 - [ ] "Folders move automatically" notice on the tag cards and bulk item, old → new folders on the run page (LIBRARY-HUB-21a)
 - [ ] Outside-folder and in-pipeline albums skipped by the move with a logged reason, listed on the run page (LIBRARY-HUB-22)
 - [ ] `Set field…` / `Delete field…` "Move files to match" checkbox and its disabled/hidden states (LIBRARY-HUB-19, -20) + Vitest
-- [ ] Backend tests naming LIBRARY-HUB-17 .. -23; Playwright: rename two albums' album artist with the move ticked, check the notice, accept, check the new folders and undo
+- [ ] "Out-of-place paths" check and Move use `ui.move_with` (`preview_path_drift` + `library.path_drift` take `paths`/`directory`; outside-folder list; card text; 409 and disabled state) (LIBRARY-HUB-24)
+- [ ] Backend tests naming LIBRARY-HUB-17 .. -24; Playwright: rename two albums' album artist with the move ticked, check the notice, accept, check the new folders and undo
 - [ ] Set `ui.move_with: main.yaml#final-move` in `examples/profiles/main/profile.yaml`
