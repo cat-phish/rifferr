@@ -12,10 +12,11 @@ import hashlib
 import re
 import struct
 import unicodedata
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from difflib import SequenceMatcher
+from fnmatch import fnmatchcase
 from typing import Annotated, Final, Literal
 from urllib.parse import urlsplit
 
@@ -311,6 +312,15 @@ def match_score(
     return round(score, 4)
 
 
+def filename_glob_order(name: str, globs: Sequence[str]) -> tuple[int, str, str] | None:
+    """The first matching glob, then file name, ignoring case for both."""
+    lower = name.lower()
+    for index, glob in enumerate(globs):
+        if fnmatchcase(lower, glob.lower()):
+            return index, lower, name
+    return None
+
+
 # -- ranking (COVERS-SEARCH-7, -9, -10) ----------------------------------------------
 
 
@@ -320,7 +330,7 @@ def filter_reason(width: int | None, height: int | None, s: CoverSettings) -> Fi
         return None
     if min(width, height) < s.min_size:
         return "small"
-    if abs(width / height - 1) > s.max_aspect_error:
+    if not 1 - s.max_aspect_error <= width / height <= 1 + s.max_aspect_error:
         return "aspect"
     return None
 

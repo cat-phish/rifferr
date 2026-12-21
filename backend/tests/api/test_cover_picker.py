@@ -439,3 +439,31 @@ async def test_COVER_PICKER_23_album_query_is_the_search_name(api: Api) -> None:
     body = (await api.client.get(f"/api/profiles/main/albums/{album['id']}/cover-query")).json()
     assert body["query"]["album"] == "Album"
     assert body["label"].endswith("Album 0")  # the album tag and label are unchanged
+
+
+async def test_COVER_ADOPT_4_hidden_local_image_is_manually_choosable(
+    api: Api, tmp_path: Path
+) -> None:
+    data = jpeg(128, 128)
+    (tmp_path / "back.jpg").write_bytes(data)
+    seed_cover_review(api.state.db, folder=str(tmp_path))
+    r = await post(
+        api,
+        "/api/covers/search",
+        {"profile": "main", "query": Q, "review_id": "v1", "providers": ["local"]},
+    )
+    assert r.status_code == 202, r.text
+    await until(lambda: cover_events(api.state.db, "covers.done"))
+    (candidate,) = cover_events(api.state.db, "covers.done")[0]["hidden"]
+    assert (candidate["title"], candidate["filtered"]) == ("back.jpg", "small")
+    image = await api.client.get(
+        f"/api/covers/image/{candidate['id']}", params={"profile": "main", "review_id": "v1"}
+    )
+    assert image.content == data
+    decided = await post(
+        api,
+        "/api/covers/reviews/v1/decision",
+        {"decision": "choose", "candidate_id": candidate["id"]},
+    )
+    assert decided.status_code == 202, decided.text
+    assert decided.json()["sha256"] == sha256_hex(data)

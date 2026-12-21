@@ -224,7 +224,10 @@ async def search(
         async def gathered() -> list[CoverCandidate]:
             return list(await asyncio.gather(*pending))
 
-        cached = None if refresh or cache is None else cache.results(name, query_key)
+        # Folder contents and local provider patterns can change between searches.
+        cached = (
+            None if refresh or cache is None or name == "local" else cache.results(name, query_key)
+        )
         try:
             if cached is not None:
                 for c in cached:
@@ -328,7 +331,11 @@ def _read_local(path: Path, limit: int) -> bytes:
             raise DownloadError(f"{path.name} isn't a file")
         if path.stat().st_size > limit:
             raise DownloadError(f"{path.name} is larger than {limit} bytes")
-        return path.read_bytes()
+        with path.open("rb") as file:
+            data = file.read(limit + 1)
+        if len(data) > limit:
+            raise DownloadError(f"{path.name} is larger than {limit} bytes")
+        return data
     except OSError as exc:
         raise DownloadError(f"can't read {path.name}: {exc.strerror}") from None
 

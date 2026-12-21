@@ -341,3 +341,28 @@ async def test_COVERS_SEARCH_13_downloads_are_images_that_pass_the_filters(tmp_p
             client,
         )
     assert got.info.mime == "image/png"
+
+
+async def test_COVER_ADOPT_2_local_search_uses_current_files_and_patterns(tmp_path: Path) -> None:
+    folder = tmp_path / "album"
+    folder.mkdir()
+    cover = folder / "cover.jpg"
+    cover.write_bytes(jpeg(600, 600))
+    (folder / "back.jpg").write_bytes(jpeg(128, 128))
+    q = CoverQuery(folder=str(folder))
+    settings = CoverSettings(providers=[ProviderSetting(name="local")])
+    cache = CoverCache(tmp_path / "cache", ttl=timedelta(days=7), max_bytes=100000)
+    async with httpx.AsyncClient() as client:
+        first = await search(q, settings, providers(), client, cache=cache)
+        assert [c.title for c in first.ranking.ranked] == ["cover.jpg"]
+        assert [c.title for c in first.ranking.hidden] == ["back.jpg"]
+        cover.unlink()
+        outside = tmp_path / "outside.jpg"
+        outside.write_bytes(jpeg(1200, 1200))
+        cover.symlink_to(outside)
+        settings.providers[0].settings["patterns"] = ["back.*"]
+        second = await search(q, settings, providers(), client, cache=cache)
+        assert second.ranking.ranked == []
+        assert [c.title for c in second.ranking.hidden] == ["back.jpg"]
+        with pytest.raises(DownloadError):
+            await download(first.ranking.ranked[0], settings, providers(), client)

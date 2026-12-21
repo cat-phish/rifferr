@@ -14,6 +14,10 @@ human review.
   can be undone.
 - An album that needs a decision waits in the review queue. Other albums in the
   same run keep going.
+- Automatic local cover selection checks the image's name, size and shape. A
+  `covers.search` step can set `adopt_names` (default `["cover.*", "folder.*"]`).
+  The cover picker still offers images matching the local provider's patterns.
+  Its Show hidden option includes images that fail the size or shape filters.
 - AI steps only propose changes. A person approves them.
   An AI suggestion step can also send a track field, for example `tracks.artist` in
   `with.ai.context`. The AI then gets the track artists of a compilation whose album

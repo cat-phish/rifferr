@@ -114,7 +114,7 @@ test("COVER_PICKER_2 COVER_PICKER_9 COVER_PICKER_14 COVER_PICKER_17 library: cha
   await expect(edit).toContainText("undone");
 });
 
-test("COVER_PICKER_1 COVER_PICKER_13 COVER_PICKER_17 review queue: choose a pasted cover", async ({
+test("COVER_PICKER_1 COVER_PICKER_13 COVER_PICKER_17 COVER_ADOPT_4 review queue: choose a hidden local cover", async ({
   page,
 }) => {
   await signIn(page);
@@ -143,7 +143,13 @@ test("COVER_PICKER_1 COVER_PICKER_13 COVER_PICKER_17 review queue: choose a past
   await pasteImage(picker, pngHeader(1200, 1200));
   const upload = picker.locator('[data-testid=cover-candidate][data-provider="upload"]');
   await expect(upload).toContainText("1200×1200", { timeout: 15_000 });
-  await upload.getByRole("button", { name: "Use this cover" }).click();
+  const local = picker.locator('[data-testid=cover-candidate][data-provider="local"]');
+  await expect(local).toHaveCount(0);
+  await picker.getByLabel("Show hidden (1)").check();
+  await expect(local).toContainText("128×128");
+  await expect(local).toContainText("back.jpg");
+  await expect(local).toHaveAttribute("data-filtered", "small");
+  await local.getByRole("button", { name: "Use this cover" }).click();
   await expect(page.getByTestId("queue-empty")).toBeVisible({ timeout: 30_000 });
 
   await page.goto(runUrl);

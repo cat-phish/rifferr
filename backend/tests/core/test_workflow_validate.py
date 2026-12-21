@@ -2,8 +2,11 @@ from __future__ import annotations
 
 import textwrap
 
+import pytest
+
 from rifferr.backends.base import BackendCapabilities
 from rifferr.core.workflow import StaticStepRegistry, load_workflow, validate
+from rifferr.schemas.export import step_registry
 
 
 def check(
@@ -184,3 +187,26 @@ def test_WORKFLOW_10_malformed_expression_is_an_error(registry: StaticStepRegist
     assert len(errs) == 1
     assert "malformed" in errs[0]
     assert "steps[0].with.run[0]" in errs[0]
+
+
+@pytest.mark.parametrize(
+    "glob", ["../cover.*", "Art/cover.*", r"Art\cover.*", ".", "..", "", "C:cover.*"]
+)
+def test_COVER_ADOPT_1_filename_globs_only(glob: str) -> None:
+    src = (
+        "name: x\nsteps:\n  - id: art\n    uses: covers.search\n"
+        f"    with:\n      adopt_names: ['{glob}']\n"
+    )
+    wf, doc = load_workflow(src, "wf.yaml")
+    errors = validate(wf, step_registry(), doc=doc)
+    assert any("adopt_names" in str(e) for e in errors)
+
+
+@pytest.mark.parametrize("names", ["[]", "['Cover.*', 'folder-[ab].jpg']"])
+def test_COVER_ADOPT_1_valid_filename_globs(names: str) -> None:
+    src = (
+        "name: x\nsteps:\n  - id: art\n    uses: covers.search\n"
+        f"    with: {{adopt_names: {names}}}\n"
+    )
+    wf, doc = load_workflow(src, "wf.yaml")
+    assert validate(wf, step_registry(), doc=doc) == []

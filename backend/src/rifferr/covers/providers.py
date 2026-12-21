@@ -7,15 +7,14 @@ images already in the album folder need no key; Discogs and fanart.tv need one
 
 from __future__ import annotations
 
-import fnmatch
 import re
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Final, cast
 
 from pydantic import JsonValue
 
-from rifferr.core.covers import CoverCandidate, CoverQuery, sniff_image
+from rifferr.core.covers import CoverCandidate, CoverQuery, filename_glob_order, sniff_image
 from rifferr.covers.base import confidence
 from rifferr.covers.http import CoverHttp
 
@@ -359,33 +358,37 @@ class LocalFiles:
             )
 
 
+def local_paths(folder: str | None, globs: Sequence[str]) -> list[Path]:
+    """Regular files directly in the album folder, ordered by the matching name glob."""
+    if not folder or not globs:
+        return []
+    root = Path(folder)
+    try:
+        files = [
+            (order, p)
+            for p in root.iterdir()
+            if not p.is_symlink() and p.is_file()
+            if (order := filename_glob_order(p.name, globs)) is not None
+        ]
+    except OSError:
+        return []
+    return [p for _, p in sorted(files)]
+
+
 def local_images(
     folder: str | None, patterns: JsonValue = None
 ) -> list[tuple[Path, tuple[int, int]]]:
     """Image files directly in ``folder`` matching ``patterns``, in pattern order, with
     their sizes. Symbolic links and unreadable or non-image files are left out."""
-    if not folder:
-        return []
-    root = Path(folder)
-    if not root.is_dir():
-        return []
     globs = [str(p) for p in cast(list[Any], patterns)] if isinstance(patterns, list) else None
-    globs = globs or list(DEFAULT_PATTERNS)
-    files = sorted(p for p in root.iterdir() if p.is_file() and not p.is_symlink())
     out: list[tuple[Path, tuple[int, int]]] = []
-    seen: set[Path] = set()
-    for pattern in globs:
-        for p in files:
-            if p in seen or not fnmatch.fnmatch(p.name.lower(), pattern.lower()):
-                continue
-            try:
-                with p.open("rb") as f:
-                    info = sniff_image(f.read(_HEADER))
-            except OSError:
-                continue
-            if info is None:
-                continue
-            seen.add(p)
+    for p in local_paths(folder, globs or DEFAULT_PATTERNS):
+        try:
+            with p.open("rb") as f:
+                info = sniff_image(f.read(_HEADER))
+        except OSError:
+            continue
+        if info is not None:
             out.append((p, (info.width, info.height)))
     return out
 

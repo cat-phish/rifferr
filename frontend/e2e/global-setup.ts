@@ -260,6 +260,10 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   );
   const coverFolder = findDir(dirs.library, "Cover Sessions");
   writeFileSync(join(coverFolder, "folder.jpg"), jpegHeader(800, 800));
+  // The next import uses the same artist and a different album name.
+  const coverReviewFolder = join(dirname(coverFolder), "Cover Review");
+  mkdirSync(coverReviewFolder, { recursive: true });
+  writeFileSync(join(coverReviewFolder, "back.jpg"), jpegHeader(128, 128));
   cpSync(
     join(backend, "tests", "fixtures", "audio", "album-flac"),
     join(dirs.covers, "album-flac"),

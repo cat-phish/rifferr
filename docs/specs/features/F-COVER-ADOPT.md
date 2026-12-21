@@ -40,7 +40,7 @@ Approved by the author on 2026-12-20.
   cover review opens. Local images rejected by the adoption name rule remain ordinary
   picker candidates if they match the provider's patterns. Those failing the size or
   shape filters MUST remain available under Show hidden with the existing
-  `too_small`/`aspect` reason (COVER-PICKER-8). A person can still pick such an image
+  `small`/`aspect` reason (COVER-PICKER-8). A person can still pick such an image
   (COVERS-SEARCH-21).
 - COVER-ADOPT-5: `profile.yaml` MUST accept `covers.extensions`, a map from source file
   extension to desired extension, with default `{}` (keep the extension). Keys and
@@ -122,12 +122,12 @@ writes apply to every source. Globs and extensions cannot address another direct
 None from the 2026-12-20 grill.
 
 ## Tasks
-- [ ] Tests and step changes for name ordering, real filters, skip and fall-through behavior
+- [x] Tests and step changes for name ordering, real filters, skip and fall-through behavior
       (COVER-ADOPT-1 .. -4), including a local-only search and a filtered review candidate.
 - [ ] Profile setting and common art apply/undo paths (COVER-ADOPT-5, -6), including
       collisions, numbered backups, undo and every source of cover writes.
 - [ ] Update the reference profiles (COVER-ADOPT-7), validate main/listen workflows,
       regenerate schemas and API types.
-- [ ] Playwright: filtered local candidate still selectable in the picker.
+- [x] Playwright: filtered local candidate still selectable in the picker.
 - [ ] Sync amended behavior descriptions in S-COVERS-SEARCH, S-COVERS-RESIZE,
       C-PROFILE, F-SETTINGS and F-COVER-PICKER.

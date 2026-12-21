@@ -16,16 +16,18 @@ from pathlib import Path
 from typing import Final, Literal
 
 import httpx
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from rifferr.artstore import ArtStore
 from rifferr.backends.base import BackendCapabilities, LibraryBackend, TemplateError
 from rifferr.core.changeset import ChangeSetProposal, ProposedFieldChange, TargetRef
 from rifferr.core.covers import (
     ART_FIELD,
+    CoverCandidate,
     CoverQuery,
     CoverSettings,
     RankedCandidate,
+    filename_glob_order,
     parse_size,
     size_score,
 )
@@ -36,7 +38,7 @@ from rifferr.core.snapshot import AlbumSnapshot, label
 from rifferr.core.workflow.template_fields import TEMPLATE_EXTRA
 from rifferr.covers.base import CoverProvider
 from rifferr.covers.cache import CoverCache
-from rifferr.covers.providers import local_images
+from rifferr.covers.providers import local_paths
 from rifferr.covers.registry import load_providers
 from rifferr.covers.search import (
     DownloadError,
@@ -50,7 +52,7 @@ from rifferr.engine import StepContext, StepResult
 from rifferr.engine.steps import CoverRequest, StepFailure
 
 MAX_KEPT: Final = 60
-"""Candidates stored with a cover review (COVERS-SEARCH-14)."""
+"""Candidates stored with a cover review, plus any remaining local images."""
 QueryField = Literal[
     "artist",
     "album",
@@ -81,11 +83,15 @@ class CoversSearchParams(BaseModel):
     only_missing: bool = Field(default=True, description="Skip albums that already have art")
     local_counts: bool = Field(
         default=True,
-        description="With only_missing: an image in the album folder counts as art",
+        description="With only_missing: an adoptable image in the album folder counts as art",
     )
     adopt_local: bool = Field(
         default=True,
         description="A folder image counted as art becomes the album's art (a ChangeSet)",
+    )
+    adopt_names: list[str] = Field(
+        default=["cover.*", "folder.*"],
+        description="Ordered case-insensitive file-name globs for automatic local cover selection",
     )
     choose: Literal["auto", "review"] = Field(
         default="auto", description="auto: take the best cover; review: always ask"
@@ -104,6 +110,14 @@ class CoversSearchParams(BaseModel):
         json_schema_extra=TEMPLATE_EXTRA,
     )
     refresh: bool = Field(default=False, description="Ignore cached search results")
+
+    @field_validator("adopt_names")
+    @classmethod
+    def _plain_globs(cls, names: list[str]) -> list[str]:
+        for name in names:
+            if not name.strip() or name in (".", "..") or any(c in name for c in "/\\:\0"):
+                raise ValueError("adopt_names must contain file-name globs without paths")
+        return names
 
 
 @dataclass(frozen=True)
@@ -185,19 +199,23 @@ class CoversSearchStep:
                     break
                 name = label(album, fill_missing_album_fields=True)
                 current = album.fields.get(ART_FIELD)
-                looked = params.only_missing and params.local_counts and not current
-                local = _local(album, settings) if looked else None  # read the folder once
-                if params.only_missing and _has_art(current, local):
+                if params.only_missing and current:
                     counts["skipped"] += 1
-                    if local is None or not params.adopt_local:
+                    ctx.log(f"{name}: has art, skipped", target=album.id)
+                    continue
+                local = (
+                    await _local(album, settings, params, providers, client)
+                    if params.only_missing and params.local_counts
+                    else None
+                )
+                if local is not None:
+                    counts["skipped"] += 1
+                    if not params.adopt_local:
                         ctx.log(f"{name}: has art, skipped", target=album.id)
                         continue
-                    path, (width, height) = local
-                    try:
-                        sha, _ = store.put(path.read_bytes())
-                    except OSError as exc:
-                        ctx.log(f"{name}: can't read {path.name}: {exc}", "error", album.id)
-                        continue
+                    path, image = local
+                    width, height = image.info.width, image.info.height
+                    sha, _ = store.put(image.data)
                     ctx.propose(
                         ChangeSetProposal(
                             changes=[ProposedFieldChange(field=ART_FIELD, new=sha, old=None)],
@@ -229,7 +247,7 @@ class CoversSearchStep:
                     counts["review"] += 1
                     continue
                 choice = await choose(
-                    ctx, result, settings, providers, client, cache, params, album.id
+                    ctx, result, settings, providers, client, cache, params, album
                 )
                 if choice is not None:
                     sha, _ = store.put(choice.image.data)
@@ -277,12 +295,15 @@ class CoversSearchStep:
         old: str | None,
         reason: str,
     ) -> None:
+        candidates = result.ranking.ranked + result.ranking.hidden
         ctx.request_cover(
             CoverRequest(
                 album_id=album.id,
                 label=name,
                 query=query,
-                candidates=result.ranking.ranked[:MAX_KEPT],
+                candidates=[
+                    c for i, c in enumerate(candidates) if i < MAX_KEPT or c.path is not None
+                ],
                 dropped=result.ranking.dropped,
                 old_sha256=old,
                 reason=reason,
@@ -291,19 +312,25 @@ class CoversSearchStep:
         ctx.log(f"{name}: waiting for a cover choice in the review queue", target=album.id)
 
 
-def _local(album: AlbumSnapshot, settings: CoverSettings) -> tuple[Path, tuple[int, int]] | None:
-    """The first image in the album folder the ``local`` provider would offer, if enabled."""
+async def _local(
+    album: AlbumSnapshot,
+    settings: CoverSettings,
+    params: CoversSearchParams,
+    providers: Mapping[str, CoverProvider],
+    client: httpx.AsyncClient,
+) -> tuple[Path, Image] | None:
+    """The first named, readable image that passes the automatic cover filters."""
     local = settings.provider("local")
-    if local is None or not local.enabled:
+    if local is None or not local.enabled or not params.adopt_names:
         return None
-    found = local_images(album.path, local.settings.get("patterns"))
-    return found[0] if found else None
-
-
-def _has_art(current: object, local: tuple[Path, tuple[int, int]] | None) -> bool:
-    """COVERS-SEARCH-12: art the backend knows, or (``local_counts``) an image in the
-    album folder that the ``local`` provider would offer (``local``, looked up once)."""
-    return bool(current) or local is not None
+    for path in local_paths(album.path, params.adopt_names):
+        candidate = CoverCandidate.make("local", path=str(path), match_confidence=1)
+        try:
+            image = await download(candidate, settings, providers, client)
+        except DownloadError:
+            continue
+        return path, image
+    return None
 
 
 def build_query(
@@ -364,16 +391,33 @@ async def choose(
     client: httpx.AsyncClient,
     cache: CoverCache,
     params: CoversSearchParams,
-    album_id: str,
+    album: AlbumSnapshot,
 ) -> Choice | None:
     """COVERS-SEARCH-13: the best candidate scoring at least ``min_score`` at its real size.
 
     Candidates are tried best first. One whose size the provider didn't give is
     downloaded to learn it and ranked again; at most ``max_tries`` downloads."""
     weights = plan(settings, params.providers).weights
-    pool: list[tuple[float, int, RankedCandidate, Image | None]] = [
-        (_upper(c, weights), i, c, None) for i, c in enumerate(result.ranking.ranked)
-    ]
+    pool: list[tuple[float, int, RankedCandidate, Image | None]] = []
+    named: list[tuple[tuple[int, str, str], int, RankedCandidate]] = []
+    for i, c in enumerate(result.ranking.ranked):
+        score = _upper(c, weights)
+        if c.path is None:
+            pool.append((score, i, c, None))
+        elif album.path and Path(c.path).parent == Path(album.path) and score >= params.min_score:
+            name_order = filename_glob_order(Path(c.path).name, params.adopt_names)
+            if name_order is not None:
+                named.append((name_order, i, c))
+    local_candidates = iter(sorted(named))
+
+    def next_local() -> None:
+        entry = next(local_candidates, None)
+        if entry is not None:
+            _, i, c = entry
+            pool.append((_upper(c, weights), i, c, None))
+
+    # Only the first eligible local candidate competes with online results.
+    next_local()
     tries = 0
     while pool:
         pool.sort(key=lambda e: (-e[0], e[1]))
@@ -388,7 +432,9 @@ async def choose(
         try:
             got = await download(c, settings, providers, client, cache=cache)
         except DownloadError as exc:
-            ctx.log(f"{c.provider}: {exc}", "error", album_id)
+            ctx.log(f"{c.provider}: {exc}", "error", album.id)
+            if c.path is not None:
+                next_local()
             continue
         real = round(
             weights.get(c.provider, 1.0)
@@ -396,7 +442,10 @@ async def choose(
             * size_score(got.info.width, got.info.height, settings),
             4,
         )
-        pool.append((real, order, c, got))
+        if c.path is not None and real < params.min_score:
+            next_local()
+        else:
+            pool.append((real, order, c, got))
     return None
 
 

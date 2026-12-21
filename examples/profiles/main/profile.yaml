@@ -52,9 +52,6 @@ covers:
   providers:
     - name: coverartarchive
     - name: local
-      settings:
-        # Match front-cover names first (avoid adopting back.jpg / cd.jpg alphabetically).
-        patterns: ["cover.*", "folder.*", "front.*"]
     - name: itunes
     - name: deezer
   search_links:

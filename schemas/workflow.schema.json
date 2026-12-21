@@ -2075,6 +2075,18 @@
           "title": "Adopt Local",
           "type": "boolean"
         },
+        "adopt_names": {
+          "default": [
+            "cover.*",
+            "folder.*"
+          ],
+          "description": "Ordered case-insensitive file-name globs for automatic local cover selection",
+          "items": {
+            "type": "string"
+          },
+          "title": "Adopt Names",
+          "type": "array"
+        },
         "choose": {
           "default": "auto",
           "description": "auto: take the best cover; review: always ask",
@@ -2087,7 +2099,7 @@
         },
         "local_counts": {
           "default": true,
-          "description": "With only_missing: an image in the album folder counts as art",
+          "description": "With only_missing: an adoptable image in the album folder counts as art",
           "title": "Local Counts",
           "type": "boolean"
         },

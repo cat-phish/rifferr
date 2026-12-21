@@ -90,27 +90,35 @@ still run it as a `beets.command` step.
   cached by URL, and stored images by their sha256. A cached result MUST be used without a
   request until it expires; `refresh: true` on a search (API or step) MUST bypass it. Cache
   size MUST be capped by `covers.cache_max` (default 500 MB), oldest used first out.
+  Amended 2026-12-20 (F-COVER-ADOPT): local searches read the current folder and provider
+  patterns each time, so removed files and stale dimensions do not affect automatic selection.
 
 ### The `covers.search` step
-- COVERS-SEARCH-12: `covers.search` MUST run once per album. With `only_missing: true`
-  (default) it MUST skip albums that already have art: an `artpath` that exists, or a
-  `local`-provider match when `local` is enabled and `local_counts: true` (default). Skips
-  MUST be logged per album. When the skip is due only to a local match (the backend has no
-  art for the album) and `adopt_local: true` (default), the step MUST propose the first
-  local match (the `local` provider's pattern order) as the album's art, as a ChangeSet like
-  a chosen cover, so later steps and reviews see the cover the album arrived with
-  (B-096). The image file itself stays where it is.
-- COVERS-SEARCH-13: With `choose: auto` (default), the step MUST take the top-ranked candidate
-  if its score is at least `min_score` (default 0.6) and download it; the bytes MUST be an
-  image (JPEG or PNG by magic bytes) whose real size passes the filters, else the next
-  candidate is tried, up to `max_tries` (default 3). When no candidate qualifies, the album MUST
-  follow `on_none` (`review` default, `skip`, or `fail`). With `choose: review`, every album
-  MUST go to review.
-- COVERS-SEARCH-14: Going to review MUST create a `cover` review item for that album holding
-  the query and the ranked candidates, and pause only that album's lane (C-LANES,
-  non-negotiable 6); the `review.needed` notification rule covers it (NOTIFY-8). The
-  candidates MUST be stored with the item, so the review shows them after a restart without
-  searching again.
+- COVERS-SEARCH-12 (amended 2026-12-20, F-COVER-ADOPT): `covers.search` MUST run once
+  per album. With `only_missing: true` (default), an existing artpath skips the step.
+  When `local_counts: true` (default) and the local provider is enabled, the first usable
+  image matching `adopt_names` (default `["cover.*", "folder.*"]`) also counts as art.
+  The globs match only file names in the album's folder, ignoring case, in pattern order
+  and then alphabetical file-name order. Each image MUST pass the same byte, real-size
+  and aspect checks as an automatic download. Try the next named image if one fails.
+  With `adopt_local: true` (default), propose that image through a ChangeSet. With
+  `adopt_local: false`, skip the album without adopting it. With `local_counts: false`,
+  a local image cannot cause an early skip or adoption. Log skips per album.
+- COVERS-SEARCH-13 (amended 2026-12-20, F-COVER-ADOPT): With `choose: auto` (default),
+  the step MUST take the top-ranked candidate scoring at least `min_score` (default 0.6)
+  and download it. A local candidate is eligible only when its name matches `adopt_names`
+  and it passes the same checks as in -12. The first eligible local candidate in glob
+  and file-name order competes with the online candidates by score. The bytes MUST be a
+  JPEG or PNG whose real size passes the filters, else try the next candidate, up to
+  `max_tries` (default 3). When no candidate qualifies, the album MUST follow `on_none`
+  (`review` default, `skip`, or `fail`). With `choose: review`, open the normal cover
+  review for albums that did not skip in -12.
+- COVERS-SEARCH-14 (amended 2026-12-20, F-COVER-ADOPT): Going to review MUST create a
+  `cover` review item for that album holding the query and the ranked candidates, and
+  pause only that album's lane (C-LANES, non-negotiable 6). The `review.needed` notification
+  rule covers it (NOTIFY-8). Store candidates with the item so review works after a restart.
+  Keep local images matching the local provider's patterns even if their names do not
+  match `adopt_names`, and retain hard-filter reasons so the picker can show hidden images.
 - COVERS-SEARCH-15: A chosen cover (by the step or by a human) MUST be proposed as a ChangeSet
   whose album target carries an `art` change: the image's `sha256`, `width`, `height`,
   `mime`, `provider`, `source_url`, and the album's current art `sha256` as the expected old
@@ -241,7 +249,9 @@ secrets:                        # PROFILE-4 references
   uses: covers.search
   with:
     only_missing: true
-    adopt_local: true           # a folder image becomes the album's art
+    local_counts: true          # a valid named image counts as existing art
+    adopt_local: true           # an adoptable image becomes the album's art
+    adopt_names: ["cover.*", "folder.*"]
     choose: auto                # auto | review
     min_score: 0.6
     max_tries: 3
@@ -392,7 +402,8 @@ Resolved (author, 2026-11-14: "approved, go with your recommendations"):
 4. Images are written as downloaded, no new dependency; resizing and format conversion are
    B-061.
 5. The step's `apply` defaults to `auto`.
-6. `local_counts: true` is the default: a folder image counts as art.
+6. `local_counts: true` is the default. Amended 2026-12-20 (F-COVER-ADOPT): only a
+   readable folder image with an allowed name, size and aspect counts as art.
 
 7. Last.fm (2026-11-23, proposed): leave it out. Its API (`album.getInfo`) lists images of
    at most 300 px, under the default `min_size`, so its candidates would nearly always be

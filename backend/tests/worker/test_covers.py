@@ -20,6 +20,7 @@ from rifferr.core.changeset import ChangeSet, ChangeSource, FieldChange, TargetC
 from rifferr.core.covers import ART_FIELD, CoverCandidate, CoverQuery, sha256_hex
 from rifferr.core.selection import Selection
 from rifferr.covers.http import CoverHttp
+from rifferr.covers.providers import LocalFiles
 from rifferr.engine import StepTypeRegistry
 from rifferr.engine.events import Event
 from rifferr.profile_store import config_root, load_profile
@@ -55,9 +56,9 @@ class Shop:
             )
 
 
-def step(extra: str = "") -> str:
+def step(extra: str = "", providers: str = "shop") -> str:
     return wf(
-        "{id: art, uses: covers.search, with: {providers: [shop]" + extra + "}}",
+        "{id: art, uses: covers.search, with: {providers: [" + providers + "]" + extra + "}}",
         AFTER,
     )
 
@@ -75,7 +76,7 @@ class CoverHarness(Harness):
                     *ALL,
                     ReviewStep(),
                     CoversSearchStep(
-                        providers={"shop": self.shop},
+                        providers={"shop": self.shop, "local": LocalFiles()},
                         cache_root=tmp_path / "cache",
                         art_root=self.art,
                     ),
@@ -364,3 +365,186 @@ async def test_COVERS_SEARCH_31_custom_album_template_is_stripped_too(h: CoverHa
     (query,) = h.shop.queries
     assert (query.album, query.catalognum) == ("B", "CAT 1")
     assert h.art_of("B") is not None
+
+
+# -- F-COVER-ADOPT --------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("local_counts", [True, False])
+@pytest.mark.parametrize("adopt_local", [True, False])
+@pytest.mark.parametrize("only_missing", [True, False])
+async def test_COVER_ADOPT_3_local_art_flags(
+    h: CoverHarness, tmp_path: Path, local_counts: bool, adopt_local: bool, only_missing: bool
+) -> None:
+    folder = tmp_path / "A"
+    folder.mkdir()
+    (folder / "Cover.JPEG").write_bytes(jpeg(800, 800))
+    h.album("A", path=str(folder))
+    h.shop.answers["A"] = [answer("big.jpg")]
+    h.submit(
+        step(
+            f", local_counts: {str(local_counts).lower()}, adopt_local: {str(adopt_local).lower()}"
+            f", only_missing: {str(only_missing).lower()}"
+        )
+    )
+    await h.until(lambda: h.state() == "succeeded")
+    if local_counts and only_missing:
+        assert h.shop.queries == []
+        assert h.art_of("A") == (sha256_hex(jpeg(800, 800)) if adopt_local else None)
+    else:
+        assert len(h.shop.queries) == 1
+        assert h.art_of("A") == sha256_hex(jpeg(1200, 1200))
+
+
+@pytest.mark.parametrize("only_missing", [True, False])
+async def test_COVER_ADOPT_1_name_order_and_COVER_ADOPT_2_try_next(
+    h: CoverHarness, tmp_path: Path, only_missing: bool
+) -> None:
+    folder = tmp_path / "A"
+    folder.mkdir()
+    (folder / "cover.jpg").write_bytes(jpeg(128, 128))
+    (folder / "cover.png").write_bytes(b"invalid")
+    (folder / "Cover.jpeg").symlink_to(tmp_path / "outside.jpg")
+    (tmp_path / "outside.jpg").write_bytes(jpeg(1500, 1500))
+    (folder / "back.jpg").write_bytes(jpeg(1500, 1500))
+    (folder / "folder-B.jpg").write_bytes(jpeg(1200, 1200))
+    (folder / "folder-a.jpg").write_bytes(jpeg(1100, 1000))
+    h.album("A", path=str(folder))
+    h.submit(
+        step(
+            f", only_missing: {str(only_missing).lower()}, adopt_names: ['COVER.*', 'folder-*']",
+            providers="local",
+        )
+    )
+    await h.until(lambda: h.state() == "succeeded")
+    assert h.art_of("A") == sha256_hex(jpeg(1100, 1000))
+
+
+@pytest.mark.parametrize("names", ["", ", adopt_names: []"])
+@pytest.mark.parametrize("on_none", ["review", "skip", "fail"])
+async def test_COVER_ADOPT_4_local_only_no_adoptable_image(
+    h: CoverHarness, tmp_path: Path, names: str, on_none: str
+) -> None:
+    folder = tmp_path / "A"
+    folder.mkdir()
+    (folder / "back.jpg").write_bytes(jpeg(1200, 1200))
+    (folder / "cover.jpg").write_bytes(jpeg(128, 128))
+    (folder / "folder.jpg").write_bytes(jpeg(1270, 1000))
+    if names:
+        (folder / "cover.jpg").write_bytes(jpeg(900, 900))
+    h.album("A", path=str(folder))
+    h.submit(step(f", on_none: {on_none}{names}", providers="local"))
+    await h.until(
+        lambda: (
+            h.state()
+            == {"review": "waiting_review", "skip": "succeeded", "fail": "failed"}[on_none]
+        )
+    )
+    assert h.art_of("A") is None
+    if on_none == "review":
+        (review,) = h.reviews.pending(run_id=RUN)
+        assert {c.title: c.filtered for c in review.candidates} == {
+            "back.jpg": None,
+            "cover.jpg": None if names else "small",
+            "folder.jpg": "aspect",
+        }
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+async def test_COVER_ADOPT_2_local_provider_patterns_independent(
+    h: CoverHarness, tmp_path: Path, enabled: bool
+) -> None:
+    folder = tmp_path / "A"
+    folder.mkdir()
+    (folder / "cover.jpg").write_bytes(jpeg(800, 800))
+    (folder / "back.jpg").write_bytes(jpeg(1200, 1200))
+    path = config_root() / "profiles" / "main" / "profile.yaml"
+    path.write_text(
+        path.read_text()
+        + (
+            f"covers:\n  providers:\n    - name: local\n      enabled: {str(enabled).lower()}\n"
+            "      settings: {patterns: ['back.*']}\n    - name: shop\n"
+        )
+    )
+    h.album("A", path=str(folder))
+    h.shop.answers["A"] = [answer("big.jpg")]
+    h.submit(step())
+    await h.until(lambda: h.state() == "succeeded")
+    assert h.art_of("A") == sha256_hex(jpeg(800, 800) if enabled else jpeg(1200, 1200))
+
+
+@pytest.mark.parametrize("only_missing", [True, False])
+async def test_COVER_ADOPT_2_oversize_unreadable_and_invalid_try_next(
+    h: CoverHarness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, only_missing: bool
+) -> None:
+    folder = tmp_path / "A"
+    folder.mkdir()
+    (folder / "cover.jpg").write_bytes(jpeg(1000, 1000) + b"x" * 1000)
+    (folder / "cover.jpeg").write_bytes(jpeg(900, 900))
+    (folder / "cover.png").write_bytes(b"invalid")
+    (folder / "folder.jpg").write_bytes(jpeg(800, 800))
+    path = config_root() / "profiles" / "main" / "profile.yaml"
+    path.write_text(path.read_text() + "covers:\n  max_bytes: 1000\n")
+    open_file = Path.open
+
+    def checked_open(self: Path, *args: Any, **kwargs: Any) -> Any:
+        if self.name == "cover.jpeg":
+            raise PermissionError("unreadable")
+        return open_file(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", checked_open)
+    h.album("A", path=str(folder))
+    h.submit(step(f", only_missing: {str(only_missing).lower()}", providers="local"))
+    await h.until(lambda: h.state() == "succeeded")
+    assert h.art_of("A") == sha256_hex(jpeg(800, 800))
+
+
+async def test_COVER_ADOPT_4_online_rank_and_local_counts_false(
+    h: CoverHarness, tmp_path: Path
+) -> None:
+    folder = tmp_path / "A"
+    folder.mkdir()
+    (folder / "cover.jpg").write_bytes(jpeg(800, 800))
+    (folder / "back.jpg").write_bytes(jpeg(1300, 1300))
+    h.album("A", path=str(folder))
+    h.shop.answers["A"] = [answer("big.jpg")]
+    h.submit(step(", local_counts: false", providers="local, shop"))
+    await h.until(lambda: h.state() == "succeeded")
+    assert h.art_of("A") == sha256_hex(jpeg(1200, 1200))
+
+
+async def test_COVER_ADOPT_4_review_respects_local_provider_patterns(
+    h: CoverHarness, tmp_path: Path
+) -> None:
+    folder = tmp_path / "A"
+    folder.mkdir()
+    (folder / "cover.jpg").write_bytes(jpeg(800, 800))
+    (folder / "back.jpg").write_bytes(jpeg(128, 128))
+    path = config_root() / "profiles" / "main" / "profile.yaml"
+    path.write_text(
+        path.read_text()
+        + ("covers:\n  providers:\n    - name: local\n      settings: {patterns: ['back.*']}\n")
+    )
+    h.album("A", path=str(folder))
+    h.submit(step(", local_counts: false, choose: review", providers="local"))
+    await h.until(lambda: h.state() == "waiting_review")
+    (review,) = h.reviews.pending(run_id=RUN)
+    assert [(c.title, c.filtered) for c in review.candidates] == [("back.jpg", "small")]
+    assert h.art_of("A") is None
+
+
+async def test_COVER_ADOPT_2_uses_the_same_full_image_check_as_download(
+    h: CoverHarness, tmp_path: Path
+) -> None:
+    # The size marker can come after a large JPEG metadata header.
+    image = jpeg(800, 800)
+    segment = b"\xff\xe1\xff\xff" + bytes(65533)
+    data = image[:2] + segment * 17 + image[2:]
+    folder = tmp_path / "A"
+    folder.mkdir()
+    (folder / "cover.jpg").write_bytes(data)
+    h.album("A", path=str(folder))
+    h.submit(step())
+    await h.until(lambda: h.state() == "succeeded")
+    assert h.art_of("A") == sha256_hex(data)
+    assert h.shop.queries == []
