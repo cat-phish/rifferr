@@ -519,3 +519,83 @@ async def test_LIBRARY_HUB_16_other_runs_keep_one_card_per_changeset(
     queue = (await api.client.get("/api/review", params={"profile": "main"})).json()
     kinds = [q["kind"] for q in queue if q["run_id"] == run_id]
     assert kinds == ["changeset"] * _BIG
+
+
+def test_FIELD_SUGGEST_1_labels_in_file_order_safe_paths_and_one_warning(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    from rifferr.choice_rules import suggestion_labels
+
+    rules = tmp_path / "rules"
+    (rules / "sub").mkdir(parents=True)
+    known = "target: genres\nrules:\n  - {label: Punk, actions: [{set: {genres: Different}}]}\n"
+    (rules / "sub" / "z.yaml").write_text(known.replace("Punk", "Pop Punk"))
+    (rules / "b.yml").write_text(known.replace("Punk", "Ska"))
+    (rules / "a.yaml").write_text(
+        known + "  - {label: Jazz, when: 'year:1990', actions: [{set: {genres: Jazz}}]}\n"
+        "  - {label: Ska, actions: [{set: {genres: Ska}}]}\n"
+    )
+    (rules / "other.yaml").write_text(known.replace("genres", "mood"))
+    (rules / "memory.yaml").write_text("remembered: {one: two}\n")
+    (rules / "names.yaml").write_text("- a name\n")
+    (rules / "bad.yaml").write_text("target: genres\nrules: [{label: Broken}]")
+    (tmp_path / "outside.yaml").write_text(known.replace("Punk", "Secret"))
+    (rules / "escape.yaml").symlink_to(tmp_path / "outside.yaml")
+    assert suggestion_labels(tmp_path, "genres", "") == ["Punk", "Jazz", "Ska", "Pop Punk"]
+    assert suggestion_labels(tmp_path, "genres", "uN") == ["Punk", "Pop Punk"]
+    assert caplog.text.count("bad.yaml") == 1
+    assert "memory.yaml" not in caplog.text
+    assert "names.yaml" not in caplog.text
+    (rules / "bad.yaml").write_text(known.replace("Punk", "Fixed"))
+    assert suggestion_labels(tmp_path, "genres", "fix") == ["Fixed"]
+
+
+async def test_FIELD_SUGGEST_1_3_profile_values_while_busy(api: Api) -> None:
+    from tests.api.conftest import SLOW
+
+    create_profile(config_root(), "other")
+    for profile in ("main", "other"):
+        rules = profile_dir(config_root(), profile) / "rules"
+        rules.mkdir(exist_ok=True)
+        (rules / "unused.yaml").write_text(
+            f"target: album\nrules:\n  - label: {profile} Album\n"
+            "    actions: [{set: {album: X}}]\n"
+        )
+    api.add_workflow("slow", SLOW)
+    run = await api.start("slow")
+    url = "/api/profiles/main/library/values"
+    params = {"field": "album", "scope": "album", "q": "LbU", "limit": 1}
+    try:
+        response = await api.client.get(url, params=params)
+        assert response.status_code == 200, response.text
+        assert response.json() == {"rule_values": ["main Album"], "values": ["Album 0"]}
+        assert (await api.client.get(f"/api/runs/{run}")).json()["state"] in ("queued", "running")
+    finally:
+        await api.client.post(f"/api/runs/{run}/cancel")
+    other = await api.client.get(url.replace("main", "other"), params=params)
+    assert other.json()["rule_values"] == ["other Album"]
+    assert (await api.client.get(url.replace("main", "missing"), params=params)).status_code == 404
+    for bad in (
+        {"limit": 21},
+        {"limit": 0},
+        {"scope": "all"},
+        {"field": "album; DROP TABLE albums"},
+    ):
+        assert (await api.client.get(url, params=params | bad)).status_code == 400
+
+
+async def test_FIELD_SUGGEST_2_3_authenticated_profile_isolation(beets_env: BeetsEnv) -> None:
+    seed(
+        beets_env.backend(),
+        [{"albumartist": "Band", "album": "Private", "items": [{"title": "Track"}]}],
+    )
+    empty = BeetsEnv(beets_env.root / "empty")
+    empty.write_config()
+    create_profile(config_root(), "empty", empty.beetsdir)
+    async with real_api(beets_env.root, beets_env.beetsdir) as api:
+        url = "/api/profiles/main/library/values?field=album&scope=album"
+        denied = await api.client.get(url, headers={"authorization": "Bearer invalid"})
+        assert denied.status_code == 401
+        assert (await api.client.get(url)).json()["values"] == ["Private"]
+        assert (await api.client.get(url.replace("main", "empty"))).json()["values"] == []
+        assert not (empty.beetsdir / "library.db").exists()

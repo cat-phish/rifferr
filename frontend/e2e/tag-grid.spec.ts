@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("TAG_GRID_15 READ_ORDER_8 library grid: query, expand, edit, check, apply, undo", async ({
+test("FIELD_SUGGEST_5 TAG_GRID_15 READ_ORDER_8 library grid: query, expand, edit, check, apply, undo", async ({
   page,
 }) => {
   const token = process.env.RIFFERR_E2E_TOKEN ?? "";
@@ -19,6 +19,19 @@ test("TAG_GRID_15 READ_ORDER_8 library grid: query, expand, edit, check, apply, 
 
   await album.getByRole("button", { name: "Expand" }).click();
   await expect(rows.nth(1)).toHaveAttribute("data-row", /^item:/);
+
+  const artist = album.locator('[data-testid=cell][data-field="albumartist"]');
+  const originalArtist = await artist.textContent();
+  await artist.dblclick();
+  const artistInput = page.getByRole("combobox", { name: "albumartist value" });
+  await artistInput.fill("ulture");
+  await expect(page.getByRole("option", { name: "Culture Shock" })).toBeVisible();
+  await artistInput.press("ArrowDown");
+  await artistInput.press("Enter");
+  await expect(artistInput).toHaveValue("Culture Shock");
+  await expect(artist).not.toHaveAttribute("data-pending", "true");
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(artist).toHaveAttribute("data-pending", "true");
 
   const year = album.locator('[data-testid=cell][data-field="year"]');
   const before = (await year.textContent())?.trim() ?? "";
@@ -45,6 +58,7 @@ test("TAG_GRID_15 READ_ORDER_8 library grid: query, expand, edit, check, apply, 
   await expect(page.getByTestId("undo-result").first()).toContainText("Undone.", {
     timeout: 30_000,
   });
+  await expect(artist).toHaveText(originalArtist ?? "");
   await expect(year).toHaveText(before, { timeout: 15_000 });
   await expect(edit).toContainText("undone");
 });

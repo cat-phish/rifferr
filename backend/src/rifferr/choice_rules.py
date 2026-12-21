@@ -11,9 +11,11 @@ and order survive.
 from __future__ import annotations
 
 import io
+import logging
 import os
 import re
 import shlex
+import threading
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -98,11 +100,13 @@ def resolve_rules(profile_dir: Path, path: str, *, must_exist: bool = True) -> P
     return real
 
 
-def _read_rules(path: Path) -> RulesFile:
+def _read_rules(path: Path, *, discovery: bool = False) -> RulesFile:
     try:
         data = YAML(typ="safe").load(path.read_text(encoding="utf-8"))
+        if discovery and (not isinstance(data, dict) or "target" not in data):
+            return RulesFile()
         return RulesFile.model_validate(data or {})
-    except (OSError, YAMLError) as exc:
+    except (OSError, UnicodeError, YAMLError) as exc:
         raise RulesError(f"rules file {path.name}: {exc}") from None
     except ValidationError as exc:
         problems = "; ".join(
@@ -120,6 +124,41 @@ def load_rules(path: Path) -> RulesFile:
         return _rules.get(path)
     except OSError as exc:  # missing or unreadable
         raise RulesError(f"rules file {path.name}: {exc}") from None
+
+
+def _discover(path: Path) -> RulesFile:
+    try:
+        return _read_rules(path, discovery=True)
+    except RulesError:
+        # Cache failures too, so typing more characters doesn't repeat the warning.
+        logging.getLogger(__name__).warning("Skipping invalid choice rules file %s", path)
+        return RulesFile()
+
+
+_discovered = FileCache(_discover)
+_discovery_lock = threading.Lock()
+
+
+def suggestion_labels(profile_dir: Path, field: str, q: str) -> list[str]:
+    base = rules_dir(profile_dir)
+    if not base.resolve().is_relative_to(profile_dir.resolve()):
+        return []
+    needle = q.casefold()
+    labels: dict[str, None] = {}
+    for path in sorted(base.rglob("*")):
+        if path.suffix.lower() not in (".yaml", ".yml"):
+            continue
+        try:
+            resolved = resolve_rules(profile_dir, path.relative_to(base).as_posix())
+            with _discovery_lock:
+                rules = _discovered.get(resolved)
+        except (OSError, RulesError):
+            continue
+        if rules.target == field:
+            for rule in rules.rules:
+                if needle in rule.label.casefold():
+                    labels[rule.label] = None
+    return list(labels)
 
 
 def substitute(value: Any, name: str, text: str) -> Any:
@@ -182,6 +221,7 @@ def _save_doc(path: Path, yaml: YAML, doc: CommentedMap) -> None:
     yaml.dump(doc, out)
     atomic_write(path, out.getvalue().encode("utf-8"))
     _rules.forget(path)
+    _discovered.forget(path)
 
 
 def _find(rules: CommentedSeq, label: str, when: str | None, target: str, value: Any) -> int:

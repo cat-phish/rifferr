@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { trustWorkflow } from "./trust";
 
-test("TAGS_CHOOSE_12 choose a non-suggested option, enter a custom value, undo the run", async ({
+test("FIELD_SUGGEST_5 TAGS_CHOOSE_12 choose a non-suggested option, enter a custom value, undo the run", async ({
   page,
 }) => {
   await page.goto(`/auth/exchange?token=${process.env.RIFFERR_E2E_TOKEN ?? ""}`);
@@ -39,7 +39,12 @@ test("TAGS_CHOOSE_12 choose a non-suggested option, enter a custom value, undo t
   await page.getByRole("tab", { name: /dates/ }).click({ timeout: 30_000 });
   const dates = page.locator('[data-testid=queue-item][data-kind="choice"]');
   await expect(dates.getByTestId("choice-custom")).toBeVisible({ timeout: 30_000 });
-  await dates.getByLabel("releasedate").fill("2004-03-22");
+  // The genre rules belong to a different workflow in the same profile.
+  const bucket = dates.getByRole("combobox", { name: "genrebucket" });
+  await bucket.fill("unk");
+  await page.getByRole("option", { name: "Punk", exact: true }).click();
+  await expect(bucket).toHaveValue("Punk");
+  await dates.getByRole("combobox", { name: "releasedate" }).fill("2004-03-22");
   await dates.getByRole("button", { name: "Apply" }).click();
   await expect(page.getByTestId("queue-empty")).toBeVisible({ timeout: 30_000 });
 

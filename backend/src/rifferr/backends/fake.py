@@ -49,8 +49,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
 
-from pydantic import JsonValue
-
 from rifferr.artstore import ArtStore, art_problem
 from rifferr.backends.base import (
     ADOPT_BATCH,
@@ -71,7 +69,7 @@ from rifferr.backends.base import (
 )
 from rifferr.backends.coerce import coerce_value
 from rifferr.backends.edition_facts import album_edition_facts
-from rifferr.backends.fake_query import matches_all, parse_query, query_spans, render
+from rifferr.backends.fake_query import explain_query, matches_all, parse_query, query_spans, render
 from rifferr.core.artist_variants import (
     AlbumVariants,
     ArtistIndex,
@@ -115,6 +113,7 @@ from rifferr.core.library import (
     LibraryStats,
     PathDriftResult,
     RecentAlbum,
+    ValueQuery,
 )
 from rifferr.core.moves import (
     ALL_ARTIFACTS,
@@ -470,6 +469,16 @@ class FakeBackend:
     def configured_plugins(self) -> list[str]:
         return list(self.plugins_list)
 
+    def field_values(self, query: ValueQuery) -> list[str] | None:
+        self._need("query")
+        if self.field_types.get(query.field, _STR) not in (_STR, _LIST):
+            return None
+        if not self.db_initialized:
+            return []
+        if query.scope == "album":
+            return query.ranked(a.fields.get(query.field) for a in self._albums)
+        return query.ranked(i.fields.get(query.field) for a in self._albums for i in a.items)
+
     def library_stats(self, *, recent_limit: int = 15) -> LibraryStats:
         self._need("query")
         if not self.db_initialized:
@@ -706,18 +715,7 @@ class FakeBackend:
 
     def explain_query(self, query: str, album: AlbumSnapshot) -> list[QueryTerm]:
         """REVIEW-CONTEXT-2 for the fake's own subset (AND of field terms only)."""
-        out: list[QueryTerm] = []
-        for word in shlex.split(query):
-            (term,) = parse_query(shlex.quote(word))
-            out.append(
-                QueryTerm(
-                    term=word,
-                    fields=[term.field],
-                    values={term.field: cast(JsonValue, album.fields.get(term.field))},
-                    matched=self.matches(shlex.quote(word), album),
-                )
-            )
-        return out
+        return explain_query(query, album, self.matches)
 
     def escape_template(self, text: str) -> str:
         return _SPECIALS.sub(r"$\1", text)

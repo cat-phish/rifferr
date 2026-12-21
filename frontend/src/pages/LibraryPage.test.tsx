@@ -133,7 +133,7 @@ const calls = (all: Call[], method: string, path: string) =>
 
 async function editCell(key: string, field: string, value: string) {
   fireEvent.doubleClick(cellOf(key, field));
-  const input = await screen.findByLabelText(`${field} value`);
+  const input = await screen.findByLabelText(`${field} value`, { selector: "input" });
   fireEvent.change(input, { target: { value } });
   fireEvent.keyDown(input, { key: "Enter" });
 }
@@ -204,8 +204,8 @@ test("TAG_GRID_3 default columns: built-in, profile, remembered choice", async (
   expect(cellOf("album:a1", "albumartist")).toHaveStyle({ width: "222px" });
 });
 
-test("TAG_GRID_4 albums expand to their editable items", async () => {
-  setup();
+test("TAG_GRID_4 FIELD_SUGGEST_5 expanded tracks request item values and allow free entry on lookup failure", async () => {
+  const { calls: all } = setup();
   renderApp("/library?profile=main&tab=browse");
   await waitFor(() => {
     expect(screen.getAllByTestId("grid-row")).toHaveLength(2);
@@ -215,7 +215,19 @@ test("TAG_GRID_4 albums expand to their editable items", async () => {
     expect(screen.getAllByTestId("grid-row")).toHaveLength(4);
   });
   expect(cellOf("item:i2", "title")).toHaveTextContent("Two");
-  await editCell("item:i2", "title", "Deux");
+  fireEvent.doubleClick(cellOf("item:i2", "title"));
+  const title = await screen.findByRole("combobox", { name: "title value" });
+  fireEvent.focus(title);
+  fireEvent.change(title, { target: { value: "Deux" } });
+  await waitFor(() => {
+    const lookup = calls(all, "GET", "/api/profiles/main/library/values").at(-1);
+    expect(Object.fromEntries(lookup?.search ?? [])).toMatchObject({
+      scope: "item",
+      field: "title",
+      q: "Deux",
+    });
+  });
+  fireEvent.keyDown(title, { key: "Enter" });
   expect(cellOf("item:i2", "title")).toHaveAttribute("data-pending", "true");
 });
 
@@ -255,12 +267,12 @@ test("TAG_GRID_5 a shared editor switches cells and Escape restores focus", asyn
   const first = cellOf("album:a1", "album");
   const second = cellOf("album:a2", "album");
   fireEvent.keyDown(first, { key: "Enter" });
-  const input = await screen.findByLabelText("album value");
+  const input = await screen.findByLabelText("album value", { selector: "input" });
   expect(input).toHaveValue(first.textContent);
   fireEvent.change(input, { target: { value: "discard this draft" } });
 
   fireEvent.doubleClick(second);
-  const next = await screen.findByLabelText("album value");
+  const next = await screen.findByLabelText("album value", { selector: "input" });
   expect(next).toHaveValue(second.textContent);
   expect(screen.getAllByTestId("cell-editor")).toHaveLength(1);
   fireEvent.keyDown(next, { key: "Escape" });

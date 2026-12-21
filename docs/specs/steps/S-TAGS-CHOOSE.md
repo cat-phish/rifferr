@@ -33,9 +33,11 @@ waits (non-negotiable 6).
   decided yet" on a big import).
 - TAGS-CHOOSE-4: A choice review MUST show the album, the `show` fields (album facts too, e.g. `rf_items`), each option's label
   with a preview of its field changes, the suggestion preselected, and for `custom` an input
-  per field typed by the backend's field type (lists as tag inputs). A custom field that is
-  the `options_from` rules file's target MUST suggest the values its rules set, in file
-  order, while typing; free entry stays allowed (author, 2026-11-25). On single cards,
+  per field typed by the backend's field type (lists as tag inputs).
+  Amended 2026-12-21 by F-FIELD-SUGGEST. Custom text and list fields MUST suggest
+  labels from all matching choice files in the profile, then existing album values.
+  Suggestions come from the current profile even for saved reviews. Free entry
+  stays allowed. Only submitting a decision can learn a rule. On single cards,
   Custom MUST start list fields empty and prefill text fields with their current values
   (B-231). Every choice card MUST append the original year to its album name as `Album (1979)`,
   using `original_year` when set, else `year`, and no year when neither is set (B-235).

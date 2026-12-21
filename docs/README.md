@@ -14,6 +14,11 @@ human review.
   can be undone.
 - An album that needs a decision waits in the review queue. Other albums in the
   same run keep going.
+- In the Library grid, editable review gates and individual or grouped Custom
+  choices, type part of a text or list value to see suggestions. Rifferr shows
+  matching choice rule labels from this profile first, then values used in its
+  library. For example, typing `pu` can offer both `Punk` and `Pop Punk`. You can
+  also enter a new value. Picking a suggestion only fills the editor.
 - Automatic local cover selection checks the image's name, size and shape. A
   `covers.search` step can set `adopt_names` (default `["cover.*", "folder.*"]`).
   The cover picker still offers images matching the local provider's patterns.

@@ -92,6 +92,7 @@ function setup(reviews: S["ChoiceReview"][]) {
   return mockApi({
     "GET /api/profiles": () => PROFILES,
     "GET /api/review": () => reviews.map(item),
+    "GET /api/profiles/main/library/values": () => ({ rule_values: [], values: ["Epitaph"] }),
     "POST /api/choices/decisions": (call: Call) => {
       const body = call.body as { ids: string[] };
       return { results: body.ids.map((id) => ({ id, result: "queued", job_id: `j-${id}` })) };
@@ -187,14 +188,18 @@ test("CHOICE_GROUPS_4_6 unticked albums stay out; the decision names the label",
   ]);
 });
 
-test("CHOICE_GROUPS_6 custom values go to every ticked album", async () => {
+test("FIELD_SUGGEST_5 CHOICE_GROUPS_6 custom values go to every ticked album", async () => {
   const text = { custom: [{ field: "label", kind: "text" as const, value: null }] };
   const { calls } = setup(THREE.slice(0, 2).map((r) => ({ ...r, ...text })));
   grouped();
   renderApp("/review?profile=main");
   const group = await screen.findByTestId("choice-group");
   fireEvent.click(within(within(group).getByTestId("choice-group-custom")).getByRole("radio"));
-  fireEvent.change(within(group).getByLabelText("label"), { target: { value: "Epitaph" } });
+  const input = within(group).getByLabelText("label", { selector: "input" });
+  fireEvent.focus(input);
+  fireEvent.change(input, { target: { value: "Epi" } });
+  fireEvent.click(await screen.findByRole("option", { name: "Epitaph" }));
+  expect(posted(calls)).toEqual([]);
   fireEvent.click(within(group).getByRole("button", { name: "Apply to 2 albums" }));
   await waitFor(() => {
     expect(posted(calls)).toHaveLength(1);
@@ -228,7 +233,7 @@ test("CHOICE_GROUPS_5 group custom starts empty even when albums have text value
   renderApp("/review?profile=main");
   const group = await screen.findByTestId("choice-group");
   fireEvent.click(within(within(group).getByTestId("choice-group-custom")).getByRole("radio"));
-  expect(within(group).getByLabelText("label")).toHaveValue("");
+  expect(within(group).getByLabelText("label", { selector: "input" })).toHaveValue("");
 });
 
 test("CHOICE_GROUPS_6 group custom sends only the edited fields", async () => {
@@ -243,7 +248,9 @@ test("CHOICE_GROUPS_6 group custom sends only the edited fields", async () => {
   renderApp("/review?profile=main");
   const group = await screen.findByTestId("choice-group");
   fireEvent.click(within(within(group).getByTestId("choice-group-custom")).getByRole("radio"));
-  fireEvent.change(within(group).getByLabelText("label"), { target: { value: "Fat" } });
+  fireEvent.change(within(group).getByLabelText("label", { selector: "input" }), {
+    target: { value: "Fat" },
+  });
   fireEvent.click(within(group).getByRole("button", { name: "Apply to 2 albums" }));
   await waitFor(() => {
     expect(posted(calls)).toHaveLength(1);

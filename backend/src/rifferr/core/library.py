@@ -3,14 +3,47 @@ prune previews."""
 
 from __future__ import annotations
 
+from collections import Counter
+from collections.abc import Iterable
+from heapq import nsmallest
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+
+from rifferr.core.changeset import FieldName
+from rifferr.core.selection import Scope
+from rifferr.core.snapshot import FieldValue
 
 _FORBID = ConfigDict(extra="forbid")
 _FROZEN = ConfigDict(frozen=True, extra="forbid")
 
 DuplicateScope = Literal["album", "mb_albumid", "item", "loose"]
+
+
+class FieldValues(BaseModel):
+    rule_values: list[str]
+    values: list[str]
+
+
+class ValueQuery(BaseModel):
+    """One tag in one scope, matched as literal text (FIELD-SUGGEST-2, -3)."""
+
+    model_config = _FROZEN
+
+    field: FieldName
+    scope: Scope
+    q: str = ""
+    limit: int = Field(default=20, ge=1, le=20)
+
+    def ranked(self, values: Iterable[FieldValue]) -> list[str]:
+        needle = self.q.casefold()
+        counts = Counter(
+            entry
+            for value in values
+            for entry in (value if isinstance(value, list) else [value])
+            if isinstance(entry, str) and entry.strip() and needle in entry.casefold()
+        )
+        return nsmallest(self.limit, counts, key=lambda v: (-counts[v], v.casefold(), v))
 
 
 class FormatCount(BaseModel):

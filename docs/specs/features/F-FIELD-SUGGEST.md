@@ -80,11 +80,13 @@ The endpoint and all suggestion lookups are read-only.
 None from the 2026-12-20 grill.
 
 ## Tasks
-- [ ] Rule label discovery and ordering, including invalid and unused files
+- [x] Rule label discovery and ordering, including invalid and unused files
       (FIELD-SUGGEST-1).
-- [ ] Backend, read-only worker and bounded API lookup with tests for scope, counts,
+- [x] Backend, read-only worker and bounded API lookup with tests for scope, counts,
       list entries, filtering, empty DB, and profile isolation (FIELD-SUGGEST-2, -3).
-- [ ] Shared field suggestion behavior across all editors (FIELD-SUGGEST-4 .. -6),
-      with frontend tests and Playwright coverage of a grid edit and a Custom choice.
-- [ ] Regenerate API types and sync F-TAG-GRID, S-TAGS-CHOOSE, F-CHOICE-GROUPS and
+- [x] Shared input for both grids and individual and grouped Custom choices
+      (FIELD-SUGGEST-4 .. -6), with frontend tests and Playwright coverage of a
+      grid edit and a Custom choice.
+- [ ] Use the shared input in the Edit… form (F-ALBUM-EDIT, FIELD-SUGGEST-5, -6).
+- [x] Regenerate API types and sync F-TAG-GRID, S-TAGS-CHOOSE, F-CHOICE-GROUPS and
       the edit-enabled review gate description in S-REVIEW.

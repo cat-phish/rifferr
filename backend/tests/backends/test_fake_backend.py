@@ -238,3 +238,24 @@ def test_BACKEND_8_fake_backend_runs_the_shared_contract_suite() -> None:
     assert issubclass(TestFakeBackendContract, BackendContract)
     contract_tests = [n for n in dir(BackendContract) if n.startswith("test_BACKEND_")]
     assert len(contract_tests) >= 10
+
+
+def test_FIELD_SUGGEST_2_3_fake_values_limit_and_list_entries() -> None:
+    from rifferr.core.library import ValueQuery
+
+    backend = FakeBackend()
+    for index in range(25):
+        backend.add_album(
+            {
+                "album": f"Record {index:02}",
+                "genres": ["", "  ", "Rock", "Jazz" if index else "Pop"],
+                "items": [{"genres": ["Metal"]}],
+            }
+        )
+    ro = backend.read_only_view()
+    assert ro.field_values(ValueQuery(field="album", scope="album")) == [
+        f"Record {i:02}" for i in range(20)
+    ]
+    assert ro.field_values(ValueQuery(field="genres", scope="album")) == ["Rock", "Jazz", "Pop"]
+    assert ro.field_values(ValueQuery(field="genres", scope="item", q="ET")) == ["Metal"]
+    assert backend.apply_calls == []

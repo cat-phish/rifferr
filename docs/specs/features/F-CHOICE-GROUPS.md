@@ -48,7 +48,9 @@ Grouped choice reviews
   suggestion MUST be the option suggested for the most ticked albums. On a tie the earlier
   option in that order wins, and when no album has a suggestion nothing is preselected.
   Custom entry MUST behave as on a single card (TAGS-CHOOSE-4), except that every group
-  custom field starts empty (B-231).
+  custom field starts empty (B-231). Amended 2026-12-21 by F-FIELD-SUGGEST.
+  Text and list fields use the group's profile and album scope for suggestions.
+  A suggestion changes neither the ticked albums nor their decisions.
 - CHOICE-GROUPS-6: Deciding a group MUST be `POST /api/choices/decisions {ids, decision,
   option?, values?, note?}`, with at most 500 ids. Each ticked review MUST be decided as if
   decided alone (TAGS-CHOOSE-5, -6):

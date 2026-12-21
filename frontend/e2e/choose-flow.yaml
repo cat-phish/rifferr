@@ -25,4 +25,4 @@ steps:
   - id: dates
     uses: tags.choose
     with:
-      custom: [releasedate]
+      custom: [releasedate, genrebucket]

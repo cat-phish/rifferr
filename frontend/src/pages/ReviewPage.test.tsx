@@ -850,7 +850,7 @@ test("REVIEW_13 REVIEW_14 an edit gate holds edits; Discard edits is apart from 
   const card = await screen.findByTestId("queue-item");
   const check = await within(card).findByTestId("album-check");
   fireEvent.click(await within(check).findByRole("button", { name: "Edit albumtype" }));
-  const input = await screen.findByLabelText("albumtype value");
+  const input = await screen.findByLabelText("albumtype value", { selector: "input" });
   fireEvent.change(input, { target: { value: "album" } });
   fireEvent.keyDown(input, { key: "Enter" });
   expect(within(check).getAllByTestId("edit-pencil").length).toBeGreaterThan(0);
@@ -936,7 +936,7 @@ test("REVIEW_POLISH_8 REVIEW_POLISH_10 final-write shows a sharp cover and every
   expect(within(tracks).getAllByRole("button", { name: "Edit title" })).toHaveLength(2);
 });
 
-test("REVIEW_14 the editor offers the value before this run", async () => {
+test("FIELD_SUGGEST_5 REVIEW_14 the editor offers the value before this run", async () => {
   const { calls } = setup({
     queue: () => [gateItem(gate({ edit: true, on_reject: "stop" }))],
     extra: {
@@ -945,6 +945,10 @@ test("REVIEW_14 the editor offers the value before this run", async () => {
         album: { album: "Live", albumartist: "Band" },
         items: {},
         folder: [],
+      }),
+      "GET /api/profiles/main/library/values": () => ({
+        rule_values: ["Live at home"],
+        values: [],
       }),
       "GET /api/profiles/main/library": () => ({
         albums: [
@@ -971,13 +975,18 @@ test("REVIEW_14 the editor offers the value before this run", async () => {
   // No value before the run to offer.
   const albumType = await within(check).findByRole("button", { name: "Edit albumtype" });
   fireEvent.click(albumType);
-  await screen.findByLabelText("albumtype value");
+  await screen.findByLabelText("albumtype value", { selector: "input" });
   expect(screen.queryByTestId("cell-editor-before")).not.toBeInTheDocument();
   fireEvent.click(within(check).getByRole("button", { name: "Edit album" }));
-  const input = await screen.findByLabelText("album value");
+  const input = await screen.findByLabelText("album value", { selector: "input" });
   expect(screen.getAllByTestId("cell-editor")).toHaveLength(1);
   expect(albumType).toHaveAttribute("aria-expanded", "false");
   expect(input).toHaveValue("Live (EP)");
+  fireEvent.focus(input);
+  fireEvent.change(input, { target: { value: "Live at" } });
+  fireEvent.click(await screen.findByRole("option", { name: "Live at home" }));
+  expect(input).toHaveValue("Live at home");
+  expect(calls.some((c) => c.method === "PUT")).toBe(false);
   expect(screen.getByTestId("cell-editor-before")).toHaveTextContent("Before this run: Live");
   fireEvent.click(screen.getByRole("button", { name: "Use this value" }));
   expect(input).toHaveValue("Live");

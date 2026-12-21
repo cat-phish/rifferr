@@ -29,7 +29,13 @@ from rifferr.core.editions import EditionFacts, EditionRules, LooseMatch
 from rifferr.core.facts import ArtistNames
 from rifferr.core.folder_facts import FolderFact
 from rifferr.core.imports import ImportAction, ImportQuestion, MatchThresholds
-from rifferr.core.library import DuplicateGroup, DuplicateScope, LibraryStats, PathDriftResult
+from rifferr.core.library import (
+    DuplicateGroup,
+    DuplicateScope,
+    LibraryStats,
+    PathDriftResult,
+    ValueQuery,
+)
 from rifferr.core.moves import ArtifactRule, MovePlan, PathFormat
 from rifferr.core.selection import Selection
 from rifferr.core.snapshot import AlbumSnapshot, FieldValue, ItemSnapshot
@@ -234,8 +240,7 @@ class LibraryBackend(Protocol):
     def query(self, selection: Selection) -> list[AlbumSnapshot]: ...
 
     def count(self, selection: Selection) -> int:
-        """How many albums ``query`` would return without ``selection.limit``, without
-        building their snapshots."""
+        """Count all matching albums without building snapshots or applying the limit."""
         ...
 
     def browse(
@@ -254,6 +259,9 @@ class LibraryBackend(Protocol):
         """An album's art file path and SHA-256 without loading its items (LIBRARY-HUB-3).
         Raises ``KeyError`` if the album does not exist."""
         ...
+
+    # None means the field is neither text nor a list (FIELD-SUGGEST-2).
+    def field_values(self, query: ValueQuery) -> list[str] | None: ...
 
     def library_stats(self, *, recent_limit: int = 15) -> LibraryStats:
         """Fast library overview stats without disk I/O (LIBRARY-HUB-4)."""

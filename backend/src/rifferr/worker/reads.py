@@ -1,5 +1,4 @@
-"""Small read-only worker requests that look up one album's or one item's file
-(WORKER-11): ``albums.art`` and ``items.audio``."""
+"""Read-only worker lookups for tag suggestions, cover art and audio (WORKER-11)."""
 
 from __future__ import annotations
 
@@ -9,6 +8,9 @@ import stat
 from pydantic import JsonValue
 
 from rifferr.backends.base import LibraryBackend, QueryError
+from rifferr.choice_rules import suggestion_labels
+from rifferr.core.library import FieldValues, ValueQuery
+from rifferr.core.profile import Profile
 from rifferr.core.selection import Selection
 
 
@@ -16,6 +18,17 @@ class RequestFailed(Exception):
     def __init__(self, code: str, message: str) -> None:
         self.code = code
         super().__init__(message)
+
+
+def field_values(
+    profile: Profile, backend: LibraryBackend, query: ValueQuery
+) -> dict[str, JsonValue]:
+    try:
+        values = backend.field_values(query)
+    except QueryError as exc:
+        raise RequestFailed("bad_query", str(exc)) from None
+    labels = suggestion_labels(profile.root, query.field, query.q) if values is not None else []
+    return FieldValues(rule_values=labels, values=values or []).model_dump(mode="json")
 
 
 def album_art(backend: LibraryBackend, request: dict[str, JsonValue]) -> dict[str, JsonValue]:

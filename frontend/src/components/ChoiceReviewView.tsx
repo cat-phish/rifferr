@@ -1,16 +1,4 @@
-import {
-  Alert,
-  Autocomplete,
-  Badge,
-  Button,
-  Group,
-  Radio,
-  Stack,
-  Table,
-  TagsInput,
-  Text,
-  TextInput,
-} from "@mantine/core";
+import { Alert, Badge, Button, Group, Radio, Stack, Table, Text } from "@mantine/core";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { api, ok } from "../api/client";
@@ -19,6 +7,7 @@ import type { SearchLinkQuery } from "../lib/covers";
 import { display, type FieldValue, show } from "../lib/grid";
 import { AI_PREFIX, AISuggestionsSection } from "./AISuggestions";
 import { jobOf, useMarkDecided } from "./Decided";
+import { FieldInput, inputKind } from "./FieldInput";
 import { NoteField } from "./NoteField";
 import { ReviewQuestion } from "./ReviewQuestion";
 import { SearchLinkGroups } from "./SearchLinks";
@@ -53,12 +42,36 @@ export function withYear(name: string, review: ChoiceReview): string {
   return year == null ? name : `${name} (${String(year)})`;
 }
 
-/** Custom starts list fields empty and text fields at their current value (TAGS-CHOOSE-4). */
-function initialValues(review: ChoiceReview): Record<string, FieldValue> {
-  const out: Record<string, FieldValue> = {};
-  for (const c of review.custom ?? [])
-    out[c.field] = c.kind === "list" ? [] : show(c.value ?? null);
-  return out;
+/** Only individual text fields start with a value (TAGS-CHOOSE-4, CHOICE-GROUPS-4). */
+export function CustomFields({
+  review,
+  grouped,
+  edited,
+  onChange,
+}: {
+  review: ChoiceReview;
+  grouped?: boolean;
+  edited: Record<string, string | string[]>;
+  onChange: (next: Record<string, string | string[]>) => void;
+}) {
+  return (
+    <Stack gap="xs" pl={28} pt={4}>
+      {review.custom?.map((c) => (
+        <FieldInput
+          key={c.field}
+          profile={review.profile}
+          field={c.field}
+          scope="album"
+          kind={inputKind(c.value)}
+          value={edited[c.field] ?? (c.kind === "list" ? [] : grouped ? "" : show(c.value))}
+          onChange={(next) => {
+            onChange({ ...edited, [c.field]: next });
+          }}
+          learns={review.learn?.target === c.field}
+        />
+      ))}
+    </Stack>
+  );
 }
 
 /** An album waiting for a choice (S-TAGS-CHOOSE TAGS-CHOOSE-4): each option with a preview
@@ -88,8 +101,7 @@ export function ChoiceReviewView({ review }: { review: ChoiceReview }) {
     setUserPicked(next);
   };
   // Only edited fields are sent: an empty value deletes the tag (engine/choices.py).
-  const [edited, setEdited] = useState<Record<string, FieldValue>>({});
-  const values = { ...initialValues(review), ...edited };
+  const [edited, setEdited] = useState<Record<string, string | string[]>>({});
   const [note, setNote] = useState("");
   const [unpicked, setUnpicked] = useState<Set<string>>(() => new Set());
   const toggle = (key: string) => {
@@ -268,50 +280,7 @@ export function ChoiceReviewView({ review }: { review: ChoiceReview }) {
                 }
               />
               {picked === CUSTOM && (
-                <Stack gap="xs" pl={28} pt={4}>
-                  {custom.map((c) =>
-                    c.kind === "list" ? (
-                      <TagsInput
-                        key={c.field}
-                        size="xs"
-                        label={c.field}
-                        value={Array.isArray(values[c.field]) ? (values[c.field] as string[]) : []}
-                        onChange={(next) => {
-                          setEdited({ ...edited, [c.field]: next });
-                        }}
-                        data={c.suggestions ?? []}
-                        limit={20}
-                        splitChars={[]}
-                        acceptValueOnBlur
-                        clearable
-                        description={hint(c.suggestions, review.learn != null)}
-                      />
-                    ) : (c.suggestions ?? []).length > 0 ? (
-                      <Autocomplete
-                        key={c.field}
-                        size="xs"
-                        label={c.field}
-                        data={c.suggestions ?? []}
-                        limit={20}
-                        value={show(values[c.field] ?? null)}
-                        onChange={(next) => {
-                          setEdited({ ...edited, [c.field]: next });
-                        }}
-                        description={hint(c.suggestions, review.learn != null)}
-                      />
-                    ) : (
-                      <TextInput
-                        key={c.field}
-                        size="xs"
-                        label={c.field}
-                        value={show(values[c.field] ?? null)}
-                        onChange={(e) => {
-                          setEdited({ ...edited, [c.field]: e.currentTarget.value });
-                        }}
-                      />
-                    ),
-                  )}
-                </Stack>
+                <CustomFields review={review} edited={edited} onChange={setEdited} />
               )}
             </div>
           )}
@@ -495,14 +464,6 @@ export function marked(label: string, title: string, spans: readonly (readonly n
   }
   out.push(title.slice(at));
   return out;
-}
-
-/** The custom input's help (TAGS-CHOOSE-4, -10): known values drop down while typing. */
-export function hint(suggestions: string[] | undefined, learns: boolean): string {
-  if ((suggestions ?? []).length === 0) return "One value per entry; press Enter to add one";
-  return learns
-    ? "Type to pick a known value, or a new one (remembered); press Enter to add"
-    : "Type to pick a known value, or a new one; press Enter to add";
 }
 
 /** A new AI value comes as a list; a text custom field takes it as one string. */

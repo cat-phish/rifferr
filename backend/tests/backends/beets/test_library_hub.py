@@ -343,3 +343,46 @@ def test_LIBRARY_HUB_13_letter_terms_in_beets(beets_env: BeetsEnv) -> None:
     assert artists(f"year:2000..2002 {_B}") == {"The Beatles", "bad manners"}
     assert artists(f"year:2002 {_B}") == {"bad manners"}
     assert artists(_B, "item") == {"The Beatles", "bad manners"}
+
+
+def test_FIELD_SUGGEST_2_3_beets_values_by_scope_without_art(
+    beets_env: BeetsEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from rifferr.core.library import ValueQuery
+
+    ro = _readonly(beets_env)
+    genres = ValueQuery(field="genres", scope="album")
+    assert ro.field_values(genres) == []
+    assert not (beets_env.beetsdir / "library.db").exists()
+    backend = beets_env.backend()
+    seed(
+        backend,
+        [
+            {
+                "albumartist": "Band",
+                "album": title,
+                "genres": values,
+                "mood": "Straße",
+                "items": [{"title": "one"}, {"title": "two"}],
+            }
+            for title, values in [
+                ("Zulu", ["Punk", "ska"]),
+                ("Alpha", ["ska", "Jazz"]),
+                ("Beta", []),
+            ]
+        ],
+    )
+    with backend.library() as lib:
+        item = next(iter(lib.items()))
+        item.genres = ["Track genre"]
+        item.store()
+    monkeypatch.setattr(
+        "rifferr.backends.beets.snapshots.art_file", lambda _: pytest.fail("read art")
+    )
+    assert ro.field_values(genres) == ["ska", "Jazz", "Punk"]
+    assert ro.field_values(ValueQuery(field="genres", scope="item", q="ack")) == ["Track genre"]
+    assert ro.field_values(ValueQuery(field="mood", scope="album", q="STRASS")) == ["Straße"]
+    assert ro.field_values(ValueQuery(field="album", scope="album", q="%")) == []
+    assert ro.field_values(ValueQuery(field="album", scope="album", q="u", limit=1)) == ["Zulu"]
+    assert ro.field_values(ValueQuery(field="year", scope="album")) is None
+    assert ro.field_values(ValueQuery(field="added", scope="item")) is None

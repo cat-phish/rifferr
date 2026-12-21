@@ -47,9 +47,11 @@ from rifferr.core.ids import new_ulid
 from rifferr.core.library import (
     DuplicateGroup,
     DuplicateScope,
+    FieldValues,
     LibraryStats,
     PathDriftResult,
     PruneScanResult,
+    ValueQuery,
 )
 from rifferr.core.profile import Profile, ProfileError, ProfileLoadError, SavedQuery
 from rifferr.core.selection import Scope
@@ -279,6 +281,24 @@ def _move_with_status(found: MoveWith | None) -> MoveWithStatus | None:
     return None if found is None else MoveWithStatus(value=found.value, problem=found.problem)
 
 
+async def _lookup(
+    state: State, profile: str, kind: str, payload: dict[str, JsonValue]
+) -> dict[str, JsonValue]:
+    get_profile(state, profile)
+    return await ask(
+        state, profile, kind, payload, timeout=QUERY_TIMEOUT, timeout_code="query_timeout"
+    )
+
+
+@router.get("/library/values", responses=READ_ONLY_RESPONSES)
+async def field_values(
+    profile: str, state: State, query: Annotated[ValueQuery, Query()]
+) -> FieldValues:
+    """Matching rule labels in file order and library values in frequency order."""
+    result = await _lookup(state, profile, "library.values", query.model_dump(mode="json"))
+    return FieldValues.model_validate(result)
+
+
 @router.get("/library/stats", response_model=LibraryStats, responses=READ_ONLY_RESPONSES)
 async def library_stats(
     profile: str,
@@ -286,15 +306,7 @@ async def library_stats(
     recent_limit: Annotated[int, Query(ge=0, le=50)] = 15,
 ) -> LibraryStats:
     """Fast overview stats via SQL aggregates, zero disk I/O (LIBRARY-HUB-4)."""
-    get_profile(state, profile)
-    result = await ask(
-        state,
-        profile,
-        "library.stats",
-        {"recent_limit": recent_limit},
-        timeout=QUERY_TIMEOUT,
-        timeout_code="query_timeout",
-    )
+    result = await _lookup(state, profile, "library.stats", {"recent_limit": recent_limit})
     return LibraryStats.model_validate(result)
 
 
@@ -360,14 +372,8 @@ async def library_duplicates(
     limit: Annotated[int, Query(ge=1, le=500)] = 200,
 ) -> list[DuplicateGroup]:
     """Read-only duplicate scan (LIBRARY-HUB-5)."""
-    get_profile(state, profile)
-    result = await ask(
-        state,
-        profile,
-        "library.duplicates",
-        {"by": by, "query": query, "limit": limit},
-        timeout=QUERY_TIMEOUT,
-        timeout_code="query_timeout",
+    result = await _lookup(
+        state, profile, "library.duplicates", {"by": by, "query": query, "limit": limit}
     )
     raw = result.get("groups")
     groups = raw if isinstance(raw, list) else []
@@ -417,15 +423,7 @@ async def library_path_drift(
 @router.post("/library/prune-scan", response_model=PruneScanResult, responses=READ_ONLY_RESPONSES)
 async def library_prune_scan(profile: str, body: PruneScanBody, state: State) -> PruneScanResult:
     """Scan for albums whose files are missing from disk, read-only (LIBRARY-HUB-7)."""
-    get_profile(state, profile)
-    result = await ask(
-        state,
-        profile,
-        "library.prune_scan",
-        {"query": body.query},
-        timeout=QUERY_TIMEOUT,
-        timeout_code="query_timeout",
-    )
+    result = await _lookup(state, profile, "library.prune_scan", {"query": body.query})
     return PruneScanResult.model_validate(result)
 
 

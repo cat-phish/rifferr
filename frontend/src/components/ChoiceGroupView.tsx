@@ -9,9 +9,7 @@ import {
   Radio,
   Stack,
   Table,
-  TagsInput,
   Text,
-  TextInput,
 } from "@mantine/core";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useContext, useState } from "react";
@@ -23,7 +21,7 @@ import type { SearchLinkQuery } from "../lib/covers";
 import { type FieldValue, show } from "../lib/grid";
 import { count } from "../lib/review";
 import { groupOptions } from "../lib/groupOptions";
-import { hint, OptionScope, withYear } from "./ChoiceReviewView";
+import { CustomFields, OptionScope, withYear } from "./ChoiceReviewView";
 import { DecidedContext } from "./Decided";
 import { NoteField } from "./NoteField";
 import { ReviewQuestion } from "./ReviewQuestion";
@@ -165,18 +163,15 @@ export function ChoiceGroupCard({
   const chosen = group.items.filter((i) => isTicked(i.id));
   const reviews = chosen.map((i) => i.choice_review).filter((r): r is ChoiceReview => !!r);
   const { options, suggested } = groupOptions(reviews);
-  const custom = (group.items[0]?.choice_review?.custom ?? []).map((c) => ({
-    ...c,
-    suggestions: c.suggestions ?? [],
-  }));
-  const learns = group.items.some((i) => i.choice_review?.learn != null);
+  const first = group.items[0]?.choice_review;
+  const hasCustom = !!first?.custom?.length;
   const [picked, setPicked] = useState<string | null>(null);
   const validPicked =
     picked !== null &&
     (picked === CUSTOM || picked.startsWith(AI) || options.some((o) => o.label === picked))
       ? picked
       : null;
-  const current = validPicked ?? suggested ?? (options.length === 0 && custom.length ? CUSTOM : "");
+  const current = validPicked ?? suggested ?? (options.length === 0 && hasCustom ? CUSTOM : "");
   const pickedOption = options.find((o) => o.label === current);
   const pickedVariant = pickedOption?.variant ?? null;
   const isRename = pickedVariant?.kind === "rename";
@@ -185,11 +180,7 @@ export function ChoiceGroupCard({
   const renameStep = isRename ? (pickedVariant.move_step_id ?? null) : null;
   // Every field starts empty and only edited fields are sent: an empty value deletes the
   // tag on every ticked album (CHOICE-GROUPS-5, engine/choices.py).
-  const [edited, setEdited] = useState<Record<string, FieldValue>>({});
-  const values: Record<string, FieldValue> = {
-    ...Object.fromEntries(custom.map((c) => [c.field, c.kind === "list" ? [] : ""])),
-    ...edited,
-  };
+  const [edited, setEdited] = useState<Record<string, string | string[]>>({});
   const [note, setNote] = useState("");
   const [failed, setFailed] = useState<Map<string, string>>(() => new Map());
   const show_ = group.items[0]?.choice_review?.shown ?? {};
@@ -465,7 +456,7 @@ export function ChoiceGroupCard({
                 />
               </div>
             ))}
-            {custom.length > 0 && (
+            {hasCustom && (
               <div data-testid="choice-group-custom">
                 <Radio
                   value={CUSTOM}
@@ -477,39 +468,7 @@ export function ChoiceGroupCard({
                   }
                 />
                 {current === CUSTOM && (
-                  <Stack gap="xs" pl={28} pt={4}>
-                    {custom.map((c) =>
-                      c.kind === "list" ? (
-                        <TagsInput
-                          key={c.field}
-                          size="xs"
-                          label={c.field}
-                          value={
-                            Array.isArray(values[c.field]) ? (values[c.field] as string[]) : []
-                          }
-                          onChange={(next) => {
-                            setEdited({ ...edited, [c.field]: next });
-                          }}
-                          data={c.suggestions}
-                          limit={20}
-                          splitChars={[]}
-                          acceptValueOnBlur
-                          clearable
-                          description={hint(c.suggestions, learns)}
-                        />
-                      ) : (
-                        <TextInput
-                          key={c.field}
-                          size="xs"
-                          label={c.field}
-                          value={show(values[c.field] ?? null)}
-                          onChange={(e) => {
-                            setEdited({ ...edited, [c.field]: e.currentTarget.value });
-                          }}
-                        />
-                      ),
-                    )}
-                  </Stack>
+                  <CustomFields grouped review={first} edited={edited} onChange={setEdited} />
                 )}
               </div>
             )}

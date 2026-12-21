@@ -136,7 +136,9 @@ test("TAGS_CHOOSE_4 custom sends only the fields the reviewer edited", async () 
   renderApp("/review?profile=main");
   const card = await screen.findByTestId("choice-review");
   fireEvent.click(within(within(card).getByTestId("choice-custom")).getByRole("radio"));
-  fireEvent.change(within(card).getByLabelText("albumartist"), { target: { value: "Split" } });
+  fireEvent.change(within(card).getByLabelText("albumartist", { selector: "input" }), {
+    target: { value: "Split" },
+  });
   fireEvent.click(within(card).getByRole("button", { name: "Apply" }));
   await waitFor(() => {
     expect(bodies(calls)).toHaveLength(1);
@@ -157,7 +159,7 @@ test("TAGS_CHOOSE_4 custom starts list fields empty and text fields at their val
   renderApp("/review?profile=main");
   const card = await screen.findByTestId("choice-review");
   fireEvent.click(within(within(card).getByTestId("choice-custom")).getByRole("radio"));
-  expect(within(card).getByLabelText("albumartist")).toHaveValue("A & B");
+  expect(within(card).getByLabelText("albumartist", { selector: "input" })).toHaveValue("A & B");
   expect(within(card).queryByText("A", { selector: ".mantine-Pill-label" })).toBeNull();
 });
 
@@ -167,7 +169,9 @@ test("TAGS_CHOOSE_4 custom values survive switching to an option and back", asyn
   const card = await screen.findByTestId("choice-review");
   const customRadio = within(within(card).getByTestId("choice-custom")).getByRole("radio");
   fireEvent.click(customRadio);
-  fireEvent.change(within(card).getByLabelText("albumartist"), { target: { value: "X" } });
+  fireEvent.change(within(card).getByLabelText("albumartist", { selector: "input" }), {
+    target: { value: "X" },
+  });
   fireEvent.click(
     within(within(card).getAllByTestId("choice-option")[0] as HTMLElement).getByRole("radio"),
   );
@@ -205,14 +209,18 @@ test.each([
   );
 });
 
-test("TAGS_CHOOSE_4 a custom list field suggests known values while typing", async () => {
+test("FIELD_SUGGEST_5 TAGS_CHOOSE_4 a custom list field suggests known values while typing", async () => {
   setup(
     review({
       suggested: null,
-      custom: [
-        { field: "genres", kind: "list", value: [], suggestions: ["Punk", "Pop Punk", "Rock"] },
-      ],
+      custom: [{ field: "genres", kind: "list", value: [], suggestions: ["Old saved value"] }],
     }),
+    {
+      "GET /api/profiles/main/library/values": () => ({
+        rule_values: ["Punk", "Pop Punk"],
+        values: ["Rock"],
+      }),
+    },
   );
   renderApp("/review?profile=main");
   const card = await screen.findByTestId("choice-review");

@@ -24,7 +24,6 @@ from beets import config as beets_config
 from beets import dbcore, metadata_plugins
 from beets.dbcore.query import AndQuery, InQuery, NotQuery, Query
 from beets.dbcore.queryparse import parse_query_part
-from beets.dbcore.types import DurationType
 from beets.library import Album, Item, Library
 from pydantic import JsonValue
 
@@ -86,12 +85,18 @@ from rifferr.core.changeset import (
     same_value,
 )
 from rifferr.core.editions import EditionFacts, EditionRules, LooseMatch
-from rifferr.core.facts import DURATION_FACTS, ArtistNames, album_facts
 from rifferr.core.facts import PREFIX as FACT_PREFIX
+from rifferr.core.facts import ArtistNames, album_facts
 from rifferr.core.folder_facts import FolderFact
 from rifferr.core.ids import new_ulid
 from rifferr.core.imports import ImportAction, ImportApplyError, ImportQuestion, MatchThresholds
-from rifferr.core.library import DuplicateGroup, DuplicateScope, LibraryStats, PathDriftResult
+from rifferr.core.library import (
+    DuplicateGroup,
+    DuplicateScope,
+    LibraryStats,
+    PathDriftResult,
+    ValueQuery,
+)
 from rifferr.core.moves import ALL_ARTIFACTS, ArtifactRule, MovePlan, PathFormat
 from rifferr.core.profile import Profile
 from rifferr.core.selection import Selection, ordered
@@ -701,19 +706,13 @@ class BeetsBackend:
         return NO_METADATA_SOURCE
 
     def field_kinds(self, fields: Sequence[str]) -> dict[str, FieldKind]:
-        """TAG-GRID-16: fields of beets' ``DurationType`` (``length``, and any plugin field
-        typed so), on items or albums."""
-        out: dict[str, FieldKind] = {}
-        for field in fields:
-            if field in DURATION_FACTS:  # REVIEW-CONTEXT-6
-                out[field] = "duration"
-                continue
-            for model in (Item, Album):
-                kind: Any = model._type(field)  # pyright: ignore[reportPrivateUsage]
-                if isinstance(kind, DurationType):
-                    out[field] = "duration"
-                    break
-        return out
+        return library_ops.field_kinds(fields)
+
+    def field_values(self, query: ValueQuery) -> list[str] | None:
+        if self._empty_readonly():
+            return library_ops.field_values(None, query)
+        with self.library() as lib:
+            return library_ops.field_values(lib, query)
 
     def file_tag_fields(self) -> list[str]:
         """FILE-TAGS-7: the ``rifferr.file_tags`` entries the beets plugin registered."""

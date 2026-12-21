@@ -6,9 +6,7 @@ import {
   Group,
   Popover,
   Stack,
-  TagsInput,
   Text,
-  TextInput,
   Tooltip,
 } from "@mantine/core";
 import { useVirtualizer } from "@tanstack/react-virtual";
@@ -42,6 +40,7 @@ import {
   show,
 } from "../lib/grid";
 import { tc } from "../theme";
+import { FieldInput, inputKind } from "./FieldInput";
 
 const ROW = 34;
 const SELECT = 36;
@@ -72,8 +71,7 @@ export interface GridProps {
   lists: Set<string>;
   onEdit: (row: Row, field: string, edit: Edit | null) => void;
   height?: number;
-  /** For the art column (COVER-PICKER-16): thumbnails and "Change cover". */
-  profile?: string;
+  profile: string;
   onChangeCover?: (row: Row) => void;
   /** Bumped after cover changes so thumbnails cache-bust without hashing art on every query. */
   artVersion?: number;
@@ -291,6 +289,7 @@ export function TagGrid(props: GridProps) {
       </div>
       {target && activeRow && (
         <CellEditorPopover
+          profile={props.profile}
           target={{ ...target, row: activeRow }}
           edit={props.pending[activeRow.key]?.changes[target.field]}
           problem={props.problems.get(cellKey(activeRow.key, target.field))}
@@ -544,7 +543,7 @@ function ArtCell({ row, ...props }: { row: Row } & GridProps) {
         padding: "0 4px",
       }}
     >
-      {album && props.profile !== undefined && hasArt && !missing && (
+      {album && hasArt && !missing && (
         <img
           src={albumArt(props.profile, row.album, true) + version}
           alt=""
@@ -664,6 +663,7 @@ const FieldCell = memo(function FieldCell({
 });
 
 export function CellEditorPopover({
+  profile,
   target,
   edit,
   problem,
@@ -672,6 +672,7 @@ export function CellEditorPopover({
   onEdit,
   onClose,
 }: {
+  profile: string;
   target: CellTarget;
   edit: Edit | undefined;
   problem?: string;
@@ -708,6 +709,7 @@ export function CellEditorPopover({
         }}
       >
         <CellEditor
+          profile={profile}
           row={row}
           field={field}
           edit={edit}
@@ -771,6 +773,7 @@ function initialList(edit: Edit | undefined, current: FieldValue | undefined): s
 
 /** The in-place editor: text, or a list of entries for multi-value fields (TAG-GRID-5). */
 function CellEditor({
+  profile,
   row,
   field,
   edit,
@@ -781,6 +784,7 @@ function CellEditor({
   onCancel,
   before,
 }: {
+  profile: string;
   row: Row;
   field: string;
   edit: Edit | undefined;
@@ -796,44 +800,36 @@ function CellEditor({
   const showBefore =
     before !== undefined && JSON.stringify(before ?? null) !== JSON.stringify(current ?? null);
   const was = show(before ?? null);
-  const [text, setText] = useState(() => initialText(edit, current));
-  const [entries, setEntries] = useState(() => initialList(edit, current));
+  const initial = isList ? initialList : initialText;
+  const [value, setValue] = useState(() => initial(edit, current));
   const commit = () => {
-    if (isList) onDone({ op: "set", old: current ?? null, new: entries });
-    else onDone(setEdit(row, field, text, lists));
+    if (Array.isArray(value)) onDone({ op: "set", old: current ?? null, new: value });
+    else onDone(setEdit(row, field, value, lists));
   };
   return (
     <Stack gap="xs" w={280} data-testid="cell-editor">
       <Text size="xs" c="dimmed" ff="monospace">
         {field}
       </Text>
-      {isList ? (
-        <TagsInput
-          aria-label={`${field} entries`}
-          data-autofocus
-          value={entries}
-          onChange={setEntries}
-          splitChars={[]}
-          acceptValueOnBlur
-          clearable
-          description="One value per entry; press Enter to add one"
+      <div
+        onKeyDown={(e) => {
+          // Let the combobox consume Enter first when a suggestion is highlighted.
+          if (!isList && e.key === "Enter" && !e.defaultPrevented && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            commit();
+          }
+        }}
+      >
+        <FieldInput
+          cell
+          profile={profile}
+          field={field}
+          scope={row.target.scope}
+          kind={inputKind(current)}
+          value={value}
+          onChange={setValue}
         />
-      ) : (
-        <TextInput
-          aria-label={`${field} value`}
-          data-autofocus
-          value={text}
-          onChange={(e) => {
-            setText(e.currentTarget.value);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              commit();
-            }
-          }}
-        />
-      )}
+      </div>
       {showBefore && (
         <Group gap="xs" wrap="nowrap" justify="space-between" data-testid="cell-editor-before">
           <Text size="xs" c="dimmed" style={{ wordBreak: "break-word" }}>
@@ -843,8 +839,7 @@ function CellEditor({
             size="compact-xs"
             variant="light"
             onClick={() => {
-              setText(initialText(undefined, before ?? null));
-              setEntries(initialList(undefined, before ?? null));
+              setValue(initial(undefined, before ?? null));
             }}
           >
             Use this value

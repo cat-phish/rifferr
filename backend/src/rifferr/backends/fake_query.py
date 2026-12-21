@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import re
 import shlex
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from typing import cast
+
+from pydantic import JsonValue
 
 from rifferr.backends.base import QueryError
 from rifferr.backends.coerce import FALSE_WORDS, TRUE_WORDS
-from rifferr.core.snapshot import FieldValue, ItemSnapshot
+from rifferr.core.changeset import QueryTerm
+from rifferr.core.snapshot import AlbumSnapshot, FieldValue, ItemSnapshot
 from rifferr.core.spans import merge, regex_spans, substring_spans
 
 
@@ -46,6 +50,23 @@ def parse_query(query: str) -> list[_Term]:
                 raise QueryError(f"invalid regex in {token!r}: {exc}") from exc
         terms.append(_Term(m["field"], m["pattern"], regex, negate))
     return terms
+
+
+def explain_query(
+    query: str, album: AlbumSnapshot, matches: Callable[[str, AlbumSnapshot], bool]
+) -> list[QueryTerm]:
+    out: list[QueryTerm] = []
+    for word in shlex.split(query):
+        (term,) = parse_query(shlex.quote(word))
+        out.append(
+            QueryTerm(
+                term=word,
+                fields=[term.field],
+                values={term.field: cast(JsonValue, album.fields.get(term.field))},
+                matched=matches(shlex.quote(word), album),
+            )
+        )
+    return out
 
 
 def matches_all(terms: list[_Term], env: Mapping[str, FieldValue]) -> bool:

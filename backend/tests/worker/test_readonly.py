@@ -548,3 +548,17 @@ async def test_WORKER_11_slow_preview_does_not_block_fast_reads(profile: Profile
         release.set()
         queue.put_nowait(None)
         await asyncio.wait_for(task, 5.0)
+
+
+def test_FIELD_SUGGEST_3_read_only_worker(profile: Profile) -> None:
+    backend = library()
+    worker = ReadOnlyWorker(profile, backend.read_only_view(), lambda _: None)
+    request: dict[str, Any] = {
+        "kind": "library.values",
+        "payload": {"field": "title", "scope": "item"},
+    }
+    assert worker.handle(request, lambda: False) == {"values": ["a/b"], "rule_values": []}
+    request["payload"]["limit"] = 21
+    with pytest.raises(RequestFailed, match="limit"):
+        worker.handle(request, lambda: False)
+    assert not backend.apply_calls

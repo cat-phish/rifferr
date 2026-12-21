@@ -24,7 +24,7 @@ from pydantic import ValidationError as PydanticValidationError
 from rifferr.backends.base import LibraryBackend, QueryError
 from rifferr.core.changeset import ChangeSet
 from rifferr.core.covers import ART_FIELD
-from rifferr.core.library import DuplicateScope, PruneScanAlbum, PruneScanResult
+from rifferr.core.library import DuplicateScope, PruneScanAlbum, PruneScanResult, ValueQuery
 from rifferr.core.moves import PathFormat
 from rifferr.core.profile import Profile
 from rifferr.core.prune import find_missing
@@ -50,7 +50,7 @@ from rifferr.tagscript.loader import parse_script
 from rifferr.tagscript.models import with_overrides
 from rifferr.tagscript.preview import PreviewError, PreviewRequest, PreviewResponse, preview
 from rifferr.worker.protocol import MAX_MESSAGE, WorkerCommand, WorkerMessage, encode
-from rifferr.worker.reads import RequestFailed, album_art, item_audio
+from rifferr.worker.reads import RequestFailed, album_art, field_values, item_audio
 
 log = logging.getLogger("rifferr.worker")
 
@@ -118,6 +118,7 @@ def _parse[M: BaseModel](model: type[M], request: dict[str, JsonValue]) -> M:
 HEAVY_KINDS = frozenset(
     {
         "tagscript.preview",
+        "library.values",
         "library.duplicates",
         "library.path_drift",
         "library.prune_scan",
@@ -277,6 +278,8 @@ class ReadOnlyWorker:
                 raise RequestFailed("bad_request", str(exc)) from None
             response = run_preview(self.profile, self.backend, req, cancelled)
             return response.model_dump(mode="json")
+        if kind == "library.values":
+            return field_values(self.profile, self.backend, _parse(ValueQuery, request))
         if kind == "library.query":  # TAG-GRID-2
             query = _parse(LibraryQuery, request)
             try:

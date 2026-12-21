@@ -13,11 +13,13 @@ from typing import Any
 from urllib.parse import quote
 
 from beets import dbcore
+from beets.dbcore.types import DurationType
 from beets.library import Album, Item, Library
 
-from rifferr.backends.base import QueryError
+from rifferr.backends.base import FieldKind, QueryError
 from rifferr.backends.beets.snapshots import ALBUM_PREFIX, ITEM_PREFIX
 from rifferr.core.editions import LooseAlbum, LooseMatch, loose_groups, normalize_title
+from rifferr.core.facts import DURATION_FACTS
 from rifferr.core.library import (
     DriftedAlbum,
     DuplicateEntry,
@@ -28,6 +30,7 @@ from rifferr.core.library import (
     LibraryStats,
     PathDriftResult,
     RecentAlbum,
+    ValueQuery,
 )
 from rifferr.core.moves import PathFormat
 
@@ -58,6 +61,38 @@ def is_uninitialized_db(db: Path) -> bool:
     except sqlite3.OperationalError:
         # Permission error, WAL on RO mount, etc.: let library() report the exact cause.
         return False
+
+
+def field_kinds(fields: Sequence[str]) -> dict[str, FieldKind]:
+    """TAG-GRID-16: fields of beets' ``DurationType`` (``length``, and any plugin field
+    typed so), on items or albums."""
+    out: dict[str, FieldKind] = {}
+    for field in fields:
+        if field in DURATION_FACTS:  # REVIEW-CONTEXT-6
+            out[field] = "duration"
+            continue
+        for model in (Item, Album):
+            kind: Any = model._type(field)  # pyright: ignore[reportPrivateUsage]
+            if isinstance(kind, DurationType):
+                out[field] = "duration"
+                break
+    return out
+
+
+def field_values(lib: Library | None, query: ValueQuery) -> list[str] | None:
+    """Read only the requested column. Let beets decode its own list storage."""
+    model = Album if query.scope == "album" else Item
+    kind: Any = model._type(query.field)  # pyright: ignore[reportPrivateUsage]
+    if kind.model_type not in (str, list):
+        return None
+    if lib is None:
+        return []
+    with lib.transaction() as tx:
+        if query.field in model._fields:
+            rows = tx.query(f'SELECT "{query.field}" FROM {model._table}')
+        else:
+            rows = tx.query(f"SELECT value FROM {model._flex_table} WHERE key = ?", (query.field,))
+    return query.ranked(kind.from_sql(row[0]) for row in rows)
 
 
 def batch_item_counts(lib: Library, album_numbers: list[int]) -> dict[int, int]:

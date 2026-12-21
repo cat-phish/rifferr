@@ -472,6 +472,7 @@ export function AlbumCheckView({
       />
       {target && editorRow && (
         <CellEditorPopover
+          profile={profile}
           target={{ ...target, row: editorRow }}
           edit={pending[editorRow.key]?.changes[target.field]}
           lists={lists}

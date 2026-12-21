@@ -16,6 +16,10 @@ BACKEND-14 (`cli` capability, `cli_command`) is specified in [S-BEETS-COMMAND](.
 BACKEND-15 (optional `match_spans`) is specified in [F-CHOICE-SCOPE](../features/F-CHOICE-SCOPE.md) (approved 2026-12-15).
 ## Behavior
 - BACKEND-1: `rifferr.backends.base` MUST define `LibraryBackend` as a `typing.Protocol` with `capabilities`, `query`, `evaluate`, `matches`, `apply`, `import_folder` and `command_env`, as in architecture §8. `LibraryBackend` MUST also have `escape_template(text) -> str`, with `evaluate(escape_template(t), any target) == t`, so run values inserted into a template come out literal (WORKFLOW-14).
+  Amended 2026-12-21 by F-FIELD-SUGGEST. The protocol also provides
+  `field_values(query: ValueQuery) -> list[str] | None`. The result is a ranked list
+  of matching entries, empty for an uninitialized library. A backend returns
+  `None` for a non-text, non-list field so the worker also omits rule labels.
 - BACKEND-2: `BackendCapabilities` MUST be a frozen model of booleans (`import_`, `query`, `templates`, `apply`, `undo`, `command_env`); a backend MUST raise `CapabilityError` when a method it doesn't support is called.
 - BACKEND-3: `AlbumSnapshot` and `ItemSnapshot` MUST be immutable, JSON-serializable Pydantic models carrying a backend-assigned opaque `id`, a `path`, and `fields: dict[str, FieldValue]` where `FieldValue` is `str | int | float | bool | None | list[str]`.
 - BACKEND-4: An `AlbumSnapshot` MUST contain its `items` in track order, and every snapshot MUST be serializable to JSON and back without loss (the same JSON is the `shell` step's stdin, architecture §5).
@@ -71,6 +75,7 @@ class ImportResult(BaseModel):
 class LibraryBackend(Protocol):
     capabilities: BackendCapabilities
     def query(self, selection: Selection) -> list[AlbumSnapshot]: ...
+    def field_values(self, query: ValueQuery) -> list[str] | None: ...
     def evaluate(self, template: str, target: ItemSnapshot | AlbumSnapshot) -> str: ...
     def matches(self, condition: str, target: ItemSnapshot | AlbumSnapshot) -> bool: ...
     def apply(self, changes: ChangeSet) -> JournalEntry: ...
