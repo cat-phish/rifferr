@@ -53,7 +53,7 @@ export type PickerMode =
       albumId: string;
       label: string;
       /** At an `edit: true` gate the choice is held, not set (COVER-PICKER-22). */
-      onHeld?: (sha256: string, old: string | null) => void;
+      onHeld?: (sha256: string, old: string | null, source: string | null) => void;
     };
 
 interface ProviderStatus {
@@ -338,7 +338,7 @@ function PickerBody({
         }),
       );
       if (onHeld !== undefined) {
-        onHeld(queued.sha256, currentSha ?? null);
+        onHeld(queued.sha256, currentSha ?? null, c.path?.split("/").pop() ?? null);
         return "held";
       }
       pendingChange.current = queued.changeset_id ?? null;

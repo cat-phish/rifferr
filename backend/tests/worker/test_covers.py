@@ -27,6 +27,8 @@ from rifferr.profile_store import config_root, load_profile
 from rifferr.steps.covers_search import CoversSearchStep
 from rifferr.steps.review import ReviewStep
 from rifferr.worker.process import Worker
+from tests.backends.beets.conftest import BeetsEnv
+from tests.backends.beets.conftest import beets_env as beets_env
 from tests.conftest import wf
 from tests.covers.images import jpeg
 from tests.engine.steps import ALL
@@ -125,6 +127,7 @@ async def test_COVERS_SEARCH_13_auto_takes_the_best_and_applies_it(h: CoverHarne
     sha = sha256_hex(jpeg(1200, 1200))
     assert h.art_of("A") == sha  # the unknown size was probed: 1.0 beats 0.7
     assert ArtStore(h.art).has(sha)
+    assert h.backend.apply_calls[-1].targets[0].changes[0].art_source is None
     (query,) = h.shop.queries
     assert (query.artist, query.album, query.year) == ("Art", "A", 2001)
     (proposed,) = h.events("changeset.proposed")
@@ -156,6 +159,7 @@ async def test_COVERS_SEARCH_12_a_folder_image_becomes_the_albums_art(
     assert h.shop.queries == []
     assert h.art_of("A") == sha256_hex(jpeg(500, 500))
     assert (folder / "folder.jpg").is_file()
+    assert h.backend.apply_calls[-1].targets[0].changes[0].art_source == "folder.jpg"
     assert any("folder.jpg (500x500), used as the cover" in line for line in h.logs())
 
 
@@ -548,3 +552,42 @@ async def test_COVER_ADOPT_2_uses_the_same_full_image_check_as_download(
     await h.until(lambda: h.state() == "succeeded")
     assert h.art_of("A") == sha256_hex(data)
     assert h.shop.queries == []
+
+
+@pytest.mark.parametrize("mode", ["adopt", "auto", "download", "review"])
+async def test_COVER_ADOPT_5_worker_writes_mapped_cover(
+    h: CoverHarness, beets_env: BeetsEnv, mode: str
+) -> None:
+    backend = beets_env.backend(art=True)
+    backend.extensions = {"jpeg": "jpg", "jpg": "jpeg"}
+    h.worker.backend = backend
+    folder = beets_env.inbox_album()
+    backend.import_folder(folder, "quiet", run_id=RUN, options={"copy": False, "move": False})
+    [album] = backend.query(Selection())
+    data = jpeg(1200, 1200)
+    if mode == "download":
+        h.shop.answers[str(album.fields["album"])] = [answer("big.jpg")]
+        h.submit(step())
+    else:
+        src = folder / "Folder.JPEG"
+        src.write_bytes(data)
+        (folder / "A.jpg").write_bytes(data)
+        extra = {
+            "adopt": "",
+            "auto": ", local_counts: false",
+            "review": ", choose: review, local_counts: false",
+        }
+        h.submit(step(extra[mode], providers="local"))
+        if mode == "review":
+            await h.until(lambda: h.state() == "waiting_review")
+            [review] = h.reviews.pending(run_id=RUN)
+            sha, _ = ArtStore(h.art).put(data)
+            await h.supervisor.decide_cover(review.id, "choose", sha256=sha, art_source=src.name)
+    await h.until(lambda: h.state() in ("succeeded", "failed", "cancelled"))
+    assert h.state() == "succeeded", h.logs()
+    expected = folder / ("cover.jpeg" if mode == "download" else "cover.jpg")
+    assert expected.read_bytes() == data
+    assert backend.query(Selection())[0].fields["artpath"] == str(expected)
+    if mode != "download":
+        assert not (folder / "Folder.JPEG").exists()
+        assert (folder / "A.jpg").read_bytes() == data

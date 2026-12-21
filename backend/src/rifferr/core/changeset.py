@@ -16,6 +16,7 @@ from typing import Annotated, Final, Literal, Self
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 from rifferr.core.artist_variants import PendingVariantRename
+from rifferr.core.covers import ART_FIELD
 from rifferr.core.selection import Scope
 from rifferr.core.snapshot import FieldValue
 
@@ -56,6 +57,11 @@ class _FieldChangeBase(BaseModel):
     model_config = _FROZEN
 
     field: FieldName
+    art_source: str | None = Field(
+        default=None,
+        pattern=r"^[^/\\\x00]+$",
+        description="Selected local cover filename in the album folder",
+    )
     op: FieldOp = "set"
     new: FieldValue = Field(default=None, description="The new value; required for op 'set'.")
     rationale: str | None = None
@@ -70,6 +76,10 @@ class _FieldChangeBase(BaseModel):
 
     @model_validator(mode="after")
     def _check_op(self) -> Self:
+        if self.art_source and (
+            self.field != ART_FIELD or self.op != "set" or self.art_source in (".", "..")
+        ):
+            raise ValueError("art_source must name a local file for a cover change")
         if self.op == "set" and self.new is None:
             raise ValueError("op 'set' needs a 'new' value (use op 'delete' to remove a field)")
         if self.op == "delete" and self.new is not None:
@@ -393,6 +403,41 @@ JournalState = Literal["pending", "applied", "partial", "failed"]
 """``partial``: a file apply stopped part-way (LIBRARY-MOVE-10); it can be undone."""
 
 
+class ArtState(BaseModel):
+    model_config = _FROZEN
+
+    path: str | None
+    adopted: str | None
+    sha256: str | None
+
+
+class ArtMove(BaseModel):
+    """A missing endpoint means the image is copied from or retained in the art store."""
+
+    model_config = _FROZEN
+
+    src: str | None
+    dst: str | None
+    sha256: str
+
+
+class ArtPlan(BaseModel):
+    model_config = _FROZEN
+
+    target: TargetRef
+    before: ArtState
+    after: ArtState
+    moves: list[ArtMove]
+
+    def inverse(self) -> ArtPlan:
+        return ArtPlan(
+            target=self.target,
+            before=self.after,
+            after=self.before,
+            moves=[ArtMove(src=m.dst, dst=m.src, sha256=m.sha256) for m in reversed(self.moves)],
+        )
+
+
 class JournalEntry(BaseModel):
     """Write-ahead record of one apply (C-JOURNAL JOURNAL-1, -2)."""
 
@@ -406,6 +451,7 @@ class JournalEntry(BaseModel):
     """Field-change indexes when only part of the ChangeSet was accepted."""
     state: JournalState = "pending"
     intended: list[TargetChange]
+    art_plans: list[ArtPlan] = Field(default_factory=list[ArtPlan])
     files: list[FileEffect] = Field(default_factory=list[FileEffect])
     """Planned file effects with their current per-file state (LIBRARY-MOVE-7, -9)."""
     effects: list[FieldEffect] = Field(default_factory=list[FieldEffect])

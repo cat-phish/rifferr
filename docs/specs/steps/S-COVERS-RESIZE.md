@@ -38,8 +38,10 @@ backend protocol instead, so its resize uses Pillow directly, behind an injected
   new size and the kept file's name.
 - COVERS-RESIZE-7: The output format follows `format`: `keep` writes the art's own format
   (JPEG stays JPEG, PNG stays PNG); `jpeg` always writes JPEG at `quality`. The art file's
-  name follows from the backend's art path, which beets' `art_filename` decides. This step
-  never names it.
+  basename comes from the backend. Amended 2026-12-21 (F-COVER-ADOPT). Apply
+  `covers.extensions` to the resized output's extension after choosing its format.
+  Keep the original under the configured `original` name. A byte-identical saved
+  original avoids an extra `-original` copy. Undo restores the previous filename.
 - COVERS-RESIZE-8: The step MUST need the backend capabilities `query`, `apply`, `art` and
   `move`, and fail validation when they are missing. It MUST be registered through the
   public `rifferr.steps` entry point, and the Pillow resizer through `rifferr.image_resizers`.

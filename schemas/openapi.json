@@ -3769,8 +3769,14 @@
       },
       "CoverProvidersView": {
         "additionalProperties": false,
-        "description": "The profile's cover providers as the picker edits them (COVER-PICKER-9, -10).",
         "properties": {
+          "extensions": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Extensions",
+            "type": "object"
+          },
           "profile_hash": {
             "description": "sha256 of profile.yaml as read",
             "title": "Profile Hash",
@@ -4883,6 +4889,19 @@
         "additionalProperties": false,
         "description": "One field change. ``old`` is the value the proposer saw (``None`` = absent).",
         "properties": {
+          "art_source": {
+            "anyOf": [
+              {
+                "pattern": "^[^/\\\\\\x00]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Selected local cover filename in the album folder",
+            "title": "Art Source"
+          },
           "confidence": {
             "anyOf": [
               {
@@ -14896,7 +14915,7 @@
     },
     "/api/covers/reviews/{review_id}/decision": {
       "post": {
-        "description": "``choose`` downloads the candidate (it must be a JPEG or PNG passing the size\nfilters), keeps it in the art store and queues the job that sets it; ``skip`` lets\nthe album go on without a cover, ``fail`` fails it.",
+        "description": "Queue a checked cover or resume the lane with skip or fail.",
         "operationId": "decide_cover_api_covers_reviews__review_id__decision_post",
         "parameters": [
           {

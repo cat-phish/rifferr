@@ -16,7 +16,19 @@ from PIL import Image
 from rifferr.appdb import AppChangeSets
 from rifferr.core.covers import ART_FIELD, CoverCandidate, CoverSettings, rank, sha256_hex
 from rifferr.profile_store import config_root, profile_dir
-from tests.api.conftest import Api, Q, Shop, cover_events, post, seed_cover_review, wait_job
+from tests.api.conftest import (
+    Api,
+    Q,
+    Shop,
+    cover_events,
+    post,
+    real_api,
+    seed_cover_review,
+    wait_job,
+)
+from tests.backends.beets.conftest import BeetsEnv
+from tests.backends.beets.conftest import beets_env as beets_env
+from tests.backends.beets.test_apply import imported
 from tests.conftest import until
 from tests.covers.images import jpeg, png
 
@@ -279,6 +291,7 @@ async def test_COVER_PICKER_17_uploaded_image_can_be_chosen_in_a_review(
 PROFILE_COVERS = """\
 covers:
   # weights the user tuned
+  extensions: {JPEG: jpg}
   target_size: 1200
   providers:
     - name: itunes
@@ -315,6 +328,8 @@ async def test_COVER_PICKER_10_save_provider_defaults(api: Api, shop: Shop) -> N
     ]
     text = yaml.read_text()
     assert "# weights the user tuned" in text
+    assert "extensions: {JPEG: jpg}" in text
+    assert saved["extensions"] == {"JPEG": "jpg"}
     assert "# keep this comment" in text
     assert "size: 600" in text
     assert "target_size: 1200" in text
@@ -467,3 +482,36 @@ async def test_COVER_ADOPT_4_hidden_local_image_is_manually_choosable(
     )
     assert decided.status_code == 202, decided.text
     assert decided.json()["sha256"] == sha256_hex(data)
+    job = api.state.db.job(decided.json()["job_id"])
+    assert job
+    assert job.payload["art_source"] == "back.jpg"
+
+
+@pytest.mark.parametrize("local", [True, False])
+async def test_COVER_ADOPT_5_picker_and_upload_keep_bytes(beets_env: BeetsEnv, local: bool) -> None:
+    backend = beets_env.backend()
+    album = imported(beets_env, backend)
+    folder = Path(album.path or "")
+    data = png(800, 800)
+    async with real_api(beets_env.root, beets_env.beetsdir) as api:
+        path = profile_dir(config_root(), "main") / "profile.yaml"
+        path.write_text(path.read_text() + "covers:\n  extensions: {PNG: jpg}\n")
+        if local:
+            src = folder / "back.PNG"
+            src.write_bytes(data)
+            (folder / "A.png").write_bytes(data)
+            candidate = CoverCandidate.make("local", path=str(src), match_confidence=1)
+            api.state.covers.cache(CoverSettings()).remember(candidate)
+            cid = candidate.id
+        else:
+            cid = (await upload(api, data)).json()["candidate"]["id"]
+        response = await post(
+            api, f"/api/profiles/main/albums/{album.id}/cover", {"candidate_id": cid}
+        )
+        assert response.status_code == 202, response.text
+        job = await wait_job(api, response.json()["job_id"])
+        assert job.state == "succeeded", job.error
+        assert (folder / "cover.jpg").read_bytes() == data
+        if local:
+            assert not (folder / "back.PNG").exists()
+            assert (folder / "A.png").exists()

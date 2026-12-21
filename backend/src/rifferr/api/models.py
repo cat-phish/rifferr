@@ -953,10 +953,9 @@ class CoverProviderOrder(_Model):
 
 
 class CoverProvidersView(_Model):
-    """The profile's cover providers as the picker edits them (COVER-PICKER-9, -10)."""
-
     providers: list[CoverProviderOrder] = Field(description="In the profile's order")
     registered: list[str] = Field(description="Every installed cover provider")
+    extensions: dict[str, str] = Field(default_factory=dict)
     profile_hash: str = Field(description="sha256 of profile.yaml as read")
     search_links: list[SearchLink] = Field(
         default_factory=list[SearchLink],

@@ -4,6 +4,20 @@
       "additionalProperties": false,
       "description": "A field change as a step proposes it. Without ``old`` the engine fills it in.",
       "properties": {
+        "art_source": {
+          "anyOf": [
+            {
+              "pattern": "^[^/\\\\\\x00]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Selected local cover filename in the album folder",
+          "title": "Art Source"
+        },
         "confidence": {
           "anyOf": [
             {

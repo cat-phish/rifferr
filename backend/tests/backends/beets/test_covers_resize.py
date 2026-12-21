@@ -7,6 +7,7 @@ import io
 from datetime import UTC, datetime
 from pathlib import Path
 
+import pytest
 from PIL import Image
 
 from rifferr.artstore import ArtStore
@@ -93,8 +94,10 @@ async def test_COVERS_RESIZE_1_COVERS_RESIZE_5_beets_keeps_original_and_undoes(
     assert restored.read_bytes() == big
 
 
-async def test_COVERS_RESIZE_1_the_albums_own_image_becomes_cover_hires(
+@pytest.mark.parametrize("extension", ["jpg", "jpeg"])
+async def test_COVERS_RESIZE_1_COVER_ADOPT_5_own_image_becomes_cover_hires(
     beets_env: BeetsEnv,
+    extension: str,
 ) -> None:
     backend = beets_env.backend(art=True)
     store = ArtStore(beets_env.root / "art")
@@ -126,26 +129,32 @@ async def test_COVERS_RESIZE_1_the_albums_own_image_becomes_cover_hires(
     assert backend.apply(adopt).applied
     assert backend.query(Selection())[0].fields["artpath"] == str(own.with_name("cover.jpg"))
 
+    backend.extensions = {"jpg": extension}
     await h.engine.execute(run)
     assert run.state is RunState.succeeded, h.logs(run, "error")
-    images = sorted(p.name for p in own.parent.iterdir() if p.suffix == ".jpg")
-    assert images == ["cover-hires.jpg", "cover.jpg"]  # no folder.jpg duplicate
+    images = sorted(p.name for p in own.parent.iterdir() if p.suffix in (".jpg", ".jpeg"))
+    assert images == ["cover-hires.jpg", f"cover.{extension}"]  # no folder.jpg duplicate
     assert (own.parent / "cover-hires.jpg").read_bytes() == big
-    assert size(own.parent / "cover.jpg") == (1200, 800)
+    assert size(own.parent / f"cover.{extension}") == (1200, 800)
 
     [entry] = h.engine.journal.for_run(run.id)
-    outcome = undo_entry(
-        entry.id,
-        UndoContext(
-            backend=backend,
-            journal=h.engine.journal,
-            store=h.engine.changesets,
-            new_id=lambda: "undo-1",
-            now=h.clock.now,
-            emitter_for=lambda run_id, step: lambda type, data: None,
-            by="tester",
-        ),
+    ctx = UndoContext(
+        backend=backend,
+        journal=h.engine.journal,
+        store=h.engine.changesets,
+        new_id=lambda: "undo-1",
+        now=h.clock.now,
+        emitter_for=lambda run_id, step: lambda type, data: None,
+        by="tester",
     )
+    resized = own.parent / f"cover.{extension}"
+    data = resized.read_bytes()
+    resized.write_bytes(b"changed later")
+    assert not undo_entry(entry.id, ctx).undone
+    assert (own.parent / "cover-hires.jpg").read_bytes() == big
+    resized.write_bytes(data)
+    outcome = undo_entry(entry.id, ctx)
     assert outcome.undone, outcome
     restored = Path(str(backend.query(Selection())[0].fields["artpath"]))
     assert restored.read_bytes() == big
+    assert restored.name == "cover.jpg"

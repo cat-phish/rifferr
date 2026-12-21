@@ -238,3 +238,19 @@ def test_PROFILE_2_covers_section_is_loaded() -> None:
     )
     assert p.covers.max_bytes == "1KB"
     assert [(x.name, x.weight) for x in p.covers.providers] == [("deezer", 3)]
+
+
+def test_COVER_ADOPT_5_extensions_and_COVER_ADOPT_7_examples() -> None:
+    from rifferr.core.covers import CoverSettings
+
+    assert CoverSettings().extensions == {}
+    for bad in ("", ".jpeg", "../jpg", "x/y", "a\\b", "j pg", "x.y"):
+        for mapping in ({bad: "jpg"}, {"jpeg": bad}):
+            with pytest.raises(ValueError, match="pattern"):
+                CoverSettings(extensions=mapping)
+    with pytest.raises(ValueError, match="duplicate"):
+        CoverSettings(extensions={"JPEG": "jpg", "jpeg": "png"})
+    for name in ("main", "listen"):
+        path = Path(__file__).parents[3] / "examples/profiles" / name / "profile.yaml"
+        profile = parse_profile(path.read_text(), str(path), name=name, root=path.parent, env={})
+        assert profile.covers.extensions == {"jpeg": "jpg"}

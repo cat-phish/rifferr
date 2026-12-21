@@ -40,6 +40,7 @@ from rifferr.core.facts import PREFIX as FACT_PREFIX
 from rifferr.core.moves import MovePlan
 from rifferr.core.selection import Selection
 from rifferr.core.snapshot import AlbumSnapshot, FieldValue, ItemSnapshot, label
+from rifferr.engine.art import apply_planned, changed_art, interrupted_art, plan_art
 from rifferr.engine.journal import Journal
 
 #: (event type, data) -> None. Events go on the run's stream (CHANGESET-5).
@@ -188,20 +189,10 @@ def build_changesets(
             now = fields.get(c.field)
             if c.op == "delete" and c.field not in fields:
                 continue  # deleting an absent field (CHANGESET-4)
-            if c.op == "set" and c.field in fields and same_value(now, c.new):
+            if c.op == "set" and not c.art_source and c.field in fields and same_value(now, c.new):
                 continue  # already the current value (CHANGESET-4)
             old = c.old if c.has_old() else now
-            kept.append(
-                FieldChange(
-                    field=c.field,
-                    op=c.op,
-                    old=old,
-                    new=c.new,
-                    rationale=c.rationale,
-                    confidence=c.confidence,
-                    warnings=list(c.warnings),
-                )
-            )
+            kept.append(FieldChange.model_validate({**c.model_dump(), "old": old}))
         if kept:
             album = snapshots.album_of(t.target)
             groups.setdefault(album, []).append(TargetChange(target=t.target, changes=kept))
@@ -311,19 +302,24 @@ def apply_changeset(
         run_id=changeset.run_id,
         accepted=sorted(set(accepted)) if partial and accepted is not None else None,
         intended=target.targets,
+        art_plans=plan_art(backend, target, journal, undo_of),
         undo_of=undo_of,
         created_at=now(),
     )
     journal.begin(entry)  # durable before anything changes (JOURNAL-1)
     try:
-        result = backend.apply(target)
+        result = apply_planned(backend, target, entry)
     except ChangeSetRejected as exc:  # check() raced with another writer
         journal.fail(entry.id, str(exc))
         store.set_state(changeset.id, "rejected", resolved_by=resolved_by, decisions=decisions)
         emit("changeset.rejected", {"changeset_id": changeset.id, "problems": [str(exc)]})
         return ApplyOutcome("rejected", journal.get(entry.id), exc.problems)
     except Exception as exc:
-        journal.fail(entry.id, f"{type(exc).__name__}: {exc}")
+        message = f"{type(exc).__name__}: {exc}"
+        if changed_art(backend, entry, after=False):
+            journal.settle(interrupted_art(entry, message, now()))
+        else:
+            journal.fail(entry.id, message)
         raise
     entry = journal.complete(entry.id, result)
     if not result.applied:
@@ -402,6 +398,7 @@ def _apply_files(
         changeset_id=changeset.id,
         run_id=changeset.run_id,
         intended=changeset.targets,
+        art_plans=plan_art(backend, changeset, journal, undo_of),
         files=changeset.files,
         undo_of=undo_of,
         created_at=now(),
@@ -413,7 +410,7 @@ def _apply_files(
     result = None
     if error is None and changeset.targets:
         try:
-            result = backend.apply(_dated(changeset, now()))
+            result = apply_planned(backend, _dated(changeset, now()), entry)
         except Exception as exc:
             error = f"{type(exc).__name__}: {exc}"
     moved = any(f.state in ("copied", "done") for f in files)
@@ -436,6 +433,8 @@ def _apply_files(
             "completed_at": now(),
         }
     )
+    if error and not file_failed and changed_art(backend, entry, after=False):
+        settled = interrupted_art(settled, error, now())
     journal.settle(settled)
     states: dict[JournalState, ChangeSetState] = {
         "applied": "applied",

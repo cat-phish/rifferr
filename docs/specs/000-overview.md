@@ -80,7 +80,7 @@ A row gets a link once its spec file exists. Build order: [docs/roadmap.md](../r
 | [F-CHOICE-GROUPS](features/F-CHOICE-GROUPS.md) | Decide choice reviews by album artist; matching tracks on a card | 2a, 4 | M5 | Implemented |
 | [F-CHOICE-MEMORY](features/F-CHOICE-MEMORY.md) | Remembered choices, current values and AI on group cards | 2a, 4, 7 | M5 | Implemented |
 | [F-CHOICE-SCOPE](features/F-CHOICE-SCOPE.md) | "No change" choice options; match counts and highlights on choice cards | 2a, 4 | M5 | Implemented |
-| [F-COVER-ADOPT](features/F-COVER-ADOPT.md) | Safe local cover adoption and cover file extensions | 6, 8 | M5 | Approved |
+| [F-COVER-ADOPT](features/F-COVER-ADOPT.md) | Safe local cover adoption and cover file extensions | 6, 8 | M5 | Implemented |
 | [F-COVER-SIZES](features/F-COVER-SIZES.md) | Resolve real pixel dimensions for cover search candidates | 6 | M5 | Implemented |
 | [F-EDITION-COMPARE](features/F-EDITION-COMPARE.md) | Tell duplicate copies apart and propose album titles | 6, 7, 8 | M5 | Approved |
 | [F-EDITION-RENAMES](features/F-EDITION-RENAMES.md) | Edition review during imports and rename on move conflict | 2a, 3, 8 | M5 | Approved |

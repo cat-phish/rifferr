@@ -12,31 +12,32 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterable
-from pathlib import Path
 from typing import Any, Final
 
 from beets.library import Album, Item, Library
 
 from rifferr.artstore import ArtStore, art_problem
+from rifferr.backends.beets import art as cover_files
 from rifferr.backends.beets.snapshots import (
     ART_ADOPTED,
     album_id,
-    art_file,
     item_id,
     parse_id,
     stored_fields,
 )
 from rifferr.core.changeset import (
     ApplyResult,
+    ArtPlan,
     ChangeProblem,
     ChangeSet,
+    Conflict,
     FieldEffect,
     TargetRef,
     WriteFailure,
     diff_effects,
     find_conflicts,
 )
-from rifferr.core.covers import ART_FIELD, sha256_hex
+from rifferr.core.covers import ART_FIELD
 from rifferr.core.snapshot import FieldValue
 
 #: Bookkeeping fields a ChangeSet can't touch; computed fields are refused too.
@@ -110,7 +111,12 @@ def fields_of(obj: Item | Album) -> dict[str, FieldValue]:
 
 
 def apply(
-    lib: Library, changes: ChangeSet, *, write_tags: bool, art: ArtStore | None = None
+    lib: Library,
+    changes: ChangeSet,
+    *,
+    write_tags: bool,
+    art: ArtStore | None,
+    art_plans: list[ArtPlan],
 ) -> ApplyResult:
     """All or nothing in the library DB; call ``check`` first."""
     with lib.transaction():
@@ -121,6 +127,16 @@ def apply(
             return None if obj is None else fields_of(obj)
 
         conflicts = find_conflicts(changes, current)
+        for plan in art_plans:
+            for path in cover_files.conflicts(lib, [plan]):
+                conflicts.append(
+                    Conflict(
+                        target=plan.target,
+                        field=ART_FIELD,
+                        expected=plan.before.sha256,
+                        current=path,
+                    )
+                )
         if conflicts:
             return ApplyResult(applied=False, conflicts=conflicts)
         albums = _albums(lib, objects.values())
@@ -138,10 +154,10 @@ def apply(
                 else:
                     obj[c.field] = c.new
             obj.store()  # Album.store() carries album fields to its items
-            for c in arts:
+            if arts:
                 assert art is not None, "check() refuses art without a store"
                 assert isinstance(obj, Album), "check() refuses art on items"
-                _set_art(obj, art, None if c.op == "delete" else str(c.new))
+                cover_files.execute(obj, art, next(p for p in art_plans if p.target == t.target))
                 obj.store(inherit=False)  # artpath and the adopted mark stay on the album
         reloaded = (lib.get_album(a.id) for a in albums if a.id is not None)
         albums = [a for a in reloaded if a is not None]
@@ -149,6 +165,17 @@ def apply(
     effects: list[FieldEffect] = []
     for ref, fields in after.items():
         effects += diff_effects(ref, before.get(ref, {}), fields, ignore=READ_ONLY)
+    # A filename-only change still needs an inverse even when both images have equal bytes.
+    for plan in art_plans:
+        if plan.before.sha256 == plan.after.sha256 and (plan.moves or plan.before != plan.after):
+            effects.append(
+                FieldEffect(
+                    target=plan.target,
+                    field=ART_FIELD,
+                    before=plan.before.sha256,
+                    after=plan.after.sha256,
+                )
+            )
     failures: list[WriteFailure] = []
     if write_tags:
         changed = {e.target.id for e in effects if e.target.scope == "item"}
@@ -159,102 +186,6 @@ def apply(
                     if failure is not None:
                         failures.append(failure)
     return ApplyResult(applied=True, effects=effects, write_failures=failures)
-
-
-def _set_art(album: Album, art: ArtStore, sha: str | None) -> None:
-    """Set or remove the album's cover (COVERS-SEARCH-16, -17). Any image this would
-    replace or delete is copied into the art store first, so undo can bring it back.
-
-    An image already in the album folder with the new bytes is the album's own: it becomes
-    the cover by renaming it to beets' cover name (no copy), remembering its old name.
-    Removing that art renames it back; replacing it never overwrites it."""
-    current = art_file(album)
-    adopted = str(album.get(ART_ADOPTED) or "")
-    if current is not None:
-        art.put_file(Path(current))
-    if ART_ADOPTED in album:
-        del album[ART_ADOPTED]
-    if sha is None:
-        if current is not None and adopted:
-            back = os.path.join(os.path.dirname(current), adopted)
-            if not os.path.lexists(back):
-                os.rename(current, back)  # the name the album came with
-        elif current is not None:
-            os.remove(current)
-        album.artpath = None
-        return
-    own = _own_image(album, art, sha)
-    if own is not None:
-        if current is not None and not adopted and not os.path.samefile(current, own):
-            os.remove(current)
-        dest = os.fsdecode(album.art_destination(os.fsencode(own)))
-        name = os.path.basename(own)
-        if os.path.normpath(dest) != os.path.normpath(own) and not os.path.lexists(dest):
-            os.rename(own, dest)
-            own = dest
-        album.artpath = os.fsencode(own)
-        album[ART_ADOPTED] = name
-        return
-    if adopted and current is not None:
-        # The album's own image stops being the cover. A copy made in the same change
-        # (covers.resize keeps the original as cover-hires.jpg) makes it redundant;
-        # otherwise (picked by hand) it stays as cover-original.<ext>. Never overwritten.
-        album.artpath = None  # so beets' set_art doesn't remove it
-        if _twin(current) is not None:
-            os.remove(current)  # also in the art store (put_file above)
-        else:
-            dest = os.fsdecode(album.art_destination(os.fsencode(current)))
-            os.rename(current, _free_name(dest, "-original"))
-        current = None
-    source = art.find(sha)
-    assert source is not None, "check() refuses images not in the store"
-    dest = album.art_destination(os.fsencode(source))
-    if os.path.isfile(dest) and (current is None or not os.path.samefile(dest, current)):
-        art.put_file(Path(os.fsdecode(dest)))  # an image beets would overwrite
-    album.set_art(os.fsencode(source), copy=True)
-
-
-def _free_name(path: str, suffix: str) -> str:
-    """``<stem><suffix><ext>`` next to ``path``, numbered when that name is taken."""
-    stem, ext = os.path.splitext(path)
-    candidate, n = f"{stem}{suffix}{ext}", 2
-    while os.path.lexists(candidate):
-        candidate, n = f"{stem}{suffix}-{n}{ext}", n + 1
-    return candidate
-
-
-def _twin(path: str) -> str | None:
-    """Another file next to ``path`` with the same bytes."""
-    data = Path(path).read_bytes()
-    folder = os.path.dirname(path)
-    for entry in sorted(os.scandir(folder), key=lambda e: e.name):
-        if entry.path == path or not entry.is_file(follow_symlinks=False):
-            continue
-        if entry.stat().st_size == len(data) and Path(entry.path).read_bytes() == data:
-            return entry.path
-    return None
-
-
-def _own_image(album: Album, art: ArtStore, sha: str) -> str | None:
-    """A file directly in the album folder whose bytes are the image ``sha``."""
-    source = art.find(sha)
-    if source is None:
-        return None
-    try:
-        folder = os.fsdecode(album.item_dir())
-        entries = sorted(os.scandir(folder), key=lambda e: e.name)
-    except (ValueError, OSError):
-        return None
-    size = source.stat().st_size
-    for entry in entries:
-        if not entry.is_file(follow_symlinks=False) or entry.stat().st_size != size:
-            continue
-        try:
-            if sha256_hex(Path(entry.path).read_bytes()) == sha:
-                return entry.path
-        except OSError:
-            continue
-    return None
 
 
 def _albums(lib: Library, objects: Iterable[Item | Album | None]) -> list[Album]:

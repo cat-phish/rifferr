@@ -467,9 +467,7 @@ export interface paths {
         put?: never;
         /**
          * Decide Cover
-         * @description ``choose`` downloads the candidate (it must be a JPEG or PNG passing the size
-         *     filters), keeps it in the art store and queues the job that sets it; ``skip`` lets
-         *     the album go on without a cover, ``fail`` fails it.
+         * @description Queue a checked cover or resume the lane with skip or fail.
          */
         post: operations["decide_cover_api_covers_reviews__review_id__decision_post"];
         delete?: never;
@@ -3891,11 +3889,12 @@ export interface components {
              */
             providers: components["schemas"]["CoverProviderOrder"][];
         };
-        /**
-         * CoverProvidersView
-         * @description The profile's cover providers as the picker edits them (COVER-PICKER-9, -10).
-         */
+        /** CoverProvidersView */
         CoverProvidersView: {
+            /** Extensions */
+            extensions?: {
+                [key: string]: string;
+            };
             /**
              * Profile Hash
              * @description sha256 of profile.yaml as read
@@ -4347,6 +4346,11 @@ export interface components {
          * @description One field change. ``old`` is the value the proposer saw (``None`` = absent).
          */
         FieldChange: {
+            /**
+             * Art Source
+             * @description Selected local cover filename in the album folder
+             */
+            art_source?: string | null;
             /**
              * Confidence
              * @description How sure an AI proposer is (S-AI-TAG AI-TAG-10)

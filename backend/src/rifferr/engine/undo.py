@@ -27,6 +27,7 @@ from rifferr.core.changeset import (
     TargetRef,
 )
 from rifferr.core.snapshot import FieldValue
+from rifferr.engine.art import changed_art
 from rifferr.engine.changesets import ChangeSetStore, apply_changeset, proposed_event
 from rifferr.engine.journal import Journal
 from rifferr.engine.recovery import EmitterFor
@@ -192,6 +193,8 @@ def undo_entry(entry_id: str, ctx: UndoContext) -> UndoOutcome:
     original = ctx.store.get(entry.changeset_id)
     step_id = original.changeset.step_id if original is not None else None
     emit = ctx.emitter_for(entry.run_id, step_id)
+    if entry.effects and (changed := changed_art(ctx.backend, entry, after=True)):
+        return UndoOutcome(entry.id, False, changed_files=changed)
     targets = inverse(entry.effects)
     files: list[FileEffect] = []
     if entry.files:

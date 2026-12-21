@@ -292,6 +292,8 @@ async def test_SETTINGS_10_known_local_or_disabled_hosts_need_no_confirmation(ap
 
 
 async def test_SEARCH_LINKS_8_put_saves_and_reports_bad_url_by_field(api: Api) -> None:
+    mapping = "  extensions: {JPEG: jpg}  # keep filenames"
+    profile_yaml().write_text(profile_yaml().read_text() + f"covers:\n{mapping}\n")
     url = "/api/profiles/main/settings/search_links"
     body = (await api.client.get(url)).json()
     values = body["values"]
@@ -305,6 +307,7 @@ async def test_SEARCH_LINKS_8_put_saves_and_reports_bad_url_by_field(api: Api) -
     r = await api.client.put(url, json={"values": values, "base_hash": body["base_hash"]})
     assert r.status_code == 200
     assert not r.json()["values"]["choices"]["labels"]["default"]
+    assert mapping in profile_yaml().read_text()
 
 
 async def test_SETTINGS_11_album_strip_saves_derived_results_are_read_only(api: Api) -> None:

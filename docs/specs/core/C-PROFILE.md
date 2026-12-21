@@ -23,6 +23,12 @@ install modes).
 - PROFILE-10: A profile's effective time zone MUST be its `timezone` (an IANA name, validated on load) when set, otherwise the system's local time zone.
 - PROFILE-11: A `file:` secret MUST be read only at the point of use, with one trailing newline stripped. Rifferr MUST refuse to read it if it isn't a regular file, or if it is readable by other users and not under `/run/secrets/` (where Docker manages permissions).
 
+Amended 2026-12-21 (F-COVER-ADOPT). The optional `covers.extensions` map defaults to `{}`.
+Keys and values contain only ASCII letters and digits. Keys match without regard to case
+and must be unique under that rule. The value gives the exact output extension.
+For example, `{jpeg: jpg}` renames a local `Folder.JPEG` to `cover.jpg` with the default
+beets art name. The file format and bytes stay the same. See `schemas/profile.schema.json`.
+
 ## Interfaces
 ```yaml
 # <config_root>/profiles/main/profile.yaml

@@ -49,8 +49,8 @@ from rifferr.backends.base import (
     run_term,
 )
 from rifferr.backends.beets import apply as changes_apply
+from rifferr.backends.beets import art, config, file_tags, library_ops, templates
 from rifferr.backends.beets import artist_variants as variant_config
-from rifferr.backends.beets import config, file_tags, library_ops, templates
 from rifferr.backends.beets import facts as album_fact_config
 from rifferr.backends.beets import moves as library_moves
 from rifferr.backends.beets.importer import (
@@ -72,10 +72,12 @@ from rifferr.backends.beets.snapshots import (
 )
 from rifferr.backends.coerce import coerce_value
 from rifferr.backends.edition_facts import album_edition_facts
+from rifferr.backends.localfs import folder_fingerprint
 from rifferr.beets_config import ConfigTrusted
 from rifferr.core.artist_variants import AlbumVariants, VariantMemory, VariantRules, album_variants
 from rifferr.core.changeset import (
     ApplyResult,
+    ArtPlan,
     ChangeProblem,
     ChangeSet,
     FileEffect,
@@ -94,7 +96,6 @@ from rifferr.core.moves import ALL_ARTIFACTS, ArtifactRule, MovePlan, PathFormat
 from rifferr.core.profile import Profile
 from rifferr.core.selection import Selection, ordered
 from rifferr.core.snapshot import AlbumSnapshot, FieldValue, ItemSnapshot
-from rifferr.core.triggers import fingerprint
 from rifferr.dblocks import log_lock
 
 CAPABILITIES = BackendCapabilities(
@@ -141,6 +142,7 @@ def from_profile(
         write_tags=profile.changes.write_tags,
         read_only=read_only,
         art_store=art_store_path(profile.name),
+        extensions=profile.covers.extensions,
     )
 
 
@@ -203,6 +205,7 @@ class BeetsBackend:
         write_tags: bool = True,
         read_only: bool = False,
         art_store: Path | None = None,
+        extensions: Mapping[str, str] | None = None,
     ) -> None:
         if config.loaded_beetsdir() != beetsdir:
             raise RuntimeError(f"call config.load({beetsdir}) first")
@@ -211,6 +214,7 @@ class BeetsBackend:
         """Write changed tags to files after applying (profile ``changes.write_tags``)."""
         self.read_only = read_only
         """Opened read-only (BACKEND-13): no apply or import, and SQLite refuses writes."""
+        self.extensions = extensions or {}
         self.art = ArtStore(art_store) if art_store is not None else None
         """Where cover images live by sha256 (COVERS-SEARCH-16); ``None``: no art."""
         caps = READ_ONLY_CAPABILITIES if read_only else CAPABILITIES
@@ -368,18 +372,13 @@ class BeetsBackend:
     def album_art_info(self, album_id: str) -> tuple[str | None, str | None]:
         """Look up an album's art path and SHA-256 without loading its items (LIBRARY-HUB-3)."""
         kind, number = parse_id(album_id)
-        if kind != "album":
-            raise KeyError(album_id)
-        if self._empty_readonly():
+        if kind != "album" or self._empty_readonly():
             raise KeyError(album_id)
         with self.library() as lib:
             album = lib.get_album(number)
             if album is None:
                 raise KeyError(album_id)
-            path = art_file(album)
-            if path is None:
-                return None, None
-            return path, art_sha256(album)
+            return art_file(album), art_sha256(album)
 
     def configured_plugins(self) -> list[str]:
         return config.plugin_names()
@@ -890,13 +889,27 @@ class BeetsBackend:
         if self.read_only:
             raise CapabilityError(f"this beets library is open read-only; can't {what}")
 
-    def apply(self, changes: ChangeSet) -> ApplyResult:
+    def plan_art(self, changes: ChangeSet) -> list[ArtPlan]:
+        if self.art is None:
+            return []
+        with self.library() as lib:
+            return art.plan(lib, changes, self.art, self.extensions)
+
+    def art_conflicts(self, plans: list[ArtPlan]) -> list[str]:
+        with self.library() as lib:
+            return art.conflicts(lib, plans)
+
+    def apply(self, changes: ChangeSet, *, art_plans: list[ArtPlan] | None = None) -> ApplyResult:
         self._writable("apply changes")
         with self.library() as lib:
             problems = changes_apply.check(lib, changes, self.art)
             if problems:
                 raise ChangeSetRejected(problems)
-            result = changes_apply.apply(lib, changes, write_tags=self.write_tags, art=self.art)
+            if art_plans is None:
+                art_plans = art.plan(lib, changes, self.art, self.extensions) if self.art else []
+            result = changes_apply.apply(
+                lib, changes, write_tags=self.write_tags, art=self.art, art_plans=art_plans
+            )
         variant_config.bump(config.library_paths()[0])  # ARTIST-VARIANTS-9
         return result
 
@@ -1130,20 +1143,6 @@ class BeetsBackend:
             items=session.items,
             candidates=session.found,
         )
-
-
-def folder_fingerprint(folder: str) -> str:
-    """Fingerprint of an album folder's files (F-TRIGGERS rule), to detect changes."""
-    files: list[tuple[str, int, int]] = []
-    for root, _dirs, names in os.walk(folder):
-        for name in names:
-            full = os.path.join(root, name)
-            try:
-                st = os.stat(full)
-            except OSError:
-                continue
-            files.append((os.path.relpath(full, folder), st.st_size, st.st_mtime_ns))
-    return fingerprint(files) or ""
 
 
 # -- helpers ------------------------------------------------------------------

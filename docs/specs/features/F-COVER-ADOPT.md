@@ -1,5 +1,5 @@
 # F-COVER-ADOPT: Safe local cover adoption and cover file extensions
-Status: Approved
+Status: Implemented
 Milestone: M5
 
 ## Context
@@ -124,10 +124,10 @@ None from the 2026-12-20 grill.
 ## Tasks
 - [x] Tests and step changes for name ordering, real filters, skip and fall-through behavior
       (COVER-ADOPT-1 .. -4), including a local-only search and a filtered review candidate.
-- [ ] Profile setting and common art apply/undo paths (COVER-ADOPT-5, -6), including
+- [x] Profile setting and common art apply/undo paths (COVER-ADOPT-5, -6), including
       collisions, numbered backups, undo and every source of cover writes.
-- [ ] Update the reference profiles (COVER-ADOPT-7), validate main/listen workflows,
+- [x] Update the reference profiles (COVER-ADOPT-7), validate main/listen workflows,
       regenerate schemas and API types.
 - [x] Playwright: filtered local candidate still selectable in the picker.
-- [ ] Sync amended behavior descriptions in S-COVERS-SEARCH, S-COVERS-RESIZE,
+- [x] Sync amended behavior descriptions in S-COVERS-SEARCH, S-COVERS-RESIZE,
       C-PROFILE, F-SETTINGS and F-COVER-PICKER.

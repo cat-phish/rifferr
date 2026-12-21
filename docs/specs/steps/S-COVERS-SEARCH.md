@@ -22,8 +22,8 @@ ChangeSets, journaled before anything changes). Today a ChangeSet holds only fie
 
 Like `fetchart`, beets can already fetch covers, but its sources, ranking and choice are fixed
 inside the plugin and it doesn't stream candidates to a UI or wait for a human in a review
-queue. Rifferr uses beets for what beets does well here: `Album.set_art` places the file and
-sets `artpath`, and beets' `art_filename` setting names it. Users who prefer `fetchart` can
+queue. Rifferr uses beets' `Album.art_destination` to evaluate `art_filename` and
+stores the resulting `artpath` after the journaled file changes. Users who prefer `fetchart` can
 still run it as a `beets.command` step.
 
 ## Behavior
@@ -127,26 +127,20 @@ still run it as a `beets.command` step.
   bytes MUST already be in the cache's sha256 store when the ChangeSet is proposed.
 
 ### Applying and undoing a cover
-- COVERS-SEARCH-16: `LibraryBackend` MUST gain the capability `art: bool`. Applying an `art`
-  change MUST: journal first (JOURNAL-1), copying the album's current art file, if any, into
-  the journal's art store by sha256; then call `set_art(album_id, image_path)`, which in
-  `BeetsBackend` is beets' `Album.set_art` (file placed in the album folder, named by beets'
-  `art_filename`, `artpath` set) followed by `store()`. A current art sha256 that differs from
-  the expected old value MUST be a conflict (CHANGESET-8). Backends without `art` MUST reject
-  the change with a clear error. When a file directly in the album folder already holds the
-  new image (same sha256, e.g. a `folder.jpg` the album came with, COVERS-SEARCH-12), the
-  backend MUST make that file the cover by renaming it to beets' cover name
-  (`art_filename`, e.g. `cover.jpg`; kept as it is when that name is taken), not by copying
-  it, and remember the name it came with (B-096). When the cover is replaced, that file MUST never be overwritten:
-  if the same change left an identical copy in the folder (`covers.resize` keeps the
-  original as `cover-hires.jpg`), the file MUST be removed as redundant; otherwise (a cover
-  picked by hand) it MUST stay in the folder renamed `cover-original<ext>` (beets' cover
-  name plus `-original`, numbered if taken) (author, 2026-11-25).
-- COVERS-SEARCH-17: Undo of an `art` change (JOURNAL-4) MUST restore the old file from the
-  journal's art store, or remove the art (`artpath` cleared, file deleted only if it is the one
-  this change wrote, by sha256) when there was none. The album's own image (COVERS-SEARCH-16)
-  MUST never be deleted: removing such art renames the file back to the name it came with. It MUST conflict, without changing
-  anything, when the current art isn't the one the change wrote.
+- COVERS-SEARCH-16 (amended 2026-12-21, F-COVER-ADOPT): A backend with the `art`
+  capability MUST verify the expected current art hash and journal the file plan before
+  applying it. Backends without this capability MUST reject the change. Keep the old
+  bytes in the art store. Use the backend's configured basename and apply the profile's
+  `covers.extensions` to the local filename or the output image's normal extension.
+  Rename the selected local image, checking its name and hash. Hash-only choices still
+  reuse an identical file in the album folder. Move a different file occupying the
+  destination aside to `-original`, then `-original-2`, etc. with its existing extension.
+  Preserve replaced adopted art the same way unless resize kept an identical copy.
+- COVERS-SEARCH-17 (amended 2026-12-21, F-COVER-ADOPT): Undo MUST restore the prior
+  artpath and adopted name, reverse displacements and return local files to their
+  original names. When there was no previous art, clear the artpath. Remove only a
+  verified copy this change created. If a file changed, disappeared or now blocks
+  restoration, refuse undo before changing anything.
 - COVERS-SEARCH-18: `FakeBackend` MUST implement `set_art` and art in snapshots in memory with
   the same semantics; the backend contract suite MUST cover both.
 
@@ -302,14 +296,13 @@ Where the build differs from the text above, and why (2026-11-14):
 - **The cover is a field change, not `TargetChange.art`.** An album's cover is the album field
   `art_sha256` (`core.covers.ART_FIELD`): the sha256 of its art file, computed by the backend
   from `artpath`. A cover ChangeSet sets it (or deletes it to remove the art). This keeps
-  Open question 1's intent, since review, conflicts, the journal, undo and import undo need no
-  changes, and the published proposal schema doesn't change at all. `ArtChange` was not
+  Open question 1's intent. As of 2026-12-21 the optional `art_source` field preserves
+  the selected local filename when more than one file has the same bytes. `ArtChange` was not
   built. The image's size, type and provider are in the ChangeSet's `rationale`. Snapshots
   show `art_sha256` (and beets' own `artpath`) instead of an `art` object (COVERS-SEARCH-22).
-- **Nothing is ever lost.** Before beets replaces or removes an art file, or overwrites an
-  image already at the art destination, the backend copies it into the art store (by
-  sha256, never evicted). Undo can always restore it, and removing art deletes the file only
-  once a copy is stored. A cover is refused when the album's folder doesn't exist.
+- **File safety.** The backend saves displaced files in the art store by SHA-256 and
+  uses verified moves that cannot overwrite an existing file. A cover is refused when
+  the album's folder doesn't exist.
 - **Entry points:** providers register under `rifferr.cover_providers`, the group name
   `rifferr.plugins` already published, not `rifferr.covers`.
 - **Query fields are backend templates** (`$albumartist`, beets syntax), evaluated per album,

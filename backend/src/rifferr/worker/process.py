@@ -1149,9 +1149,7 @@ class Worker:
         )
 
     def _apply_cover(self, job: Job) -> None:
-        """Set the cover a person chose (COVERS-SEARCH-21): a ChangeSet on the album's
-        ``art_sha256``, applied through the journal at once (the choice was the review),
-        then the album's lane goes on."""
+        """Apply the reviewed cover through the journal, then resume its lane."""
         payload = job.payload
         review_id = str(payload.get("review_id"))
         review = self.covers.get(review_id)
@@ -1166,6 +1164,10 @@ class Worker:
             (album,) = self.backend.query(Selection(ids=(review.album_id,)))
             old = album.fields.get(ART_FIELD)
             rationale = payload.get("rationale")
+            src = payload.get("art_source")
+            change = FieldChange(
+                field=ART_FIELD, old=old, new=sha, art_source=src if isinstance(src, str) else None
+            )
             cs = ChangeSet(
                 id=new_ulid(),
                 profile=review.profile,
@@ -1174,12 +1176,7 @@ class Worker:
                 source=ChangeSource(kind="step", name="covers.search"),
                 rationale=rationale if isinstance(rationale, str) else None,
                 created_at=datetime.now(UTC),
-                targets=[
-                    TargetChange(
-                        target=ref,
-                        changes=[FieldChange(field=ART_FIELD, old=old, new=sha)],
-                    )
-                ],
+                targets=[TargetChange(target=ref, changes=[change])],
             )
             self.changesets.add(cs)
             emit("changeset.proposed", proposed_event(cs))

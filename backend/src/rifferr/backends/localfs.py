@@ -19,6 +19,7 @@ from collections.abc import Callable, Mapping, Sequence
 from rifferr.backends.base import FileMoveError
 from rifferr.core.changeset import FileEffect
 from rifferr.core.folder_facts import MAX_BYTES, MAX_DEPTH, FolderFact, album_folder, count
+from rifferr.core.triggers import fingerprint
 
 CHUNK = 1 << 20
 #: Temporary copies are hidden files beside the destination, removed by recovery.
@@ -27,6 +28,20 @@ TMP_SUFFIX = ".rifferr-part"
 
 _hash_cache: dict[tuple[str, int, int, int, int, int], str] = {}
 _HASH_CACHE_MAX = 4096
+
+
+def folder_fingerprint(folder: str) -> str:
+    """Fingerprint of an album folder's files (F-TRIGGERS rule), to detect changes."""
+    files: list[tuple[str, int, int]] = []
+    for root, _dirs, names in os.walk(folder):
+        for name in names:
+            full = os.path.join(root, name)
+            try:
+                st = os.stat(full)
+            except OSError:
+                continue
+            files.append((os.path.relpath(full, folder), st.st_size, st.st_mtime_ns))
+    return fingerprint(files) or ""
 
 
 def stat_hash(path: str) -> tuple[int, str] | None:

@@ -904,15 +904,12 @@ class WorkerSupervisor:
         decision: CoverChoice,
         *,
         sha256: str | None = None,
+        art_source: str | None = None,
         rationale: str | None = None,
         by: str | None = None,
     ) -> str | None:
-        """Answer a cover review (COVERS-SEARCH-21). ``choose`` queues the worker job that
-        sets the image ``sha256`` (already in the art store) and returns its id; ``skip``
-        lets the album go on without a cover and ``fail`` fails its lane (``None``).
-        Raises ``KeyError`` (unknown), ``CoverResolvedError`` (decided already),
-        ``CoverBusyError`` (a job holds it) or ``ValueError`` while its run isn't
-        waiting yet."""
+        """Queue the chosen image from the art store, or resolve skip/fail immediately.
+        Only a pending, unclaimed review of a waiting run can be decided."""
         if self._shutting_down:
             raise RuntimeError("server is shutting down")
         store = AppCoverReviews(self.db)
@@ -939,6 +936,7 @@ class WorkerSupervisor:
             payload: dict[str, JsonValue] = {
                 "review_id": review_id,
                 "sha256": sha256,
+                "art_source": art_source,
                 "rationale": rationale,
                 "by": by,
             }

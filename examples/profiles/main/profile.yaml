@@ -49,6 +49,7 @@ choices:
       - name: Last.fm
         url: https://www.last.fm/search/albums?q={query}
 covers:
+  extensions: {jpeg: jpg}
   providers:
     - name: coverartarchive
     - name: local

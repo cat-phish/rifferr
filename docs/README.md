@@ -18,6 +18,11 @@ human review.
   `covers.search` step can set `adopt_names` (default `["cover.*", "folder.*"]`).
   The cover picker still offers images matching the local provider's patterns.
   Its Show hidden option includes images that fail the size or shape filters.
+- In `profile.yaml`, set `covers.extensions` to `{jpeg: jpg}` to give local
+  `.jpeg` and `.JPEG` covers a `.jpg` name. Both example profiles use this map.
+  Without a map the extension stays the same. The image format stays the same
+  in either case. If `cover.jpg` is taken, the old file becomes `cover-original.jpg`
+  or `cover-original-2.jpg` if needed. Undo restores the names and previous cover.
 - AI steps only propose changes. A person approves them.
   An AI suggestion step can also send a track field, for example `tracks.artist` in
   `with.ai.context`. The AI then gets the track artists of a compilation whose album

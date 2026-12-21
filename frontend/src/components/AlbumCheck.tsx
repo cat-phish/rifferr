@@ -189,12 +189,17 @@ function Cover({
   label: string;
   /** A cover chosen at an `edit: true` gate, not written yet (COVER-PICKER-22). */
   heldSha?: string | null;
-  onHeld?: (sha256: string, old: string | null) => void;
+  onHeld?: (sha256: string, old: string | null, source: string | null) => void;
 }) {
   const [loaded, setLoaded] = useState<{ src: string; size: string } | null>(null);
   const [missing, setMissing] = useState<string | null>(null);
   const [full, setFull] = useState(false);
   const [picker, setPicker] = useState(false);
+  function closePicker() {
+    setPicker(false);
+    setMissing(null);
+    setLoaded(null);
+  }
   // Same query keys as the picker, so opening it reuses these (SEARCH-LINKS-1).
   const coverQuery = useQuery({
     queryKey: ["cover-query", profile, albumId],
@@ -287,16 +292,7 @@ function Cover({
           }}
         />
       </Modal>
-      <Modal
-        opened={picker}
-        onClose={() => {
-          setPicker(false);
-          setMissing(null);
-          setLoaded(null);
-        }}
-        title="Change cover"
-        size="90%"
-      >
+      <Modal opened={picker} onClose={closePicker} title="Change cover" size="90%">
         {picker && (
           <CoverPicker
             profile={profile}
@@ -306,11 +302,9 @@ function Cover({
               label,
               ...(onHeld
                 ? {
-                    onHeld: (sha: string, old: string | null) => {
-                      onHeld(sha, old);
-                      setPicker(false);
-                      setMissing(null);
-                      setLoaded(null);
+                    onHeld: (sha, old, source) => {
+                      onHeld(sha, old, source);
+                      closePicker();
                     },
                   }
                 : {}),
@@ -469,8 +463,9 @@ export function AlbumCheckView({
         heldSha={held ? heldCover(pending[aRow.key]?.changes[ART]) : null}
         onHeld={
           held
-            ? (sha, old) => {
-                onEdit(aRow, ART, { op: "set", old: aRow.fields[ART] ?? old ?? null, new: sha });
+            ? (sha, old, art_source) => {
+                const before = aRow.fields[ART] ?? old;
+                onEdit(aRow, ART, { op: "set", old: before, new: sha, art_source });
               }
             : undefined
         }

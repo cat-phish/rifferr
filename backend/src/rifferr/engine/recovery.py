@@ -24,6 +24,7 @@ from rifferr.core.changeset import (
 )
 from rifferr.core.selection import Selection
 from rifferr.core.snapshot import FieldValue
+from rifferr.engine.art import changed_art, interrupted_art
 from rifferr.engine.changesets import ChangeSetStore, EmitChange, SnapshotIndex
 from rifferr.engine.journal import Journal
 
@@ -144,6 +145,13 @@ def recover_pending(
             done = reconcile_files(entry, backend, reader, now())
         else:
             done = reconcile(entry, reader.for_entry(entry), now())
+        if entry.art_plans and changed_art(backend, entry, after=done.state == "applied"):
+            if not entry.files and not changed_art(backend, entry, after=False):
+                done = entry.model_copy(
+                    update={"state": "failed", "error": INTERRUPTED, "completed_at": now()}
+                )
+            else:
+                done = interrupted_art(done, "interrupted cover file changes", now())
         journal.recover(done)
         settled.append(done)
         stored = store.get(entry.changeset_id)
@@ -158,7 +166,7 @@ def recover_pending(
             state: ChangeSetState = "partially_applied" if partly else "applied"
             if stored is not None:
                 store.set_state(entry.changeset_id, state)
-            if entry.undo_of is not None:
+            if entry.undo_of is not None and not done.uncertain:
                 _finish_recovered_undo(entry, journal, store)
             emit("changeset.applied", {**data, "uncertain": done.uncertain})
         else:

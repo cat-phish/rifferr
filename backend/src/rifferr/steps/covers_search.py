@@ -218,7 +218,11 @@ class CoversSearchStep:
                     sha, _ = store.put(image.data)
                     ctx.propose(
                         ChangeSetProposal(
-                            changes=[ProposedFieldChange(field=ART_FIELD, new=sha, old=None)],
+                            changes=[
+                                ProposedFieldChange(
+                                    field=ART_FIELD, new=sha, old=None, art_source=path.name
+                                )
+                            ],
                             rationale=f"the album's own {path.name} ({width}x{height})",
                         ),
                         current=TargetRef(scope="album", id=album.id),
@@ -254,7 +258,14 @@ class CoversSearchStep:
                     info = choice.image.info
                     ctx.propose(
                         ChangeSetProposal(
-                            changes=[ProposedFieldChange(field=ART_FIELD, new=sha, old=old)],
+                            changes=[
+                                ProposedFieldChange(
+                                    field=ART_FIELD,
+                                    new=sha,
+                                    old=old,
+                                    art_source=choice.candidate.local_name,
+                                )
+                            ],
                             rationale=(
                                 f"cover from {choice.candidate.provider} "
                                 f"({info.width}x{info.height}, score {choice.score:.2f})"

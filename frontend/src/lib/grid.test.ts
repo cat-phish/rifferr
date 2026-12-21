@@ -4,6 +4,7 @@ import {
   type Row,
   deleteEdit,
   display,
+  fromHeld,
   labelKey,
   loadPrefs,
   problemsByCell,
@@ -80,4 +81,16 @@ test("TAG_GRID_16 durations show as m:ss, h:mm:ss from an hour; other values unc
   expect(display("x", "duration")).toBe("x");
   expect(display(null, "duration")).toBe("");
   expect(display(243.5)).toBe("243.5");
+});
+
+test("COVER_ADOPT_5 held cover keeps its selected filename through another save", () => {
+  const change = {
+    field: "art_sha256",
+    op: "set" as const,
+    old: null,
+    new: "a".repeat(64),
+    art_source: "Folder.JPEG",
+  };
+  const held = [{ target: row.target, album: row.album, changes: [change] }];
+  expect(toRequest(fromHeld(held))).toEqual(held);
 });

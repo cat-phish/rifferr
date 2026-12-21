@@ -1,11 +1,6 @@
-"""Cover search, cover images and cover review decisions (S-COVERS-SEARCH
-COVERS-SEARCH-19 to -22), and what the cover picker adds: album covers outside a run,
-the user's own images and the profile's provider defaults (F-COVER-PICKER).
+"""Cover search, images and picker decisions (S-COVERS-SEARCH, F-COVER-PICKER).
 
-Searches run in the server, not the beets worker: they need no library. Their results
-stream as ``covers.*`` events on the profile's stream. Images are only ever those of
-candidates Rifferr found itself or of the art store; the server never fetches a URL a
-client sends.
+The server only fetches candidates it found itself, never client-supplied URLs.
 """
 
 from __future__ import annotations
@@ -53,7 +48,7 @@ from rifferr.core.covers import (
     sniff_image,
 )
 from rifferr.core.ids import new_ulid
-from rifferr.core.profile import ProfileError, ProfileLoadError
+from rifferr.core.profile import Profile, ProfileError, ProfileLoadError
 from rifferr.covers.search import (
     UPLOAD_PROVIDER,
     DownloadError,
@@ -116,6 +111,23 @@ def _in_folder(candidate: CoverCandidate, folder: str | None) -> bool:
     if candidate.path is None:
         return True
     return folder is not None and Path(candidate.path).parent == Path(folder)
+
+
+async def _chosen_image(state: ServerState, p: Profile, found: CoverCandidate) -> tuple[str, str]:
+    service = state.covers
+    try:
+        image = await download(
+            found,
+            p.covers,
+            service.providers,
+            service.client,
+            cache=service.cache(p.covers),
+            check=False,  # a person may choose a filtered image (COVERS-SEARCH-21)
+        )
+    except DownloadError as exc:
+        raise ApiError(422, "bad_image", str(exc)) from None
+    sha, _ = await asyncio.to_thread(service.store(p.name).put, image.data)
+    return sha, f"{image.info.width}x{image.info.height}"
 
 
 def _review(state: ServerState, review_id: str) -> CoverReview:
@@ -393,14 +405,13 @@ async def get_cover_review(review_id: str, state: State) -> CoverReview:
     responses=ERROR_RESPONSES,
 )
 async def decide_cover(review_id: str, body: CoverDecisionBody, state: State) -> CoverDecided:
-    """``choose`` downloads the candidate (it must be a JPEG or PNG passing the size
-    filters), keeps it in the art store and queues the job that sets it; ``skip`` lets
-    the album go on without a cover, ``fail`` fails it."""
+    """Queue a checked cover or resume the lane with skip or fail."""
     review = _review(state, review_id)
     if review.state != "pending":
         raise ApiError(
             409, "already_resolved", f"cover review {review_id} is already {review.state}"
         )
+    art_source = None
     sha: str | None = None
     rationale: str | None = None
     if body.decision == "choose":
@@ -414,25 +425,19 @@ async def decide_cover(review_id: str, body: CoverDecisionBody, state: State) ->
             raise not_found(f"cover candidate {body.candidate_id}")
         if not _in_folder(found, review.query.folder):
             raise ApiError(400, "bad_request", "a local image must be in the album's folder")
-        try:
-            image = await download(
-                found,
-                p.covers,
-                service.providers,
-                service.client,
-                cache=service.cache(p.covers),
-                check=False,  # a person may choose a filtered image (COVERS-SEARCH-21)
-            )
-        except DownloadError as exc:
-            raise ApiError(422, "bad_image", str(exc)) from None
-        sha, _ = await asyncio.to_thread(service.store(p.name).put, image.data)
-        size = f"{image.info.width}x{image.info.height}"
+        sha, size = await _chosen_image(state, p, found)
+        art_source = found.local_name
         rationale = f"cover from {found.provider} ({size}), chosen in review" + (
             f": {found.source_url}" if found.source_url else ""
         )
     try:
         job_id = await state.supervisor.decide_cover(
-            review_id, body.decision, sha256=sha, rationale=rationale, by=DECIDER
+            review_id,
+            body.decision,
+            sha256=sha,
+            rationale=rationale,
+            by=DECIDER,
+            art_source=art_source,
         )
     except KeyError:
         raise not_found(f"cover review {review_id}") from None
@@ -481,28 +486,18 @@ async def set_album_cover(
         folder = (await _album_query(state, p.name, album_id)).query.folder
         if not _in_folder(found, folder):
             raise ApiError(400, "bad_request", "a local image must be in the album's folder")
-    try:
-        image = await download(
-            found,
-            p.covers,
-            service.providers,
-            service.client,
-            cache=service.cache(p.covers),
-            check=False,  # a person may choose a filtered image (COVERS-SEARCH-21)
-        )
-    except DownloadError as exc:
-        raise ApiError(422, "bad_image", str(exc)) from None
-    sha, _ = await asyncio.to_thread(service.store(p.name).put, image.data)
+    sha, size = await _chosen_image(state, p, found)
     if body.hold:  # COVER-PICKER-22: kept for a held edit, not set
         return AlbumCoverQueued(sha256=sha)
-    size = f"{image.info.width}x{image.info.height}"
     rationale = f"cover from {found.provider} ({size}), chosen in the cover picker" + (
         f": {found.source_url}" if found.source_url else ""
     )
     change = ManualChange(
         target=TargetRef(scope="album", id=album_id),
         album=album_id,
-        changes=[FieldChange(field=ART_FIELD, new=sha, old=body.old_sha256)],
+        changes=[
+            FieldChange(field=ART_FIELD, new=sha, old=body.old_sha256, art_source=found.local_name)
+        ],
     )
     created = await queue_manual(
         state, p.name, ManualChanges(targets=[change], rationale=rationale)
@@ -589,6 +584,7 @@ async def cover_providers(profile: str, state: State) -> CoverProvidersView:
         registered=sorted(state.covers.providers),
         profile_hash=profile_file_hash(state.config_root, p.name),
         search_links=p.covers.search_links,
+        extensions=p.covers.extensions,
     )
 
 

@@ -132,10 +132,24 @@ def default_search_links() -> list[SearchLink]:
     ]
 
 
+Extension = Annotated[str, Field(pattern=r"^[a-zA-Z0-9]+$")]
+
+
 class CoverSettings(BaseModel):
     """``covers`` in ``profile.yaml`` (COVERS-SEARCH-5, -7 to -11)."""
 
     model_config = ConfigDict(extra="forbid")
+
+    extensions: dict[Extension, Extension] = Field(
+        default_factory=dict, description="Rename cover extensions without converting the image"
+    )
+
+    @field_validator("extensions")
+    @classmethod
+    def _unique_extensions(cls, value: dict[str, str]) -> dict[str, str]:
+        if len({key.lower() for key in value}) != len(value):
+            raise ValueError("duplicate cover extension ignoring case")
+        return value
 
     contact: str | None = Field(default=None, description="Added to the User-Agent")
     timeout: Duration = "15s"
@@ -223,6 +237,10 @@ class CoverCandidate(BaseModel):
     height: int | None = None
     match_confidence: float = Field(ge=0, le=1)
     source_url: str | None = None
+
+    @property
+    def local_name(self) -> str | None:
+        return self.path.rsplit("/", 1)[-1] if self.path else None
 
     @field_validator("source_url")
     @classmethod

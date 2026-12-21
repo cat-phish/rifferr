@@ -24,6 +24,13 @@ conflict is shown.
 - JOURNAL-8: The journal MUST live in the app DB (`journal` table, profile column), accessed only through `rifferr.appdb`; `core` and `engine` reach it through an injected `Journal` interface, so engine tests use an in-memory journal.
 - JOURNAL-9: Journal entries MUST NOT contain secrets. Values are tag values. They are kept forever in M1; pruning is a later setting (like B-021).
 
+Amended 2026-12-21 (F-COVER-ADOPT). Before any cover file changes, record the
+previous and intended artpath, original adopted name, file moves and SHA-256 hashes.
+The image bytes live in the art store. Undo checks all affected paths first and reverses
+the recorded plan even if naming settings changed. Older entries without a plan still
+use the field inverse. At startup check the files as well as the library. A partially
+completed cover rename is uncertain and needs review. Recovery leaves both files alone.
+
 ## Interfaces
 ```python
 JournalState = Literal["pending", "applied", "failed"]
@@ -44,6 +51,7 @@ class JournalEntry(BaseModel, frozen=True):
     accepted: list[int] | None    # field-change indexes when partly accepted
     state: JournalState
     intended: list[FieldChange]   # with targets, as recorded before apply
+    art_plans: list[ArtPlan]      # empty for older entries and ordinary tag changes
     effects: list[FieldEffect]
     write_failures: list[WriteFailure]
     conflicts: list[Conflict]

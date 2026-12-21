@@ -79,6 +79,12 @@ Library grid:
   server-provided query. The field stays editable, with the current form value used for
   searches and links (COVER-PICKER-4, -20). Opening a pending review keeps its stored candidates.
 
+Amended 2026-12-21 (F-COVER-ADOPT). The profile cover view returns `extensions`.
+Saving provider defaults keeps that map. Review decisions, album picks and uploads use
+the same filename and undo rules as COVERS-SEARCH-16 and -17. A local choice retains
+its exact filename, including when held at a review gate. The worker checks it against
+the stored image hash before moving it.
+
 ## Interfaces
 ```python
 # rifferr.core.covers: added fields (schema additions only)
@@ -115,6 +121,7 @@ class CoverUploaded(_Model):              # 201
     candidate: RankedCandidate            # provider "upload"
 
 class CoverProvidersView(_Model):         # GET /api/profiles/{profile}/covers
+    extensions: dict[str, str]
     providers: list[ProviderSetting]      # settings values with secrets left out
     registered: list[str]                 # every installed provider
     profile_hash: str                     # sha256 of profile.yaml as read

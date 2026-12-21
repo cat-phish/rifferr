@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import contextlib
-import hashlib
 import math
 import os
 from typing import Any, Final
 
 from beets.library import Album, Item
 
+from rifferr.backends.localfs import stat_hash
 from rifferr.core.covers import ART_FIELD
 from rifferr.core.snapshot import AlbumSnapshot, FieldValue, ItemSnapshot
 
@@ -48,9 +48,6 @@ def field_value(value: Any) -> FieldValue:
     return str(value)
 
 
-_ART_HASHES: dict[tuple[str, int, int], str] = {}
-
-
 def art_file(album: Album) -> str | None:
     """The album's art file, when ``artpath`` names one that exists."""
     raw = album.get("artpath")
@@ -61,23 +58,10 @@ def art_file(album: Album) -> str | None:
 
 
 def art_sha256(album: Album) -> str | None:
-    """sha256 of the album's art file (``ART_FIELD``), cached by path, size and time."""
+    """Use the same inode and change-time checks as file planning and undo."""
     path = art_file(album)
-    if path is None:
-        return None
-    st = os.stat(path)
-    key = (path, st.st_size, st.st_mtime_ns)
-    found = _ART_HASHES.get(key)
-    if found is None:
-        h = hashlib.sha256()
-        with open(path, "rb") as f:
-            while chunk := f.read(1 << 20):
-                h.update(chunk)
-        found = h.hexdigest()
-        if len(_ART_HASHES) > 10_000:
-            _ART_HASHES.clear()
-        _ART_HASHES[key] = found
-    return found
+    info = stat_hash(path) if path else None
+    return info[1] if info else None
 
 
 def stored_fields(obj: Item | Album, *, include_art_hash: bool = True) -> dict[str, FieldValue]:

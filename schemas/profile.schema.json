@@ -1,0 +1,1123 @@
+{
+  "$defs": {
+    "AIProviderSetting": {
+      "additionalProperties": false,
+      "description": "One entry of ``ai.providers`` (AI-CORE-5).",
+      "properties": {
+        "api_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name of an entry in secrets; never the key itself",
+          "title": "Api Key"
+        },
+        "base_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Server URL; default: the provider's",
+          "title": "Base Url"
+        },
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "model": {
+          "minLength": 1,
+          "title": "Model",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 64,
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "title": "Name",
+          "type": "string"
+        },
+        "settings": {
+          "$ref": "#/$defs/ProviderSettings"
+        },
+        "type": {
+          "description": "An installed rifferr.ai_providers entry point",
+          "minLength": 1,
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "type",
+        "model"
+      ],
+      "title": "AIProviderSetting",
+      "type": "object"
+    },
+    "AISettings": {
+      "additionalProperties": false,
+      "description": "``ai`` in ``profile.yaml`` (AI-CORE-5).",
+      "properties": {
+        "cache_max_entries": {
+          "default": 50000,
+          "exclusiveMinimum": 0,
+          "title": "Cache Max Entries",
+          "type": "integer"
+        },
+        "cache_ttl": {
+          "default": "90d",
+          "description": "A duration: whole numbers with d, h, m or s, e.g. 30m, 12h, 3d, 1d12h",
+          "pattern": "^(\\d+[dhms])+$",
+          "title": "Cache Ttl",
+          "type": "string"
+        },
+        "concurrency": {
+          "default": 2,
+          "exclusiveMinimum": 0,
+          "title": "Concurrency",
+          "type": "integer"
+        },
+        "editions": {
+          "$ref": "#/$defs/EditionsAISettings"
+        },
+        "lookalikes": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Lookalike characters file, relative to the profile directory",
+          "title": "Lookalikes"
+        },
+        "max_response_bytes": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "1MB",
+          "description": "Bytes, or a number with KB, MB or GB, e.g. 25MB",
+          "title": "Max Response Bytes"
+        },
+        "max_retry_wait": {
+          "default": "60s",
+          "description": "A duration: whole numbers with d, h, m or s, e.g. 30m, 12h, 3d, 1d12h",
+          "pattern": "^(\\d+[dhms])+$",
+          "title": "Max Retry Wait",
+          "type": "string"
+        },
+        "max_rules_bytes": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "64KB",
+          "description": "Bytes, or a number with KB, MB or GB, e.g. 25MB",
+          "title": "Max Rules Bytes"
+        },
+        "providers": {
+          "description": "In order; the first enabled one is the default",
+          "items": {
+            "$ref": "#/$defs/AIProviderSetting"
+          },
+          "title": "Providers",
+          "type": "array"
+        },
+        "suggest": {
+          "$ref": "#/$defs/SuggestSettings"
+        },
+        "timeout": {
+          "default": "60s",
+          "description": "A duration: whole numbers with d, h, m or s, e.g. 30m, 12h, 3d, 1d12h",
+          "pattern": "^(\\d+[dhms])+$",
+          "title": "Timeout",
+          "type": "string"
+        }
+      },
+      "title": "AISettings",
+      "type": "object"
+    },
+    "BeetsSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "beetsdir": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "beets config directory (BEETSDIR). Unset: library steps refuse to run.",
+          "title": "Beetsdir"
+        }
+      },
+      "title": "BeetsSettings",
+      "type": "object"
+    },
+    "ChangeSettings": {
+      "additionalProperties": false,
+      "description": "How applied ChangeSets reach the library (C-CHANGESET CHANGESET-10).",
+      "properties": {
+        "protect": {
+          "description": "Fields beets.command steps may not change, e.g. [year, month, day, albumartist]: values a command changes are set back afterwards (BEETS-COMMAND-15)",
+          "items": {
+            "type": "string"
+          },
+          "title": "Protect",
+          "type": "array"
+        },
+        "write_tags": {
+          "default": true,
+          "description": "Also write changed tags to the audio files (beets' own writer). false: change only the library database.",
+          "title": "Write Tags",
+          "type": "boolean"
+        }
+      },
+      "title": "ChangeSettings",
+      "type": "object"
+    },
+    "ChoiceSettings": {
+      "additionalProperties": false,
+      "description": "``choices`` in ``profile.yaml`` (SEARCH-LINKS-2, -3).",
+      "properties": {
+        "group_when": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Backend query for every tags.choose step without its own group_when: albums that don't match always get their own review card (CHOICE-GROUPS-15)",
+          "title": "Group When"
+        },
+        "search_links": {
+          "description": "Named lists of manual search pages; a tags.choose step picks one by name. A built-in list (artist) the profile doesn't name keeps its built-in entries",
+          "patternProperties": {
+            "^[a-z][a-z0-9_-]{0,39}$": {
+              "items": {
+                "$ref": "#/$defs/SearchLink"
+              },
+              "type": "array"
+            }
+          },
+          "title": "Search Links",
+          "type": "object"
+        }
+      },
+      "title": "ChoiceSettings",
+      "type": "object"
+    },
+    "CoverSettings": {
+      "additionalProperties": false,
+      "description": "``covers`` in ``profile.yaml`` (COVERS-SEARCH-5, -7 to -11).",
+      "properties": {
+        "cache_max": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "500MB",
+          "description": "Bytes, or a number with KB, MB or GB, e.g. 25MB",
+          "title": "Cache Max"
+        },
+        "cache_ttl": {
+          "default": "7d",
+          "description": "A duration: whole numbers with d, h, m or s, e.g. 30m, 12h, 3d, 1d12h",
+          "pattern": "^(\\d+[dhms])+$",
+          "title": "Cache Ttl",
+          "type": "string"
+        },
+        "contact": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Added to the User-Agent",
+          "title": "Contact"
+        },
+        "extensions": {
+          "description": "Rename cover extensions without converting the image",
+          "patternProperties": {
+            "^[a-zA-Z0-9]+$": {
+              "pattern": "^[a-zA-Z0-9]+$",
+              "type": "string"
+            }
+          },
+          "title": "Extensions",
+          "type": "object"
+        },
+        "max_aspect_error": {
+          "default": 0.1,
+          "minimum": 0,
+          "title": "Max Aspect Error",
+          "type": "number"
+        },
+        "max_bytes": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": "25MB",
+          "description": "Bytes, or a number with KB, MB or GB, e.g. 25MB",
+          "title": "Max Bytes"
+        },
+        "min_size": {
+          "default": 500,
+          "description": "Smallest short side kept (px)",
+          "minimum": 0,
+          "title": "Min Size",
+          "type": "integer"
+        },
+        "normalize": {
+          "description": "Extra replacements applied to names before comparing them",
+          "items": {
+            "$ref": "#/$defs/Replacement"
+          },
+          "title": "Normalize",
+          "type": "array"
+        },
+        "providers": {
+          "description": "In order; the order breaks ties",
+          "items": {
+            "$ref": "#/$defs/ProviderSetting"
+          },
+          "title": "Providers",
+          "type": "array"
+        },
+        "search_links": {
+          "description": "Manual search pages the cover picker links to (COVER-PICKER-20)",
+          "items": {
+            "$ref": "#/$defs/SearchLink"
+          },
+          "title": "Search Links",
+          "type": "array"
+        },
+        "target_size": {
+          "default": 1000,
+          "description": "Short side that scores 1.0",
+          "exclusiveMinimum": 0,
+          "title": "Target Size",
+          "type": "integer"
+        },
+        "timeout": {
+          "default": "15s",
+          "description": "A duration: whole numbers with d, h, m or s, e.g. 30m, 12h, 3d, 1d12h",
+          "pattern": "^(\\d+[dhms])+$",
+          "title": "Timeout",
+          "type": "string"
+        },
+        "unknown_size_score": {
+          "default": 0.5,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Unknown Size Score",
+          "type": "number"
+        },
+        "year_penalty": {
+          "default": 0.8,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Year Penalty",
+          "type": "number"
+        }
+      },
+      "title": "CoverSettings",
+      "type": "object"
+    },
+    "EditionSettings": {
+      "additionalProperties": false,
+      "description": "``editions:`` (F-EDITION-COMPARE).",
+      "properties": {
+        "rules": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Edition rules file, relative to the profile folder; unset: no edition verdict on duplicate decisions (EDITION-COMPARE-6)",
+          "title": "Rules"
+        }
+      },
+      "title": "EditionSettings",
+      "type": "object"
+    },
+    "EditionsAISettings": {
+      "additionalProperties": false,
+      "description": "``ai.editions``: when duplicate decisions ask the AI by themselves\n(EDITION-COMPARE-9).",
+      "properties": {
+        "mode": {
+          "default": "off",
+          "description": "off: only the Ask AI button; unsure: when the rules aren't sure; always: every duplicate decision",
+          "enum": [
+            "off",
+            "unsure",
+            "always"
+          ],
+          "title": "Mode",
+          "type": "string"
+        }
+      },
+      "title": "EditionsAISettings",
+      "type": "object"
+    },
+    "FilesSettings": {
+      "additionalProperties": false,
+      "description": "``files.cleanup`` trash handling (S-FILES-CLEANUP FILES-CLEANUP-16).",
+      "properties": {
+        "trash_keep": {
+          "anyOf": [
+            {
+              "description": "A duration: whole numbers with d, h, m or s, e.g. 30m, 12h, 3d, 1d12h",
+              "pattern": "^(\\d+[dhms])+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Delete trashed run folders older than this, e.g. 30d; unset: keep",
+          "title": "Trash Keep"
+        }
+      },
+      "title": "FilesSettings",
+      "type": "object"
+    },
+    "GridColumns": {
+      "additionalProperties": false,
+      "description": "Default tag-grid columns per scope (TAG-GRID-3). Unset: the UI's built-in default.",
+      "properties": {
+        "album": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Field names, in order",
+          "title": "Album"
+        },
+        "item": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Field names, in order",
+          "title": "Item"
+        }
+      },
+      "title": "GridColumns",
+      "type": "object"
+    },
+    "JsonValue": {},
+    "LetterBar": {
+      "additionalProperties": false,
+      "description": "The Browse tab's artist-initial letter bar (LIBRARY-HUB-13).",
+      "properties": {
+        "skip_words": {
+          "description": "Leading words ignored when filing an album artist under a letter",
+          "items": {
+            "maxLength": 40,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 50,
+          "title": "Skip Words",
+          "type": "array"
+        }
+      },
+      "title": "LetterBar",
+      "type": "object"
+    },
+    "LibraryCommand": {
+      "additionalProperties": false,
+      "description": "A profile-configured custom ``beet`` command surfaced on the Library Actions tab\n(LIBRARY-HUB-11). Requires content-hash trust before running.",
+      "properties": {
+        "args": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Args",
+          "type": "array"
+        },
+        "command": {
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "title": "Command",
+          "type": "string"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "limit": {
+          "default": 200,
+          "maximum": 10000,
+          "minimum": 1,
+          "title": "Limit",
+          "type": "integer"
+        },
+        "name": {
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "query": {
+          "default": "",
+          "maxLength": 1000,
+          "title": "Query",
+          "type": "string"
+        },
+        "read_only": {
+          "default": false,
+          "title": "Read Only",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "command"
+      ],
+      "title": "LibraryCommand",
+      "type": "object"
+    },
+    "NotifyRule": {
+      "additionalProperties": false,
+      "description": "NOTIFY-7: which rule events go to which targets.",
+      "properties": {
+        "include_empty": {
+          "default": false,
+          "description": "run.summary: also for runs that had no albums",
+          "title": "Include Empty",
+          "type": "boolean"
+        },
+        "on": {
+          "description": "Rule events: review.needed, run.failed, run.summary, ...",
+          "items": {
+            "enum": [
+              "review.needed",
+              "run.failed",
+              "run.summary",
+              "review.timeout",
+              "worker.problem"
+            ],
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "On",
+          "type": "array"
+        },
+        "remind_after": {
+          "anyOf": [
+            {
+              "description": "A duration: whole numbers with d, h, m or s, e.g. 30m, 12h, 3d, 1d12h",
+              "pattern": "^(\\d+[dhms])+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "review.needed: remind every this long while items still wait, e.g. 1d",
+          "title": "Remind After"
+        },
+        "remind_limit": {
+          "default": 3,
+          "description": "At most this many reminders",
+          "minimum": 1,
+          "title": "Remind Limit",
+          "type": "integer"
+        },
+        "targets": {
+          "anyOf": [
+            {
+              "items": {
+                "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Target names; default: every target",
+          "title": "Targets"
+        },
+        "workflows": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Only runs of these workflows; default: every workflow",
+          "title": "Workflows"
+        }
+      },
+      "required": [
+        "on"
+      ],
+      "title": "NotifyRule",
+      "type": "object"
+    },
+    "NotifySettings": {
+      "additionalProperties": false,
+      "description": "The ``notify`` section of ``profile.yaml`` (NOTIFY-1, -4, -6, -7).",
+      "properties": {
+        "base_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Address of this Rifferr server as the reader opens it, e.g. https://rifferr.home.lan; links in notifications start with it",
+          "title": "Base Url"
+        },
+        "retry": {
+          "description": "Delays between attempts when a send fails; [] means no retries",
+          "items": {
+            "description": "A duration: whole numbers with d, h, m or s, e.g. 30m, 12h, 3d, 1d12h",
+            "pattern": "^(\\d+[dhms])+$",
+            "type": "string"
+          },
+          "title": "Retry",
+          "type": "array"
+        },
+        "rules": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/NotifyRule"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Rule notifications; omit for the defaults, [] for none",
+          "title": "Rules"
+        },
+        "targets": {
+          "description": "Target name -> name of the secret holding its Apprise URL(s)",
+          "patternProperties": {
+            "^[a-z0-9][a-z0-9_-]{0,63}$": {
+              "type": "string"
+            }
+          },
+          "title": "Targets",
+          "type": "object"
+        }
+      },
+      "title": "NotifySettings",
+      "type": "object"
+    },
+    "PricePerMTok": {
+      "additionalProperties": false,
+      "description": "Optional prices per million tokens, for cost estimates (AI-CORE-23).",
+      "properties": {
+        "currency": {
+          "default": "USD",
+          "pattern": "^[A-Z]{3}$",
+          "title": "Currency",
+          "type": "string"
+        },
+        "input": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Input"
+        },
+        "output": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Output"
+        }
+      },
+      "required": [
+        "input",
+        "output"
+      ],
+      "title": "PricePerMTok",
+      "type": "object"
+    },
+    "ProviderSetting": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "settings": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "title": "Settings",
+          "type": "object"
+        },
+        "weight": {
+          "default": 1,
+          "maximum": 10,
+          "minimum": 0,
+          "title": "Weight",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "ProviderSetting",
+      "type": "object"
+    },
+    "ProviderSettings": {
+      "additionalProperties": true,
+      "description": "A provider's ``settings``. Known keys are typed; the rest pass to the provider.",
+      "properties": {
+        "max_output_tokens": {
+          "default": 4096,
+          "exclusiveMinimum": 0,
+          "title": "Max Output Tokens",
+          "type": "integer"
+        },
+        "price_per_mtok": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PricePerMTok"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "temperature": {
+          "default": 0.0,
+          "maximum": 2,
+          "minimum": 0,
+          "title": "Temperature",
+          "type": "number"
+        }
+      },
+      "title": "ProviderSettings",
+      "type": "object"
+    },
+    "Replacement": {
+      "additionalProperties": false,
+      "properties": {
+        "pattern": {
+          "description": "A regular expression",
+          "title": "Pattern",
+          "type": "string"
+        },
+        "replace": {
+          "default": "",
+          "title": "Replace",
+          "type": "string"
+        }
+      },
+      "required": [
+        "pattern"
+      ],
+      "title": "Replacement",
+      "type": "object"
+    },
+    "SavedQuery": {
+      "additionalProperties": false,
+      "description": "A reusable library filter shown on the Library page (LIBRARY-HUB-11).",
+      "properties": {
+        "description": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "name": {
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "query": {
+          "default": "",
+          "maxLength": 1000,
+          "title": "Query",
+          "type": "string"
+        },
+        "scope": {
+          "default": "album",
+          "enum": [
+            "album",
+            "item"
+          ],
+          "title": "Scope",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "SavedQuery",
+      "type": "object"
+    },
+    "ScriptSettings": {
+      "additionalProperties": false,
+      "description": "Tag scripts switched on for \"Run on library\" (F-IN-PLACE IN-PLACE-10).",
+      "properties": {
+        "run_on_library": {
+          "description": "Script names (as in the scripts/ folder) that may run on the library",
+          "items": {
+            "type": "string"
+          },
+          "title": "Run On Library",
+          "type": "array"
+        }
+      },
+      "title": "ScriptSettings",
+      "type": "object"
+    },
+    "SearchLink": {
+      "additionalProperties": false,
+      "description": "A manual search page the picker links to, filled from its query (COVER-PICKER-20).",
+      "properties": {
+        "name": {
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "url": {
+          "description": "http(s) URL; {artist}, {album}, {year}, {catalognum}, {barcode} and {query} are filled in, percent-encoded",
+          "title": "Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "url"
+      ],
+      "title": "SearchLink",
+      "type": "object"
+    },
+    "SearchSettings": {
+      "additionalProperties": false,
+      "description": "``search`` in ``profile.yaml`` (SEARCH-LINKS-13).",
+      "properties": {
+        "album_strip": {
+          "description": "Regexes whose matches are removed from album names in searches, before the patterns derived from workflow actions",
+          "items": {
+            "type": "string"
+          },
+          "title": "Album Strip",
+          "type": "array"
+        }
+      },
+      "title": "SearchSettings",
+      "type": "object"
+    },
+    "SecretRef": {
+      "additionalProperties": false,
+      "description": "Where a secret lives. Never the secret itself (PROFILE-4).",
+      "properties": {
+        "kind": {
+          "enum": [
+            "keyring",
+            "env",
+            "file"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "target": {
+          "title": "Target",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "target"
+      ],
+      "title": "SecretRef",
+      "type": "object"
+    },
+    "SuggestSettings": {
+      "additionalProperties": false,
+      "description": "``ai.suggest``: when choice reviews ask the AI by themselves (AI-SUGGEST-7).",
+      "properties": {
+        "mode": {
+          "default": "unsure",
+          "description": "Used when nothing else is set",
+          "enum": [
+            "off",
+            "unsure",
+            "always"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "steps": {
+          "description": "Overrides per \"<workflow>/<step id>\"; win over the step's with.ai.mode",
+          "patternProperties": {
+            "^[^/\\s]+/[^/\\s]+$": {
+              "enum": [
+                "off",
+                "unsure",
+                "always"
+              ],
+              "type": "string"
+            }
+          },
+          "title": "Steps",
+          "type": "object"
+        }
+      },
+      "title": "SuggestSettings",
+      "type": "object"
+    },
+    "UiSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "grid_columns": {
+          "$ref": "#/$defs/GridColumns"
+        },
+        "letter_bar": {
+          "$ref": "#/$defs/LetterBar"
+        },
+        "library_commands": {
+          "description": "Custom beet commands surfaced on the Library Actions tab; require trust",
+          "items": {
+            "$ref": "#/$defs/LibraryCommand"
+          },
+          "title": "Library Commands",
+          "type": "array"
+        },
+        "move_with": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "<workflow file>#<step id> of a library.move step in this profile's workflows/ folder whose folder rules bulk edits and the Out-of-place paths check use, e.g. main.yaml#final-move (LIBRARY-HUB-17)",
+          "title": "Move With"
+        },
+        "saved_queries": {
+          "description": "Named beets queries offered on the Library page (LIBRARY-HUB-11)",
+          "items": {
+            "$ref": "#/$defs/SavedQuery"
+          },
+          "title": "Saved Queries",
+          "type": "array"
+        }
+      },
+      "title": "UiSettings",
+      "type": "object"
+    },
+    "WorkerSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "idle_timeout": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": 600,
+          "description": "Seconds a worker with no run stays up; null: until server shutdown",
+          "title": "Idle Timeout"
+        }
+      },
+      "title": "WorkerSettings",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "The contents of ``profile.yaml`` (PROFILE-2).",
+  "properties": {
+    "ai": {
+      "$ref": "#/$defs/AISettings"
+    },
+    "backend": {
+      "default": "beets",
+      "title": "Backend",
+      "type": "string"
+    },
+    "beets": {
+      "$ref": "#/$defs/BeetsSettings"
+    },
+    "changes": {
+      "$ref": "#/$defs/ChangeSettings"
+    },
+    "choices": {
+      "$ref": "#/$defs/ChoiceSettings"
+    },
+    "covers": {
+      "$ref": "#/$defs/CoverSettings"
+    },
+    "editions": {
+      "$ref": "#/$defs/EditionSettings"
+    },
+    "files": {
+      "$ref": "#/$defs/FilesSettings"
+    },
+    "notify": {
+      "$ref": "#/$defs/NotifySettings"
+    },
+    "scripts": {
+      "$ref": "#/$defs/ScriptSettings"
+    },
+    "search": {
+      "$ref": "#/$defs/SearchSettings"
+    },
+    "secrets": {
+      "additionalProperties": {
+        "$ref": "#/$defs/SecretRef"
+      },
+      "title": "Secrets",
+      "type": "object"
+    },
+    "timezone": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "IANA time zone; default: system",
+      "title": "Timezone"
+    },
+    "ui": {
+      "$ref": "#/$defs/UiSettings"
+    },
+    "vars": {
+      "patternProperties": {
+        "^[A-Za-z_][A-Za-z0-9_]*$": {
+          "type": "string"
+        }
+      },
+      "title": "Vars",
+      "type": "object"
+    },
+    "worker": {
+      "$ref": "#/$defs/WorkerSettings"
+    }
+  },
+  "title": "ProfileFile",
+  "type": "object"
+}

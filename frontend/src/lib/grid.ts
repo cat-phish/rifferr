@@ -75,6 +75,7 @@ export function listFields(albums: AlbumSnapshot[]): Set<string> {
 
 /** A pending edit of one field: ``old`` is the value the user saw (``null`` = absent). */
 export interface Edit {
+  art_source?: string | null;
   op: "set" | "delete";
   old: FieldValue;
   new: FieldValue;
@@ -152,9 +153,7 @@ export function toRequest(pending: Pending): ManualChange[] {
     target: p.target,
     album: p.album,
     changes: Object.entries(p.changes).map(([field, e]) =>
-      e.op === "delete"
-        ? { field, op: "delete" as const, old: e.old }
-        : { field, op: "set" as const, old: e.old, new: e.new },
+      e.op === "delete" ? { field, op: "delete" as const, old: e.old } : { field, ...e },
     ),
   }));
 }
@@ -211,19 +210,18 @@ export function savePrefs(profile: string, scope: Scope, prefs: ColumnPrefs): vo
 }
 
 /** Edits held on a review gate (REVIEW-14) as pending edits, keyed like the grid's. */
-export function fromHeld(
-  edits: {
-    target: TargetRef;
-    album: string;
-    changes: { field: string; op?: "set" | "delete"; old?: FieldValue; new?: FieldValue }[];
-  }[],
-): Pending {
+export function fromHeld(edits: S["HeldEdit"][]): Pending {
   const out: Pending = {};
   for (const e of edits) {
     const key = rowKey(e.target);
     const changes: Record<string, Edit> = { ...(out[key]?.changes ?? {}) };
     for (const c of e.changes) {
-      changes[c.field] = { op: c.op ?? "set", old: c.old ?? null, new: c.new ?? null };
+      changes[c.field] = {
+        op: c.op,
+        old: c.old ?? null,
+        new: c.new ?? null,
+        ...(c.art_source && { art_source: c.art_source }),
+      };
     }
     out[key] = { target: e.target, album: e.album, changes };
   }

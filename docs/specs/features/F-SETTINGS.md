@@ -72,6 +72,9 @@ environment (non-negotiable 5).
   including `search.album_strip` (SEARCH-LINKS-10), with the existing `base_hash` check.
   Derived results are computed from workflow/script files and are never saved to profile YAML.
 
+Amended 2026-12-21 (F-COVER-ADOPT). Settings reads validate `covers.extensions`.
+Section saves, including Search links, preserve the extension map, its case and comments.
+
 ## Interfaces
 ```python
 class SettingsSection(Protocol):
