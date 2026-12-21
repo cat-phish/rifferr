@@ -244,5 +244,15 @@ frontend, Docker image with PUID/PGID).
 - [x] S-LIBRARY-MOVE (ahead of the main order): Implemented 2026-11-18. Journaled
   rename, move and copy into the library; conflicts wait in review; undo restores moved files.
 
+- [ ] F-COVER-ADOPT: Approved 2026-12-20 (B-247, B-248, B-110, B-255): safe
+  local cover adoption, size/shape filters and cover file extension mappings.
+- [ ] F-FIELD-SUGGEST: Approved 2026-12-20 (B-246): profile rules and library value
+  suggestions in tag editors.
+- [ ] F-ALBUM-EDIT: Approved 2026-12-20 (B-258, depends on F-FIELD-SUGGEST): edit
+  several album or track fields together, with a single bulk-edit run when needed.
+- [ ] F-EDITION-RENAMES: Approved 2026-12-20 (B-227, B-225): edition review before
+  staging, pending library title renames at final move, and rename-and-retry on
+  move conflicts.
+
 M1–M5 stay at headline level here. Each gets detailed, with draft specs, when
 it starts.
