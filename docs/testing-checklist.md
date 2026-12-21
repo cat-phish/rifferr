@@ -108,3 +108,9 @@ What is on `testing` and still needs trying on the test server before it goes to
 
 - [ ] Colliding Art/ artifacts: on a multi-disc album whose staging folder has same-named images in two subfolders (for example `CD1/album.jpg` and `CD2/album.jpg`, such as *O Brother, Where Art Thou?*), retry or run `final-move`. The move should succeed without a conflict, placing them at `Art/CD1/album.jpg` and `Art/CD2/album.jpg`, while any unique image from a subfolder still flattens to `Art/<name>`. (04929cc, 2026-12-19)
 - [ ] Subfolder cover copies (`art_in_subfolders`): copy the updated `main.yaml` (it sets `art_in_subfolders: true` on `final-move`) into the profile and trust it. Run a multi-disc album with cover art to `final-move`. The review card should still say `move` / "Move album" (not "Copy album"), and the destination tree / file list should show `cover.jpg` at the album root plus copies in `Disc 1/cover.jpg`, `Disc 2/cover.jpg`, etc. Accept the move and confirm all copies exist; undo the move and confirm the `Disc N/cover.jpg` copies are removed and the original cover is restored. (04929cc, 2026-12-19)
+
+## 2026-12-20 — dev f173e21
+
+Pending testing promotion.
+
+- [ ] Safe local cover selection (F-COVER-ADOPT): run a local-only cover search on a test album without art containing a large `back.jpg` and a 128×128 `cover.jpg`. The step should wait for review, with the back cover visible and the tiny cover under **Show hidden**. Choose the tiny image and confirm it becomes art. On another album with the same images and a valid 800×800 `folder.jpg`, automatic adoption should choose the folder image. In the main profile remove the old local provider `patterns` override, if present, to offer all JPEG and PNG folder images in review. (f173e21, 2026-12-20)
