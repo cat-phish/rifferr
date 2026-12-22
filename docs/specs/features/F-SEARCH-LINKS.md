@@ -54,6 +54,10 @@ Named link lists for choice cards:
   `GET /api/choices/{id}`) MUST include the resolved entries as `search_links`, from the
   profile as it is when served, so the UI never resolves lists or defaults itself. A list
   removed since the review was created serves no links.
+  (Amended 2026-12-22, F-EDITION-RENAMES EDITION-RENAMES-3: the routes that serve an Edition
+  review, the queue and `GET /api/editions/{id}`, include `search_link_groups` for the
+  built-in `artist` and `release` lists and `search_albums`, each copy's search name
+  (SEARCH-LINKS-11), from the profile as it is when served.)
 - SEARCH-LINKS-7: A choice group card (F-CHOICE-GROUPS) MUST show the links when every
   review on it has the same list and the same artist, filled from that artist. Otherwise it
   shows none, and each album's own card still has them.

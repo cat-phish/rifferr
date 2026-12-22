@@ -15,7 +15,9 @@ watching while it runs (non-negotiable 6); the proposals wait in the review queu
   `find_duplicates(query=with.query)` (LIBRARY-HUB-5), up to `with.limit` groups (default
   200). It MUST NOT import beets or read the library any other way. With `match: exact`,
   groups are beets' key (album artist + album, case-folded). With `match: loose` (the
-  default), they are the groups of LIBRARY-EDITIONS-7.
+  default), they are the groups of LIBRARY-EDITIONS-7. (Amended 2026-12-22: with
+  `scope: run` the step instead opens an Edition review per run album, and the named
+  `move_with` step renames the library copies; see F-EDITION-RENAMES -1 .. -7.)
 - LIBRARY-EDITIONS-7: Loose matching MUST be a pure function in `rifferr.core.editions`.
   The backend gives it album ids, `albumartist`, `album` and `mb_releasegroupid`, and
   returns its groups through a new `find_duplicates(by="loose", loose=<LooseMatch>)` scope.

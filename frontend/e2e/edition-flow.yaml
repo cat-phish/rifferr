@@ -1,0 +1,24 @@
+# Workflow for the Edition review e2e test (F-EDITION-RENAMES EDITION-RENAMES-3, -5, -7):
+# the library already holds "Edition Band - Edition Album"; this imports another copy,
+# asks how to tell them apart, and renames the library copy at the final move.
+name: edition-flow
+description: Import a second copy of an album the library already has.
+vars:
+  inbox:
+    description: Folder with an album to import
+steps:
+  - id: import
+    uses: beets.import
+    with:
+      path: "{{ vars.inbox }}"
+      set: { albumartist: Edition Band, album: Edition Album }
+      options: { duplicate_action: keep }
+  - id: editions
+    uses: library.editions
+    with:
+      scope: run
+      rules: rules/editions.yaml
+      move_with: final
+  - id: final
+    uses: library.move
+    apply: review

@@ -581,6 +581,64 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/editions/{review_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Edition */
+        get: operations["get_edition_api_editions__review_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/editions/{review_id}/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Compare Edition
+         * @description Queue Compare again or Ask AI; the new verdict lands on the review.
+         */
+        post: operations["compare_edition_api_editions__review_id__compare_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/editions/{review_id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide Edition
+         * @description Queue the decision's worker job. Copies outside the review, a decided review and
+         *     one another decision is working on are refused with 409.
+         */
+        post: operations["decide_edition_api_editions__review_id__decision_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/events": {
         parameters: {
             query?: never;
@@ -734,7 +792,7 @@ export interface paths {
         /**
          * Decide Move
          * @description ``retry`` queues the worker job that renames an offered album first (``rename``) and
-         *     plans the album again; ``fail`` fails the album's lane. Decided ones: 409 (claim).
+         *     plans the album again; ``fail`` fails the lane. A decided conflict: 409 from the claim.
          */
         post: operations["decide_move_api_move_conflicts__conflict_id__decision_post"];
         delete?: never;
@@ -2941,6 +2999,11 @@ export interface components {
              */
             created_at: string;
             /**
+             * Edition Renames
+             * @description With library.move: library copies an edition review renamed, retitled and moved before the album's own move when accepted; never auto-applied (EDITION-RENAMES-7). Alone: the rename-only case (LIBRARY-MOVE-20a)
+             */
+            edition_renames?: components["schemas"]["PlannedEditionRename"][];
+            /**
              * Files
              * @description File moves or copies (S-LIBRARY-MOVE); accepted or rejected as a whole
              */
@@ -4212,7 +4275,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "changeset" | "choice" | "gate" | "cover" | "move" | "import";
+            kind: "changeset" | "choice" | "gate" | "cover" | "move" | "import" | "edition";
             /** Label */
             label: string;
             /** Step Id */
@@ -4323,6 +4386,198 @@ export interface components {
             reason: string;
             /** Suffix */
             suffix: string | null;
+        };
+        /**
+         * EditionCompareBody
+         * @description Compare the copies again by the rules, or ask the AI too (EDITION-RENAMES-3).
+         */
+        EditionCompareBody: {
+            /**
+             * Source
+             * @default rules
+             * @enum {string}
+             */
+            source: "rules" | "ai";
+        };
+        /**
+         * EditionDecisionBody
+         * @description Apply renames (``apply``), Keep names (``keep``) or Fail album (``fail``).
+         *     ``suffixes`` is keyed by the review's copies; without it, Apply renames uses the
+         *     prefilled suffixes. A blank suffix leaves that copy alone (EDITION-RENAMES-5).
+         */
+        EditionDecisionBody: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "apply" | "keep" | "fail";
+            /** Suffixes */
+            suffixes?: {
+                [key: string]: string;
+            } | null;
+        };
+        /**
+         * EditionFacts
+         * @description One copy, gathered read-only by the worker (EDITION-COMPARE-4).
+         */
+        EditionFacts: {
+            /** Copy */
+            copy: string;
+            /**
+             * Facts
+             * @description Folder fact counts (C-FOLDER-FACTS)
+             */
+            facts?: {
+                [key: string]: number;
+            };
+            /** Fields */
+            fields?: {
+                [key: string]: boolean | number | string | string[] | null;
+            };
+            /** Files */
+            files?: string[];
+            /** Folder */
+            folder?: string | null;
+            /** Items */
+            items?: {
+                [key: string]: boolean | number | string | string[] | null;
+            }[];
+            /** Label */
+            label: string;
+            /** Logs */
+            logs?: {
+                [key: string]: string;
+            };
+            /** Notes */
+            notes?: string[];
+        };
+        /**
+         * EditionRename
+         * @description A library copy's new title, waiting for the named move (EDITION-RENAMES-6).
+         */
+        EditionRename: {
+            /**
+             * Ai
+             * @description The suffix came from the AI's answer
+             * @default false
+             */
+            ai: boolean;
+            /** Album Id */
+            album_id: string;
+            /**
+             * Applied Ids
+             * @description ChangeSet ids (title and folder move) created when the move ran it
+             */
+            applied_ids?: string[];
+            /** Label */
+            label: string;
+            /**
+             * Move Changeset Id
+             * @description The run album's move ChangeSet it went with (undo unit)
+             */
+            move_changeset_id?: string | null;
+            /**
+             * Move Step Id
+             * @description The library.move step that executes it
+             */
+            move_step_id: string;
+            /** New */
+            new: string;
+            /**
+             * Old
+             * @description The title the copy had when the review was decided
+             */
+            old: string;
+            /**
+             * State
+             * @default pending
+             * @enum {string}
+             */
+            state: "pending" | "applied" | "dropped";
+        };
+        /**
+         * EditionReview
+         * @description A stored edition review (Interfaces: ``EditionReview``).
+         */
+        EditionReview: {
+            /**
+             * Album Id
+             * @description The run album the review holds
+             */
+            album_id: string;
+            /**
+             * Changeset Id
+             * @description The run album's title ChangeSet an Apply renames made
+             */
+            changeset_id?: string | null;
+            /**
+             * Copies
+             * @description The run album first, then each other library copy; ``copy`` is the album id. Fields are kept so search links resolve at serve time (F-SEARCH-LINKS)
+             */
+            copies: components["schemas"]["EditionFacts"][];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Decided At */
+            decided_at?: string | null;
+            /** Decided By */
+            decided_by?: string | null;
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /**
+             * Move With
+             * @description The later library.move step id (EDITION-RENAMES-6)
+             */
+            move_with: string;
+            /**
+             * Possible Duplicate
+             * @description Titles differ: maybe not two copies of one release
+             * @default false
+             */
+            possible_duplicate: boolean;
+            /** Profile */
+            profile: string;
+            /** Renames */
+            renames?: components["schemas"]["EditionRename"][];
+            /**
+             * Rules
+             * @description Edition rules file, relative to the profile folder
+             */
+            rules: string;
+            /** Run Id */
+            run_id: string;
+            /**
+             * Search Albums
+             * @description Each copy's album name for searches, filled when served (SEARCH-LINKS-11)
+             */
+            search_albums?: {
+                [key: string]: string;
+            };
+            /**
+             * Search Link Groups
+             * @description The profile's artist and release link lists, filled when served (EDITION-RENAMES-3, SEARCH-LINKS-6)
+             */
+            search_link_groups?: components["schemas"]["SearchLinkGroup"][];
+            /**
+             * State
+             * @default pending
+             * @enum {string}
+             */
+            state: "pending" | "applied" | "kept" | "failed" | "cancelled";
+            /** Step Id */
+            step_id: string;
+            /**
+             * Suffixes
+             * @description Prefilled suffix per copy: the AI label's, else the rules' (EDITION-RENAMES-3)
+             */
+            suffixes?: {
+                [key: string]: string;
+            };
+            verdict: components["schemas"]["EditionVerdict"];
         };
         /** EditionVerdict */
         EditionVerdict: {
@@ -5039,7 +5294,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "changeset" | "gate" | "import" | "cleanup" | "cover" | "move" | "prune" | "choice" | "batch";
+            kind: "changeset" | "gate" | "import" | "cleanup" | "cover" | "move" | "prune" | "choice" | "batch" | "edition";
             /**
              * Ref
              * @description The id of the ChangeSet, review gate, import, cleanup, prune or choice decision, cover review or move conflict; for batch: <workflow>:<step id>
@@ -5981,6 +6236,53 @@ export interface components {
              */
             state: "queued" | "running" | "waiting_review" | "waiting_batch" | "succeeded" | "failed" | "cancelled";
         };
+        /**
+         * PlannedEditionRename
+         * @description One library copy's new title and folder, planned against the current library
+         *     when the move is proposed, and again when it is accepted.
+         */
+        PlannedEditionRename: {
+            /**
+             * Ai
+             * @description The suffix came from the AI's answer
+             * @default false
+             */
+            ai: boolean;
+            /** Album Id */
+            album_id: string;
+            /**
+             * Current
+             * @description The copy's title now; None when it is gone
+             */
+            current?: string | null;
+            /**
+             * Dst Dir
+             * @description Its folder after the rename
+             * @default
+             */
+            dst_dir: string;
+            /** Label */
+            label: string;
+            /** New */
+            new: string;
+            /**
+             * Old
+             * @description The title when the edition review was decided
+             */
+            old: string;
+            /**
+             * Problems
+             * @description Why accepting the move can't rename this copy now; each names the album
+             */
+            problems?: string[];
+            /** Review Id */
+            review_id: string;
+            /**
+             * Src Dir
+             * @default
+             */
+            src_dir: string;
+        };
         /** PreviewError */
         PreviewError: {
             /** Column */
@@ -6359,6 +6661,7 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            edition_review?: components["schemas"]["EditionReview"] | null;
             gate?: components["schemas"]["ReviewGate"] | null;
             /** Id */
             id: string;
@@ -6367,7 +6670,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "changeset" | "gate" | "import" | "cleanup" | "cover" | "move" | "prune" | "choice" | "bulk";
+            kind: "changeset" | "gate" | "import" | "cleanup" | "cover" | "move" | "prune" | "choice" | "bulk" | "edition";
             move_conflict?: components["schemas"]["MoveConflict"] | null;
             /**
              * Notice
@@ -9589,6 +9892,188 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DecisionUndone"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_edition_api_editions__review_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                review_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EditionReview"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    compare_edition_api_editions__review_id__compare_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                review_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditionCompareBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobQueued"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    decide_edition_api_editions__review_id__decision_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                review_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditionDecisionBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobQueued"];
                 };
             };
             /** @description Bad Request */

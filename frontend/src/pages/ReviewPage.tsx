@@ -30,6 +30,7 @@ import { ChoiceReviewView } from "../components/ChoiceReviewView";
 import { AlbumLine, TracksSection, WhyLines } from "../components/ReviewContext";
 import { CleanupDecisionView } from "../components/CleanupDecisionView";
 import { DestinationTree } from "../components/DestinationTree";
+import { EditionReviewView } from "../components/EditionReviewView";
 import { FileChangeSetView, isCopyMove } from "../components/FileChangeSetView";
 import { MoveConflictView } from "../components/MoveConflictView";
 import { PruneDecisionView } from "../components/PruneDecisionView";
@@ -47,7 +48,14 @@ import { ImportDecisionView } from "../components/ImportDecisionView";
 import type { ChangeSet, QueueItem, ReviewGate } from "../api/types";
 import { useProfile, withProfile } from "../hooks/useProfile";
 import { usePipeline, useReviewQueue, useWorkflowSteps } from "../hooks/useReviewQueue";
-import { BULK_ACTIONS, bulkKind, decideAll, type BulkFailure, type BulkKind } from "../lib/bulk";
+import {
+  BULK_ACTIONS,
+  bulkKind,
+  decideAll,
+  renamesLibrary,
+  type BulkFailure,
+  type BulkKind,
+} from "../lib/bulk";
 import { AIRequestPreview, SuggestAllButton, suggestable } from "../components/AISuggestions";
 import { useAppEventListener } from "../lib/appEvents";
 import { runDuration, sameValue, time } from "../lib/format";
@@ -518,9 +526,7 @@ export function ReviewPage({
 /** A proposed ChangeSet that moves (or copies) an album's files, or only queues a
  * library rename for an album already in place (S-LIBRARY-MOVE, LIBRARY-MOVE-20a). */
 function isFileMove(item: QueueItem): boolean {
-  return (
-    (item.changeset?.files?.length ?? 0) > 0 || (item.changeset?.variant_renames?.length ?? 0) > 0
-  );
+  return (item.changeset?.files?.length ?? 0) > 0 || renamesLibrary(item);
 }
 
 /** Every workflow that can wait for review, with its stages and counts (UI-REFRESH-22). */
@@ -832,8 +838,8 @@ function StepSectionCard({ section, focus }: { section: StepSection; focus: stri
     () => section.items.filter((i) => i.kind === "changeset" && i.state === "proposed"),
     [section.items],
   );
-  // LIBRARY-MOVE-20: bulk Move/Copy all skips albums carrying a pending library rename.
-  const bulkAcceptable = proposed.filter((i) => (i.changeset?.variant_renames?.length ?? 0) === 0);
+  // LIBRARY-MOVE-20, EDITION-RENAMES-7: bulk Move/Copy all skips albums that rename others.
+  const bulkAcceptable = proposed.filter((i) => !renamesLibrary(i));
   const skippedRenames = proposed.length - bulkAcceptable.length;
   // A stage of library moves reads "Move all N" (UI-REFRESH-21).
   const moves = proposed.length > 0 && proposed.every(isFileMove);
@@ -1095,6 +1101,18 @@ function AlbumLabel({ item }: { item: QueueItem }) {
   );
 }
 
+/** A queue card's heading: what waits, and at which step. */
+function StepTitle({ label, step }: { label: string; step?: string | null }) {
+  return (
+    <Group gap="xs">
+      <Text fw={500}>{label}</Text>
+      <Text size="sm" c="dimmed">
+        step {step ?? ""}
+      </Text>
+    </Group>
+  );
+}
+
 /** The card for one queue item, by kind. */
 function QueueItemCard({ item, focus }: { item: QueueItem; focus: string | null }) {
   return item.kind === "bulk" && item.bulk ? (
@@ -1107,14 +1125,10 @@ function QueueItemCard({ item, focus }: { item: QueueItem; focus: string | null 
       item={item}
       focused={focus === item.id}
       title={
-        <Group gap="xs">
-          <Text fw={500}>
-            {item.import_decision.kind === "duplicate" ? "Duplicate album" : "Import decision"}
-          </Text>
-          <Text size="sm" c="dimmed">
-            step {item.step_id}
-          </Text>
-        </Group>
+        <StepTitle
+          label={item.import_decision.kind === "duplicate" ? "Duplicate album" : "Import decision"}
+          step={item.step_id}
+        />
       }
     >
       <ImportDecisionView decision={item.import_decision} />
@@ -1124,14 +1138,7 @@ function QueueItemCard({ item, focus }: { item: QueueItem; focus: string | null 
       key={item.id}
       item={item}
       focused={focus === item.id}
-      title={
-        <Group gap="xs">
-          <Text fw={500}>Library entries without files</Text>
-          <Text size="sm" c="dimmed">
-            step {item.step_id}
-          </Text>
-        </Group>
-      }
+      title={<StepTitle label="Library entries without files" step={item.step_id} />}
     >
       <PruneDecisionView decision={item.prune_decision} />
     </ItemCard>
@@ -1140,14 +1147,7 @@ function QueueItemCard({ item, focus }: { item: QueueItem; focus: string | null 
       key={item.id}
       item={item}
       focused={focus === item.id}
-      title={
-        <Group gap="xs">
-          <Text fw={500}>Folder cleanup</Text>
-          <Text size="sm" c="dimmed">
-            step {item.step_id}
-          </Text>
-        </Group>
-      }
+      title={<StepTitle label="Folder cleanup" step={item.step_id} />}
     >
       <CleanupDecisionView decision={item.cleanup_decision} />
     </ItemCard>
@@ -1156,14 +1156,7 @@ function QueueItemCard({ item, focus }: { item: QueueItem; focus: string | null 
       key={item.id}
       item={item}
       focused={focus === item.id}
-      title={
-        <Group gap="xs">
-          <Text fw={500}>Move conflict</Text>
-          <Text size="sm" c="dimmed">
-            step {item.step_id}
-          </Text>
-        </Group>
-      }
+      title={<StepTitle label="Move conflict" step={item.step_id} />}
     >
       <MoveConflictView conflict={item.move_conflict} />
     </ItemCard>
@@ -1172,31 +1165,26 @@ function QueueItemCard({ item, focus }: { item: QueueItem; focus: string | null 
       key={item.id}
       item={item}
       focused={focus === item.id}
-      title={
-        <Group gap="xs">
-          <Text fw={500}>Choice</Text>
-          <Text size="sm" c="dimmed">
-            step {item.step_id}
-          </Text>
-        </Group>
-      }
+      title={<StepTitle label="Choice" step={item.step_id} />}
     >
       <ReviewPlayer profile={item.choice_review.profile} albumId={item.choice_review.album_id} />
       <ChoiceReviewView review={item.choice_review} />
+    </ItemCard>
+  ) : item.kind === "edition" && item.edition_review ? (
+    <ItemCard
+      key={item.id}
+      item={item}
+      focused={focus === item.id}
+      title={<StepTitle label="Edition review" step={item.step_id} />}
+    >
+      <EditionReviewView review={item.edition_review} />
     </ItemCard>
   ) : item.kind === "cover" && item.cover_review ? (
     <ItemCard
       key={item.id}
       item={item}
       focused={focus === item.id}
-      title={
-        <Group gap="xs">
-          <Text fw={500}>Cover choice</Text>
-          <Text size="sm" c="dimmed">
-            step {item.step_id}
-          </Text>
-        </Group>
-      }
+      title={<StepTitle label="Cover choice" step={item.step_id} />}
     >
       <CoverPicker
         profile={item.cover_review.profile}

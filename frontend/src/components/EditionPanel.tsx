@@ -1,6 +1,6 @@
 import { Alert, Badge, Button, Group, Stack, Table, Text, TextInput } from "@mantine/core";
 import { useMutation } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { api, ok } from "../api/client";
 import type { components } from "../api/schema";
 import type { ImportDecision } from "../api/types";
@@ -24,7 +24,8 @@ export function filledSuffixes(suffixes: Record<string, string>): Record<string,
   return kept.length === 0 ? null : Object.fromEntries(kept);
 }
 
-function copyName(decision: ImportDecision, copy: string): string {
+/** A duplicate's copy as the import card names it. */
+export function importCopyName(decision: ImportDecision, copy: string): string {
   if (copy === "new") return "New folder";
   const album = (decision.duplicates ?? []).find((a) => a.id === copy);
   const title = [album?.fields.albumartist, album?.fields.album].filter(Boolean).map(String);
@@ -35,33 +36,35 @@ function hits(list: Hit[]): string {
   return list.map((h) => `${h.label}: ${h.evidence}`).join("; ");
 }
 
-/** How the copies of a duplicate differ, and the title suffix each would get
- * (F-EDITION-COMPARE EDITION-COMPARE-10). Filling in a suffix only proposes the rename:
- * it waits in the review queue after Keep both (EDITION-COMPARE-11). */
-export function EditionPanel({
-  decision,
+/** How the copies of an album differ, and the title suffix each would get
+ * (F-EDITION-COMPARE EDITION-COMPARE-10). Shared by the duplicate card and the Edition
+ * review card (F-EDITION-RENAMES EDITION-RENAMES-3); ``note`` says when a suffix applies.
+ * ``compare`` queues Compare again or Ask AI; ``links`` adds search links under a copy. */
+export function EditionComparePanel({
+  verdict,
+  copyName,
+  compare: queue,
+  links,
+  note,
   suffixes,
   onSuffix,
   disabled,
 }: {
-  decision: ImportDecision;
+  verdict: Verdict | null;
+  copyName: (copy: string) => string;
+  compare: (source: "rules" | "ai") => Promise<unknown>;
+  links?: (copy: string) => ReactNode;
+  note: string;
   suffixes: Record<string, string>;
   onSuffix: (copy: string, value: string) => void;
   disabled: boolean;
 }) {
-  const verdict = decision.edition ?? null;
   // The AI answer as it was when Ask AI was pressed; the job is done once it changes.
   const [askedAt, setAskedAt] = useState<string | null>(null);
   const aiKey = JSON.stringify([verdict?.ai ?? null, verdict?.ai_error ?? null]);
   const waitingForAI = askedAt !== null && askedAt === aiKey;
   const compare = useMutation({
-    mutationFn: async (source: "rules" | "ai") =>
-      ok(
-        await api.POST("/api/imports/{decision_id}/edition", {
-          params: { path: { decision_id: decision.id } },
-          body: { source },
-        }),
-      ),
+    mutationFn: queue,
     onSuccess: (_res, source) => {
       if (source === "ai") setAskedAt(aiKey);
     },
@@ -141,12 +144,13 @@ export function EditionPanel({
               return (
                 <Table.Tr key={c.copy} data-testid={`edition-copy-${c.copy}`}>
                   <Table.Td>
-                    <Text size="sm">{copyName(decision, c.copy)}</Text>
+                    <Text size="sm">{copyName(c.copy)}</Text>
                     {(c.notes ?? []).map((n) => (
                       <Text key={n} size="xs" c="dimmed">
                         {n}
                       </Text>
                     ))}
+                    {links?.(c.copy)}
                   </Table.Td>
                   <Table.Td>
                     <Stack gap={2}>
@@ -177,7 +181,7 @@ export function EditionPanel({
                   <Table.Td>
                     <TextInput
                       size="xs"
-                      aria-label={`Title suffix for ${copyName(decision, c.copy)}`}
+                      aria-label={`Title suffix for ${copyName(c.copy)}`}
                       placeholder="no rename"
                       value={suffixes[c.copy] ?? ""}
                       disabled={disabled}
@@ -193,8 +197,36 @@ export function EditionPanel({
         </Table>
       )}
       <Text size="xs" c="dimmed">
-        A suffix is only proposed: after Keep both, each rename waits in the review queue.
+        {note}
       </Text>
     </Stack>
+  );
+}
+
+/** The duplicate card's Edition panel (EDITION-COMPARE-10, -11). */
+export function EditionPanel({
+  decision,
+  ...rest
+}: {
+  decision: ImportDecision;
+  suffixes: Record<string, string>;
+  onSuffix: (copy: string, value: string) => void;
+  disabled: boolean;
+}) {
+  return (
+    <EditionComparePanel
+      verdict={decision.edition ?? null}
+      copyName={(copy) => importCopyName(decision, copy)}
+      compare={async (source) =>
+        ok(
+          await api.POST("/api/imports/{decision_id}/edition", {
+            params: { path: { decision_id: decision.id } },
+            body: { source },
+          }),
+        )
+      }
+      note="A suffix is only proposed: after Keep both, each rename waits in the review queue."
+      {...rest}
+    />
   );
 }

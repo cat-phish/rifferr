@@ -37,6 +37,7 @@ const KIND_LABEL: Record<QueueItem["kind"], string> = {
   prune: "library entries to drop",
   choice: "choices",
   bulk: "bulk reviews",
+  edition: "edition reviews",
 };
 
 /** The home screen (F-DASHBOARD DASHBOARD-14): what needs review, runs in progress, the
@@ -82,6 +83,7 @@ function itemLabel(item: QueueItem): string {
   if (item.kind === "cover") return item.cover_review?.label ?? "cover choice";
   if (item.kind === "move") return item.move_conflict?.label ?? "move conflict";
   if (item.kind === "choice") return item.choice_review?.label ?? "choice";
+  if (item.kind === "edition") return item.edition_review?.label ?? "edition review";
   const targets = item.changeset?.targets.length ?? 0;
   return `tag changes to ${count(targets, "target")}`;
 }

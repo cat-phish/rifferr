@@ -87,7 +87,8 @@ live in a rules file. The engine only knows the generic condition kinds below.
   decision. Like AI-SUGGEST-8, an automatic run MUST NOT hold the lane longer than
   `ai.timeout` plus retries. A failure leaves a note on the card, never fails the lane. With
   no AI configured, automatic runs are off and the Ask AI button is hidden.
-- EDITION-COMPARE-10: The duplicate card MUST show an Edition panel with:
+- EDITION-COMPARE-10: The duplicate card MUST show an Edition panel with (amended
+  2026-12-22: the Edition review card of F-EDITION-RENAMES reuses the same panel):
   - per copy (the new folder and each existing album), the distinguishing and shared
     signals, with their evidence (the matched text, field values or file name);
   - the AI answer when there is one (label, confidence, reason);

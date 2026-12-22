@@ -190,8 +190,8 @@ final library move.
       multiple copies, no match, possible duplicates and no double suffix
       (EDITION-RENAMES-1 .. -4).
 - [ ] Review card, shared comparison/AI controls, links, decision jobs and title
-      ChangeSets (EDITION-RENAMES-3 .. -5).
-- [ ] Pending title renames, validation, move review warning and individual
+      ChangeSets (EDITION-RENAMES-3 .. -5). (-3 and -5 done in PR 6; -4 waits for PR 7.)
+- [x] Pending title renames, validation, move review warning and individual
       confirmation, conflict/replan and grouped journal/undo (EDITION-RENAMES-6, -7).
 - [ ] Main example workflow, coverage if applicable and workflow validation
       (EDITION-RENAMES-8).

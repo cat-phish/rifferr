@@ -250,6 +250,22 @@ effect when this spec is Approved:
   4. `apply: auto` applies it at once, as for a move; a rename problem fails the lane as in
      item 3.
 
+  (Amended 2026-12-22, F-EDITION-RENAMES EDITION-RENAMES-7: the FileChangeSet also carries
+  `edition_renames`, the library copies an applied Edition review named this step for. Each
+  is planned again from the current library with its new title and lists its old and new
+  title and folder, and `problems` naming the copy: a changed title, a new folder another
+  copy or this album also gets, files outside the library folder, an unfinished lane, or a
+  move conflict. Items 1, 3, 4 and 5 and the rename-only case apply to them, with these
+  differences. They are never applied on their own: `apply: auto` still holds the card for
+  review. On accept, each copy's title ChangeSet and then its folder move are applied
+  *before* the album's own move, because the album often goes into the folder a copy is
+  leaving. That's why the album's plan ignores "already exists" conflicts for a folder a
+  copy moves out of, and the album's move is planned again after the copies have moved. If
+  a copy's rename stops part way, or the album's move then changes nothing, the copies'
+  renames are undone at once and wait for the next accept. A partial album move undoes
+  together with the copies' renames as one unit. A move-conflict retry is the review, so it
+  runs them the same way.)
+
 ## Interfaces
 ```python
 class FileEffect(BaseModel):          # C-CHANGESET `files` change kind

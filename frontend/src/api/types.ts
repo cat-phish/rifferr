@@ -49,6 +49,7 @@ export type MoveConflict = S["MoveConflict"];
 export type ChoiceReview = S["ChoiceReview"];
 export type VariantChoice = S["VariantChoice"];
 export type PendingVariantRename = S["PendingVariantRename"];
+export type PlannedEditionRename = S["PlannedEditionRename"];
 export type VariantMove = S["VariantMove"];
 export type VariantCarry = S["VariantCarry"];
 export type MatchedTrack = S["MatchedTrack"];

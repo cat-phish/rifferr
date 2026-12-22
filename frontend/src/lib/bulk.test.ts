@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { components } from "../api/schema";
 import { mockApi } from "../test-utils";
-import { decideAll } from "./bulk";
+import { bulkKind, decideAll } from "./bulk";
 
 type S = components["schemas"];
 
@@ -55,4 +55,29 @@ test("AI_TAG_10 bulk accept leaves out changes with warnings", async () => {
     ["/api/changesets/c1/decision", { decision: "accept", accepted: [0] }],
     ["/api/changesets/c2/decision", { decision: "accept" }],
   ]); // c3: every change has a warning, so it waits for a look
+});
+
+test("EDITION_RENAMES_7 a move that renames library copies is left out of bulk actions", () => {
+  const plain = item("cs1", []);
+  expect(bulkKind(plain)).toBe("changeset");
+  const cs = plain.changeset as S["ChangeSet"];
+  const renaming: S["QueueItem"] = {
+    ...plain,
+    changeset: {
+      ...cs,
+      edition_renames: [
+        {
+          review_id: "e1",
+          album_id: "a9",
+          label: "A - B",
+          old: "B",
+          new: "B (CD)",
+          src_dir: "/m/A/B",
+          dst_dir: "/m/A/B (CD)",
+          ai: false,
+        },
+      ],
+    },
+  };
+  expect(bulkKind(renaming)).toBeNull();
 });

@@ -627,3 +627,67 @@ test("LIBRARY_MOVE_20 bulk Move all skips albums carrying a pending library rena
     ]);
   });
 });
+
+function editionCard(problems: string[]): S["ChangeSet"] {
+  return {
+    ...changeset(),
+    album: { scope: "album", id: "album:1" },
+    edition_renames: [
+      {
+        review_id: "e1",
+        album_id: "album:9",
+        label: "The Beatles - Abbey Road",
+        old: "Abbey Road",
+        new: "Abbey Road (1987 CD)",
+        current: "Abbey Road",
+        src_dir: "/music/Beatles, The/Abbey Road",
+        dst_dir: "/music/Beatles, The/Abbey Road (1987 CD)",
+        ai: true,
+        problems,
+      },
+    ],
+  };
+}
+
+test("EDITION_RENAMES_7 the move card shows the badge, old and new title and folder", async () => {
+  const { calls } = mockApi({
+    "GET /api/profiles": () => PROFILES,
+    "GET /api/review": () => [queueItem(editionCard([]))],
+    "POST /api/changesets/cs1/decision": () => ({ job_id: "j1" }),
+  });
+  renderApp("/review?profile=main");
+  const card = await screen.findByTestId("file-changeset");
+  expect(within(card).getByTestId("move-rename-badge")).toHaveTextContent(
+    "renames library · 1 folder(s)",
+  );
+  const warning = within(card).getByTestId("edition-rename-warning");
+  expect(warning).toHaveTextContent(
+    "The Beatles - Abbey Road: “Abbey Road” → “Abbey Road (1987 CD)” (AI suggestion)",
+  );
+  expect(warning).toHaveTextContent(
+    "/music/Beatles, The/Abbey Road → /music/Beatles, The/Abbey Road (1987 CD)",
+  );
+  const item = card.closest<HTMLElement>('[data-testid="queue-item"]') as HTMLElement;
+  const submit = within(item).getByRole("button", {
+    name: "Move album & rename 1 library album(s)",
+  });
+  fireEvent.click(submit);
+  await waitFor(() => {
+    expect(calls.some((c: Call) => c.path === "/api/changesets/cs1/decision")).toBe(true);
+  });
+});
+
+test("EDITION_RENAMES_7 a named problem disables accepting the move", async () => {
+  const problem = "The Beatles - Abbey Road is in an unfinished run";
+  mockApi({
+    "GET /api/profiles": () => PROFILES,
+    "GET /api/review": () => [queueItem(editionCard([problem]))],
+  });
+  renderApp("/review?profile=main");
+  const card = await screen.findByTestId("file-changeset");
+  expect(within(card).getByTestId("edition-rename-problems")).toHaveTextContent(problem);
+  const item = card.closest<HTMLElement>('[data-testid="queue-item"]') as HTMLElement;
+  expect(
+    within(item).getByRole("button", { name: "Move album & rename 1 library album(s)" }),
+  ).toBeDisabled();
+});

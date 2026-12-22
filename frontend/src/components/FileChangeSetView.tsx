@@ -2,7 +2,7 @@ import { Alert, Badge, Button, Group, Stack, Table, Text, Tooltip } from "@manti
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { api, ok } from "../api/client";
-import type { ChangeSet, PendingVariantRename } from "../api/types";
+import type { ChangeSet, PendingVariantRename, PlannedEditionRename } from "../api/types";
 import { AlbumCheck } from "./AlbumCheck";
 import { DestinationTree } from "./DestinationTree";
 import { Diff } from "./Diff";
@@ -107,10 +107,16 @@ export function FileChangeSetView({
   );
   const files = entries[0].files;
   const renames: readonly PendingVariantRename[] = changeset.variant_renames ?? [];
-  const hasRenames = renames.length > 0;
-  const totalRenameAlbums = renames.reduce((sum, r) => sum + (r.album_ids?.length ?? 0), 0);
-  const totalRenameMoves = renames.reduce((sum, r) => sum + (r.moves?.length ?? 0), 0);
-  const hasRenameProblems = renames.some((r) => (r.move_problems?.length ?? 0) > 0);
+  const editions: readonly PlannedEditionRename[] = changeset.edition_renames ?? [];
+  const hasRenames = renames.length > 0 || editions.length > 0;
+  const totalRenameAlbums =
+    renames.reduce((sum, r) => sum + (r.album_ids?.length ?? 0), 0) + editions.length;
+  const totalRenameMoves =
+    renames.reduce((sum, r) => sum + (r.moves?.length ?? 0), 0) +
+    editions.filter((r) => r.dst_dir && r.dst_dir !== r.src_dir).length;
+  const hasRenameProblems =
+    renames.some((r) => (r.move_problems?.length ?? 0) > 0) ||
+    editions.some((r) => (r.problems?.length ?? 0) > 0);
   const canReopen =
     (changeset.run_id ?? back?.runId) != null && (changeset.album?.id ?? back?.album) != null;
   const { from, to } = folders(files);
@@ -164,7 +170,8 @@ export function FileChangeSetView({
         )}
       </Group>
       {!renameOnly && <DestinationTree entries={entries} />}
-      {hasRenames && (
+      <EditionRenamesWarning renames={editions} />
+      {renames.length > 0 && (
         <Alert color="yellow" p="xs" data-testid="move-rename-warning">
           <Stack gap={6}>
             {renames.map((r) => {
@@ -357,5 +364,42 @@ export function FileChangeSetView({
         </>
       )}
     </Stack>
+  );
+}
+
+/** Library copies an Edition review renamed, retitled and moved before this album when
+ * the move is accepted (F-EDITION-RENAMES EDITION-RENAMES-7). A problem names the copy
+ * and blocks Accept until it is fixed. */
+function EditionRenamesWarning({ renames }: { renames: readonly PlannedEditionRename[] }) {
+  if (renames.length === 0) return null;
+  return (
+    <Alert color="yellow" p="xs" data-testid="edition-rename-warning">
+      <Stack gap={4}>
+        <Text size="xs" fw={500}>
+          Accepting first renames{" "}
+          {renames.length === 1
+            ? "this library album"
+            : `these ${String(renames.length)} library albums`}{" "}
+          (Edition review):
+        </Text>
+        {renames.map((r) => (
+          <Stack key={r.album_id} gap={2} data-testid={`edition-rename-${r.album_id}`}>
+            <Text size="xs">
+              {r.label}: “{r.old}” → “{r.new}”{r.ai ? " (AI suggestion)" : ""}
+            </Text>
+            {r.dst_dir && r.dst_dir !== r.src_dir && (
+              <Text size="xs" ff="monospace" c="dimmed">
+                {r.src_dir} → {r.dst_dir}
+              </Text>
+            )}
+            {(r.problems?.length ?? 0) > 0 && (
+              <Alert color="red" p={6} data-testid="edition-rename-problems">
+                <Text size="xs">Can&rsquo;t rename: {(r.problems ?? []).join("; ")}</Text>
+              </Alert>
+            )}
+          </Stack>
+        ))}
+      </Stack>
+    </Alert>
   );
 }

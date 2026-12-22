@@ -27,10 +27,17 @@ export const BULK_ACTIONS: Record<BulkKind, BulkAction[]> = {
   ],
 };
 
+/** Whether accepting the item's ChangeSet also renames other library albums. */
+export function renamesLibrary(item: QueueItem): boolean {
+  const cs = item.changeset;
+  return (cs?.variant_renames?.length ?? 0) > 0 || (cs?.edition_renames?.length ?? 0) > 0;
+}
+
 export function bulkKind(item: QueueItem): BulkKind | null {
   if (item.kind === "changeset") {
-    // LIBRARY-MOVE-20: albums carrying a pending library rename must be confirmed individually.
-    if ((item.changeset?.variant_renames?.length ?? 0) > 0) return null;
+    // LIBRARY-MOVE-20, EDITION-RENAMES-7: albums carrying a pending library rename must be
+    // confirmed individually.
+    if (renamesLibrary(item)) return null;
     return item.state === "proposed" ? "changeset" : null;
   }
   if (item.kind === "gate" || item.kind === "cleanup") return item.kind;

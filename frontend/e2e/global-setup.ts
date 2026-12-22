@@ -50,6 +50,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     conflicts: join(root, "conflicts-inbox"),
     conflicted: join(root, "conflicts-library"),
     variants: join(root, "variants-inbox"),
+    editions: join(root, "editions-inbox"),
     scope: join(root, "scope-inbox"),
     audio: join(root, "audio-inbox"),
     batch: join(root, "batch-inbox"),
@@ -201,6 +202,29 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     ],
     { env, encoding: "utf8" },
   );
+  // "Edition Band - Edition Album" in the library; edition-flow imports another copy
+  // (F-EDITION-RENAMES EDITION-RENAMES-7).
+  const editionOld = join(root, "edition-old", "album-flac");
+  cpSync(join(backend, "tests", "fixtures", "audio", "album-flac"), editionOld, {
+    recursive: true,
+  });
+  execFileSync(
+    uv,
+    [
+      "run",
+      "--project",
+      backend,
+      "beet",
+      "import",
+      "-q",
+      "--set",
+      "albumartist=Edition Band",
+      "--set",
+      "album=Edition Album",
+      editionOld,
+    ],
+    { env, encoding: "utf8" },
+  );
   // Two "Culture Shock" albums in the library, for the bulk edit that moves files
   // (F-LIBRARY-HUB LIBRARY-HUB-17 .. -21), and the library.move step whose folder rules
   // it uses. The test sets ui.move_with itself and restores profile.yaml afterwards.
@@ -307,6 +331,21 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   cpSync(
     join(here, "variants-flow.yaml"),
     join(dirs.config, "profiles", "main", "workflows", "variants-flow.yaml"),
+  );
+  cpSync(
+    join(here, "edition-flow.yaml"),
+    join(dirs.config, "profiles", "main", "workflows", "edition-flow.yaml"),
+  );
+  // Edition rules without folder facts (the beets config here has none).
+  writeFileSync(
+    join(dirs.config, "profiles", "main", "rules", "editions.yaml"),
+    'suffix: " ({label})"\nsignals:\n  - name: remaster\n    label: Remaster\n' +
+      "    when: { folder: '(?i)remaster' }\n",
+  );
+  cpSync(
+    join(backend, "tests", "fixtures", "audio", "album-flac"),
+    join(dirs.editions, "album-flac"),
+    { recursive: true },
   );
   // An album whose kind and release date are chosen in review (S-TAGS-CHOOSE).
   cpSync(
@@ -486,6 +525,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   process.env.RIFFERR_E2E_CONFLICTS_INBOX = dirs.conflicts;
   process.env.RIFFERR_E2E_CONFLICTS_LIBRARY = dirs.conflicted;
   process.env.RIFFERR_E2E_VARIANTS_INBOX = dirs.variants;
+  process.env.RIFFERR_E2E_EDITIONS_INBOX = dirs.editions;
   process.env.RIFFERR_E2E_SCOPE_INBOX = dirs.scope;
   process.env.RIFFERR_E2E_BATCH_INBOX = dirs.batch;
   process.env.RIFFERR_E2E_AUDIO_INBOX = dirs.audio;
