@@ -667,6 +667,9 @@ test("EDITION_RENAMES_7 the move card shows the badge, old and new title and fol
   expect(warning).toHaveTextContent(
     "/music/Beatles, The/Abbey Road → /music/Beatles, The/Abbey Road (1987 CD)",
   );
+  expect(within(warning).getByTestId("edition-rename-replan")).toHaveTextContent(
+    "this album’s move is planned again, so its folder can still change",
+  );
   const item = card.closest<HTMLElement>('[data-testid="queue-item"]') as HTMLElement;
   const submit = within(item).getByRole("button", {
     name: "Move album & rename 1 library album(s)",
@@ -690,4 +693,16 @@ test("EDITION_RENAMES_7 a named problem disables accepting the move", async () =
   expect(
     within(item).getByRole("button", { name: "Move album & rename 1 library album(s)" }),
   ).toBeDisabled();
+});
+
+test("EDITION_RENAMES_7 a rename-only card says the album may still move", async () => {
+  mockApi({
+    "GET /api/profiles": () => PROFILES,
+    "GET /api/review": () => [queueItem({ ...editionCard([]), files: [] })],
+  });
+  renderApp("/review?profile=main");
+  const card = await screen.findByTestId("file-changeset");
+  expect(within(card).getByTestId("already-in-place")).toHaveTextContent(
+    "Already in place for now; it may still move once the library albums are renamed.",
+  );
 });

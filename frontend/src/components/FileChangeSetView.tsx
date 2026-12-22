@@ -142,8 +142,10 @@ export function FileChangeSetView({
           </Badge>
         )}
         {renameOnly ? (
-          <Text size="sm" c="dimmed">
-            Already in place; nothing moves.
+          <Text size="sm" c="dimmed" data-testid="already-in-place">
+            {editions.length > 0
+              ? "Already in place for now; it may still move once the library albums are renamed."
+              : "Already in place; nothing moves."}
           </Text>
         ) : (
           <>
@@ -381,6 +383,11 @@ function EditionRenamesWarning({ renames }: { renames: readonly PlannedEditionRe
             ? "this library album"
             : `these ${String(renames.length)} library albums`}{" "}
           (Edition review):
+        </Text>
+        <Text size="xs" c="dimmed" data-testid="edition-rename-replan">
+          Then this album&rsquo;s move is planned again, so its folder can still change: for
+          example, beets&rsquo; <code>%aunique{"{}"}</code> stops adding a number once the titles
+          differ.
         </Text>
         {renames.map((r) => (
           <Stack key={r.album_id} gap={2} data-testid={`edition-rename-${r.album_id}`}>

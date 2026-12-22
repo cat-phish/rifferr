@@ -43,6 +43,8 @@ test("EDITION_RENAMES_3 EDITION_RENAMES_5 EDITION_RENAMES_7 rename the library c
     timeout: 30_000,
   });
   const item = page.getByTestId("queue-item").filter({ has: warning });
+  // beets' %aunique{} keeps the album in its numbered folder until the copy is renamed.
+  await expect(item.getByTestId("already-in-place")).toContainText("it may still move");
   await item.getByRole("button", { name: /rename 1 library album\(s\)/i }).click();
   await expect
     .poll(() => existsSync(join(artist, "Edition Album (Original)")), { timeout: 30_000 })

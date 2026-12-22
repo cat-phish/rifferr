@@ -260,7 +260,9 @@ effect when this spec is Approved:
   review. On accept, each copy's title ChangeSet and then its folder move are applied
   *before* the album's own move, because the album often goes into the folder a copy is
   leaving. That's why the album's plan ignores "already exists" conflicts for a folder a
-  copy moves out of, and the album's move is planned again after the copies have moved. If
+  copy moves out of, and the album's move is planned again after the copies have moved.
+  The card says so, because that plan can differ from the one it shows: with beets'
+  `%aunique{}` an album shown "already in place" can still move once the titles differ. If
   a copy's rename stops part way, or the album's move then changes nothing, the copies'
   renames are undone at once and wait for the next accept. A partial album move undoes
   together with the copies' renames as one unit. A move-conflict retry is the review, so it
