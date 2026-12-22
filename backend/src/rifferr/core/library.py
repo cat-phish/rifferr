@@ -20,6 +20,27 @@ _FROZEN = ConfigDict(frozen=True, extra="forbid")
 DuplicateScope = Literal["album", "mb_albumid", "item", "loose"]
 
 
+InputKind = Literal["text", "list", "number", "boolean"]
+
+
+def collect_fields(rows: Iterable[dict[str, FieldValue]]) -> dict[str, InputKind]:
+    """Keep only names and input kinds, even for a whole-library selection."""
+    result: dict[str, InputKind] = {}
+    for row in rows:
+        for field, value in row.items():
+            if field in result or value in (None, "", []):
+                continue
+            if isinstance(value, list):
+                result[field] = "list"
+            elif isinstance(value, bool):
+                result[field] = "boolean"
+            elif isinstance(value, (int, float)):
+                result[field] = "number"
+            else:
+                result[field] = "text"
+    return result
+
+
 class FieldValues(BaseModel):
     rule_values: list[str]
     values: list[str]

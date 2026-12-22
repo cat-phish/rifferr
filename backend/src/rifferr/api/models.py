@@ -1130,7 +1130,7 @@ LibraryActionKind = Literal[
 
 
 class LibraryBulkEditBody(_Model):
-    """Set or delete fields on every match of a Browse query, as a reviewed run
+    """Set and/or delete 1-50 distinct fields on every match of a Browse query, as a reviewed run
     (LIBRARY-HUB-15)."""
 
     query: str = Field(default="", max_length=2000, description="The Browse query")
@@ -1152,11 +1152,12 @@ class LibraryBulkEditBody(_Model):
     )
 
     @model_validator(mode="after")
-    def _one_kind(self) -> Self:
-        if (self.set is None) == (self.delete is None):
-            raise ValueError("give exactly one of set or delete")
-        if self.set is not None and not self.set:
-            raise ValueError("set needs at least one field")
+    def _changed_fields(self) -> Self:
+        deleted = self.delete or []
+        if not 1 <= len(self.set or {}) + len(deleted) <= 50:
+            raise ValueError("change 1 to 50 fields")
+        if len(set(deleted)) != len(deleted):
+            raise ValueError("duplicate delete field")
         if self.album_ids is not None and self.query.strip():
             raise ValueError("give either query or album_ids, not both")
         return self

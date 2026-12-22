@@ -36,7 +36,7 @@ from rifferr.api.models import (
     SavedQueriesBody,
     UndoBody,
 )
-from rifferr.api.move_with import MoveWith, require_move_with, resolve_move_with
+from rifferr.api.move_with import MoveWith, bulk_edit_source, require_move_with, resolve_move_with
 from rifferr.api.readonly import READ_ONLY_RESPONSES, ask
 from rifferr.api.routes.runs import SSE_RESPONSE
 from rifferr.api.routes.workflows import get_profile, workflow_source
@@ -48,6 +48,7 @@ from rifferr.core.library import (
     DuplicateGroup,
     DuplicateScope,
     FieldValues,
+    InputKind,
     LibraryStats,
     PathDriftResult,
     PruneScanResult,
@@ -287,6 +288,17 @@ async def _lookup(
     get_profile(state, profile)
     return await ask(
         state, profile, kind, payload, timeout=QUERY_TIMEOUT, timeout_code="query_timeout"
+    )
+
+
+@router.get("/library/fields", responses=READ_ONLY_RESPONSES)
+async def matching_fields(
+    profile: str, state: State, query: str = "", scope: Scope = "album"
+) -> dict[str, InputKind]:
+    """Populated fields across all matching rows, independent of Browse pagination."""
+    return cast(
+        dict[str, InputKind],
+        await _lookup(state, profile, "library.fields", {"query": query, "scope": scope}),
     )
 
 
@@ -644,58 +656,6 @@ async def run_library_action(profile: str, body: LibraryActionRunBody, state: St
     return RunCreated(id=run_id)
 
 
-def bulk_edit_source(
-    body: LibraryBulkEditBody, move_with: MoveWith | None = None
-) -> tuple[str, dict[str, str]]:
-    """The run for a bulk Set/Delete field (LIBRARY-HUB-15): every match (or the given
-    albums, LIBRARY-HUB-20), then one inline ``tags.script`` action, every change to review.
-    Values travel as run-supplied vars, so the executor escapes them as literal text
-    (SEC-22). With ``move_with``, a third step moves each accepted album's folder at once
-    with that step's folder rules (LIBRARY-HUB-21)."""
-    run_vars: dict[str, str] = {}
-    action: dict[str, JsonValue]
-    if body.set is not None:
-        values: dict[str, JsonValue] = {}
-        for field, value in body.set.items():
-            refs: list[str] = []
-            for v in [value] if isinstance(value, str) else value:
-                name = f"v{len(run_vars)}"
-                run_vars[name] = v
-                refs.append(f"{{{{ vars.{name} }}}}")
-            values[field] = refs[0] if isinstance(value, str) else list(refs)
-        action = {"name": "bulk-set", "set": values}
-    else:
-        action = {"name": "bulk-delete", "delete": list(body.delete or [])}
-    if body.scope == "item":
-        # Only the tracks the query matches, not every track of a matching album.
-        action["scope"] = "item"
-        if body.query.strip():
-            action["when"] = body.query
-    select: dict[str, JsonValue] = {"query": body.query, "all": True}
-    if body.album_ids is not None:
-        select["album_ids"] = list(body.album_ids)
-    steps: list[JsonValue] = [
-        {"id": "select", "uses": "library.select", "with": select},
-        {"id": "edit", "uses": "tags.script", "apply": "review", "with": {"actions": [action]}},
-    ]
-    if move_with is not None:
-        steps.append(
-            {
-                "id": "move",
-                "uses": "library.move",
-                "apply": "auto",
-                "with": {"mode": "move", **move_with.step_with()},
-            }
-        )
-    source = workflow_source(
-        "library-bulk-edit",
-        steps,
-        vars_={name: {} for name in run_vars},
-        description=move_with.notice if move_with is not None else None,
-    )
-    return source, run_vars
-
-
 @router.post(
     "/library/bulk-edit",
     status_code=202,
@@ -703,12 +663,14 @@ def bulk_edit_source(
     responses=ERROR_RESPONSES,
 )
 async def library_bulk_edit(profile: str, body: LibraryBulkEditBody, state: State) -> RunCreated:
-    """Set or delete fields on every album or item the Browse query matches (or on the given
+    """Set and/or delete fields on every album or item the Browse query matches (or on the given
     albums), as a run whose tag changes all go to review (LIBRARY-HUB-15, -20); with
     ``move``, accepted albums then move to match (LIBRARY-HUB-21)."""
     p = get_profile(state, profile)
     if "{{" in body.query:
         raise ApiError(400, "bad_request", "the query can't contain {{ }}")
+    if set(body.set or {}) & set(body.delete or []):
+        raise ApiError(422, "bad_request", "cannot set and delete the same field")
     fields = list(body.set or {}) + list(body.delete or [])
     protected = sorted(set(fields) & set(p.changes.protect))
     if protected:

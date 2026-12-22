@@ -1,4 +1,18 @@
-"""The FakeBackend's query subset (BACKEND-6; syntax in ``rifferr.backends.fake``)."""
+"""The FakeBackend query subset (BACKEND-6).
+
+Supported query subset (beets semantics), space-separated terms are ANDed:
+
+- ``field:value``  string fields: case-insensitive substring; list fields: any
+  element; int/float fields: exact number or ``a..b`` range; bool fields:
+  ``true``/``false`` (also ``1``/``0``, ``yes``/``no``)
+- ``field::regex`` Python regex search, case-sensitive
+- ``^term``        negation
+- quoting with shell rules: ``'album:First EP'``
+
+A term for a field the target doesn't have never matches (so ``^term`` does).
+Bare terms without a field and beets' other query types are rejected with
+``QueryError`` rather than approximated.
+"""
 
 from __future__ import annotations
 

@@ -74,7 +74,7 @@ A row gets a link once its spec file exists. Build order: [docs/roadmap.md](../r
 | [F-WORKFLOW-EDIT](features/F-WORKFLOW-EDIT.md) | Edit workflow YAML in the browser | 1, 8 | M4 | Implemented |
 | [F-REVIEW-ASK](features/F-REVIEW-ASK.md) | Ask a question on a choice review | 7 | M5 | Implemented |
 | F-AI-CHAT | Chat panel and tools | 7 | M4 | Planned |
-| [F-ALBUM-EDIT](features/F-ALBUM-EDIT.md) | Edit several album or track fields together | 4, 8 | M5 | Approved |
+| [F-ALBUM-EDIT](features/F-ALBUM-EDIT.md) | Edit several album or track fields together | 4, 8 | M5 | Implemented |
 | [F-ARTIST-VARIANTS](features/F-ARTIST-VARIANTS.md) | Catch variant spellings of an artist | 4, 8 | M5 | Implemented |
 | [F-BATCH-STEPS](features/F-BATCH-STEPS.md) | Batch steps across runs; earliest-step-first job order | 2, 2a | M5 | Implemented |
 | [F-CHOICE-GROUPS](features/F-CHOICE-GROUPS.md) | Decide choice reviews by album artist; matching tracks on a card | 2a, 4 | M5 | Implemented |
@@ -84,7 +84,7 @@ A row gets a link once its spec file exists. Build order: [docs/roadmap.md](../r
 | [F-COVER-SIZES](features/F-COVER-SIZES.md) | Resolve real pixel dimensions for cover search candidates | 6 | M5 | Implemented |
 | [F-EDITION-COMPARE](features/F-EDITION-COMPARE.md) | Tell duplicate copies apart and propose album titles | 6, 7, 8 | M5 | Approved |
 | [F-EDITION-RENAMES](features/F-EDITION-RENAMES.md) | Edition review during imports and rename on move conflict | 2a, 3, 8 | M5 | Approved |
-| [F-FIELD-SUGGEST](features/F-FIELD-SUGGEST.md) | Value suggestions for text and list tag fields | 4, 8 | M5 | Approved |
+| [F-FIELD-SUGGEST](features/F-FIELD-SUGGEST.md) | Value suggestions for text and list tag fields | 4, 8 | M5 | Implemented |
 | [F-GENRE-FETCH](features/F-GENRE-FETCH.md) | Fetch genres for a choice review without AI | 4 | M5 | Draft |
 | [F-IMPORT-EXTRAS](features/F-IMPORT-EXTRAS.md) | Import matches with files the release doesn't list | 2a, 8 | M5 | Implemented |
 | [F-IN-PLACE](features/F-IN-PLACE.md) | Run workflows on albums already in the library | 2, 8 | M5 | Implemented |

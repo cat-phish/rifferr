@@ -21,6 +21,7 @@ type Props = {
   kind?: "text" | "list" | "number" | "date" | "boolean";
   value: string | string[];
   onChange: (next: string | string[]) => void;
+  placeholder?: string;
   cell?: boolean;
   learns?: boolean;
 };
@@ -33,6 +34,7 @@ export function FieldInput({
   kind = "text",
   value,
   onChange,
+  placeholder,
   cell,
   learns,
 }: Props) {
@@ -58,7 +60,7 @@ export function FieldInput({
         "aria-label": `${field} ${Array.isArray(value) ? "entries" : "value"}`,
         "data-autofocus": true,
       }
-    : { label: field, size: "xs" };
+    : { label: field, size: "xs", placeholder };
   const options = {
     filter: matched,
     data: data ? [...new Set([...data.rule_values, ...data.values])] : [],

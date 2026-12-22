@@ -15,7 +15,8 @@ from pathlib import Path
 from pydantic import JsonValue
 
 from rifferr.api.errors import ApiError
-from rifferr.api.routes.workflows import check
+from rifferr.api.models import LibraryBulkEditBody
+from rifferr.api.routes.workflows import check, workflow_source
 from rifferr.api.state import ServerState
 from rifferr.core.profile import Profile, merged_vars
 from rifferr.core.workflow.interpolation import (
@@ -120,3 +121,59 @@ def require_move_with(state: ServerState, profile: Profile) -> MoveWith:
     if found.problem is not None:
         raise ApiError(409, "move_with_invalid", found.problem)
     return found
+
+
+def bulk_edit_source(
+    body: LibraryBulkEditBody, move_with: MoveWith | None = None
+) -> tuple[str, dict[str, str]]:
+    """The run for a bulk Set/Delete field (LIBRARY-HUB-15): every match (or the given
+    albums, LIBRARY-HUB-20), then one inline ``tags.script`` step, every change to review.
+    Values travel as run-supplied vars, so the executor escapes them as literal text
+    (SEC-22). With ``move_with``, a third step moves each accepted album's folder at once
+    with that step's folder rules (LIBRARY-HUB-21)."""
+    run_vars: dict[str, str] = {}
+    actions: list[JsonValue] = []
+    if body.set:
+        values: dict[str, JsonValue] = {}
+        for field, value in body.set.items():
+            refs: list[str] = []
+            for v in [value] if isinstance(value, str) else value:
+                name = f"v{len(run_vars)}"
+                run_vars[name] = v
+                refs.append(f"{{{{ vars.{name} }}}}")
+            values[field] = refs[0] if isinstance(value, str) else list(refs)
+        actions.append({"name": "bulk-set", "set": values})
+    if body.delete:
+        actions.append({"name": "bulk-delete", "delete": list(body.delete)})
+    select: dict[str, JsonValue] = {"query": body.query, "all": True}
+    if body.album_ids is not None:
+        select["album_ids"] = list(body.album_ids)
+    params: dict[str, JsonValue] = {"actions": actions}
+    edit: dict[str, JsonValue] = {
+        "id": "edit",
+        "uses": "tags.script",
+        "apply": "review",
+        "with": params,
+    }
+    if body.scope == "item":
+        # Match once before either action can change a field used in the query.
+        select["scope"] = params["scope"] = "item"
+        if body.query.strip():
+            edit["when"] = body.query
+    steps: list[JsonValue] = [{"id": "select", "uses": "library.select", "with": select}, edit]
+    if move_with is not None:
+        steps.append(
+            {
+                "id": "move",
+                "uses": "library.move",
+                "apply": "auto",
+                "with": {"mode": "move", **move_with.step_with()},
+            }
+        )
+    source = workflow_source(
+        "library-bulk-edit",
+        steps,
+        vars_={name: {} for name in run_vars},
+        description=move_with.notice if move_with is not None else None,
+    )
+    return source, run_vars

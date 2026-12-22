@@ -14,7 +14,12 @@ human review.
   can be undone.
 - An album that needs a decision waits in the review queue. Other albums in the
   same run keep going.
-- In the Library grid, editable review gates and individual or grouped Custom
+- In Library → Browse, tick albums or tracks and choose **Edit…**. Switch between
+  grid columns and all fields with a value, or add a flexible attribute. Shared
+  values include pending edits. Clearing text sets an empty string. **Remove field**
+  deletes the field. Choose **Add pending edits** and then **Apply** to save together.
+  Selecting all matches or choosing **Move files to match** starts one reviewed run.
+- In the Library grid, Edit… form, editable review gates and individual or grouped Custom
   choices, type part of a text or list value to see suggestions. Rifferr shows
   matching choice rule labels from this profile first, then values used in its
   library. For example, typing `pu` can offer both `Punk` and `Pop Punk`. You can

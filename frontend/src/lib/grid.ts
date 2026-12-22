@@ -125,26 +125,24 @@ export function deleteEdit(row: Row, field: string): Edit {
   return { op: "delete", old: row.fields[field] ?? null, new: null };
 }
 
-/**
- * What "Set field" starts its Value box with (TAG-GRID-6): the text every row shows for
- * ``field``, pending edits included. Otherwise empty, with a placeholder saying why.
- */
-export function sharedText(
-  rows: Row[],
-  pending: Pending,
-  field: string,
-): { value: string; placeholder?: string } {
-  const texts = new Set<string>();
+export function pendingValue(row: Row, pending: Pending, field: string) {
+  const change = pending[row.key]?.changes[field];
+  return change ? change.new : (row.fields[field] ?? null);
+}
+
+export function populatedFields(rows: Row[], pending: Pending) {
+  const fields = new Set<string>();
   for (const row of rows) {
-    const edit = pending[row.key]?.changes[field];
-    const v = edit === undefined ? (row.fields[field] ?? null) : edit.new;
-    // The box sets one literal value, so a list of several entries cannot round-trip.
-    if (Array.isArray(v) && v.length > 1)
-      return { value: "", placeholder: "(several list entries)" };
-    texts.add(show(v));
+    for (const field of [
+      ...Object.keys(row.fields),
+      ...Object.keys(pending[row.key]?.changes ?? {}),
+    ]) {
+      const value = pendingValue(row, pending, field);
+      if (value !== null && value !== "" && !(Array.isArray(value) && !value.length))
+        fields.add(field);
+    }
   }
-  if (texts.size > 1) return { value: "", placeholder: "(several values)" };
-  return { value: [...texts][0] ?? "" };
+  return [...fields].sort();
 }
 
 /** The request body for check and apply (TAG-GRID-7, -8). */

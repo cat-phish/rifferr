@@ -102,6 +102,7 @@ function setup(o: Opts = {}) {
   return mockApi({
     "GET /api/profiles": () => profiles(o.grid, o.letterBar),
     "GET /api/profiles/main/library": o.library ?? (() => page()),
+    "GET /api/profiles/main/library/fields": () => ({ offpage: "list", albumartist: "text" }),
     "GET /api/profiles/main/library/stats": o.stats ?? (() => defaultStats()),
     "GET /api/profiles/main/library/config": o.config ?? (() => defaultConfig()),
     "GET /api/profiles/main/library/promote-targets": o.promoteTargets ?? (() => []),
@@ -318,18 +319,17 @@ test("TAG_GRID_5 multi-value fields are edited as a list of entries", async () =
   expect(body.targets[0]?.changes[0]?.new).toEqual(["Rock", "Pop; Jazz"]);
 });
 
-test("TAG_GRID_6 Set field adds a pending edit to each selected row", async () => {
+test("TAG_GRID_6 Edit adds a pending edit to each selected row", async () => {
   setup();
   renderApp("/library?profile=main&tab=browse");
   await waitFor(() => {
     expect(screen.getAllByTestId("grid-row")).toHaveLength(2);
   });
   fireEvent.click(screen.getByLabelText("Select all"));
-  fireEvent.click(screen.getByRole("button", { name: "Set field…" }));
-  fireEvent.change(await screen.findByLabelText("Field", { selector: "input" }), {
-    target: { value: "year" },
+  fireEvent.click(screen.getByRole("button", { name: "Edit…" }));
+  fireEvent.change(await screen.findByLabelText("year", { selector: "input" }), {
+    target: { value: "2010" },
   });
-  fireEvent.change(screen.getByLabelText("Value"), { target: { value: "2010" } });
   fireEvent.click(screen.getByRole("button", { name: "Add pending edits" }));
   await waitFor(() => {
     expect(cellOf("album:a2", "year")).toHaveTextContent("1999 → 2010");
@@ -345,77 +345,56 @@ test("TAG_GRID_6 Set field adds a pending edit to each selected row", async () =
   });
 });
 
-test("TAG_GRID_6 Set field prefills the value the selected rows share", async () => {
+test("ALBUM_EDIT_1 ALBUM_EDIT_2 ALBUM_EDIT_3 TAG_GRID_6 shared, mixed, added and pending values survive switching", async () => {
   setup();
-  renderApp("/library?profile=main&tab=browse");
-  await waitFor(() => {
-    expect(screen.getAllByTestId("grid-row")).toHaveLength(2);
+  const dialog = within(await openEdit());
+  expect(dialog.getByLabelText("albumartist", { selector: "input" })).toHaveValue("Band");
+  expect(dialog.getByLabelText("year", { selector: "input" })).toHaveAttribute(
+    "placeholder",
+    "(several values)",
+  );
+  expect(dialog.getByRole("button", { name: "Add pending edits" })).toBeDisabled();
+  fireEvent.change(dialog.getByLabelText("year", { selector: "input" }), {
+    target: { value: "2010" },
   });
-  fireEvent.click(screen.getByLabelText("Select all"));
-  fireEvent.click(screen.getByRole("button", { name: "Set field…" }));
-  const field = await screen.findByLabelText("Field", { selector: "input" });
-  const value = () => screen.getByLabelText("Value");
-  // Same on every row: prefilled.
-  fireEvent.change(field, { target: { value: "albumartist" } });
-  expect(value()).toHaveValue("Band");
-  expect(value()).not.toHaveAttribute("placeholder");
-  // Rows differ: empty, with a placeholder.
-  fireEvent.change(field, { target: { value: "year" } });
-  expect(value()).toHaveValue("");
-  expect(value()).toHaveAttribute("placeholder", "(several values)");
-  // Absent on every row: empty, no placeholder.
-  fireEvent.change(field, { target: { value: "comments" } });
-  expect(value()).toHaveValue("");
-  expect(value()).not.toHaveAttribute("placeholder");
-  // Applying the prefill unchanged adds no pending edit.
-  fireEvent.change(field, { target: { value: "albumartist" } });
-  fireEvent.click(screen.getByRole("button", { name: "Add pending edits" }));
-  expect(cellOf("album:a1", "albumartist")).not.toHaveTextContent("→");
-
-  // Typed text survives a field change; Cancel then reopen starts fresh.
-  fireEvent.click(screen.getByRole("button", { name: "Set field…" }));
-  fireEvent.change(await screen.findByLabelText("Field", { selector: "input" }), {
-    target: { value: "albumartist" },
+  fireEvent.change(dialog.getByLabelText("Field", { selector: "input" }), {
+    target: { value: "custom" },
   });
-  fireEvent.change(value(), { target: { value: "Band (Deluxe)" } });
-  fireEvent.change(screen.getByLabelText("Field", { selector: "input" }), {
-    target: { value: "album" },
+  fireEvent.click(dialog.getByRole("button", { name: "Add field" }));
+  fireEvent.change(dialog.getByLabelText("custom", { selector: "input" }), {
+    target: { value: "x" },
   });
-  expect(value()).toHaveValue("Band (Deluxe)");
-  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-  fireEvent.click(screen.getByRole("button", { name: "Set field…" }));
-  expect(await screen.findByLabelText("Field", { selector: "input" })).toHaveValue("");
-  expect(value()).toHaveValue("");
-
-  // Pending edits count: after setting year on both rows, the prefill is the new value.
-  fireEvent.change(screen.getByLabelText("Field", { selector: "input" }), {
-    target: { value: "year" },
-  });
-  fireEvent.change(value(), { target: { value: "2010" } });
-  fireEvent.click(screen.getByRole("button", { name: "Add pending edits" }));
-  await waitFor(() => {
-    expect(cellOf("album:a2", "year")).toHaveTextContent("1999 → 2010");
-  });
-  fireEvent.click(screen.getByRole("button", { name: "Set field…" }));
-  fireEvent.change(await screen.findByLabelText("Field", { selector: "input" }), {
-    target: { value: "year" },
-  });
-  expect(value()).toHaveValue("2010");
+  fireEvent.click(dialog.getByText("All fields with a value"));
+  expect(dialog.getByLabelText("custom", { selector: "input" })).toHaveValue("x");
+  expect(dialog.getByLabelText("year", { selector: "input" })).toHaveValue("2010");
+  fireEvent.click(dialog.getByRole("button", { name: "Add pending edits" }));
+  fireEvent.click(screen.getByRole("button", { name: "Edit…" }));
+  expect(await screen.findByLabelText("year", { selector: "input" })).toHaveValue("2010");
+  expect(screen.getByLabelText("custom", { selector: "input" })).toHaveValue("x");
+  expect(screen.queryByLabelText("title")).toBeNull();
 });
 
-test("TAG_GRID_6 Set field leaves a list with several entries empty", async () => {
+test("ALBUM_EDIT_2 shared lists have separate entries", async () => {
   setup({ library: () => page(2001, { genres: ["Rock", "Pop"] }) });
   renderApp("/library?profile=main&tab=browse");
+  fireEvent.click(await screen.findByLabelText("Select album:a1"));
+  fireEvent.click(screen.getByRole("button", { name: "Edit…" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  expect(dialog.getByText("Rock")).toBeInTheDocument();
+  expect(dialog.getByText("Pop")).toBeInTheDocument();
+  const input = dialog.getByLabelText("genres", { selector: "input" });
+  act(() => {
+    input.focus();
+  });
+  fireEvent.change(input, { target: { value: "Soul" } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(dialog.getByText("Soul")).toBeInTheDocument();
+  fireEvent.click(dialog.getByRole("button", { name: "Remove field year" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Add pending edits" }));
   await waitFor(() => {
-    expect(screen.getAllByTestId("grid-row")).toHaveLength(2);
+    expect(cellOf("album:a1", "genres")).toHaveTextContent("Rock; Pop; Soul");
   });
-  fireEvent.click(screen.getByLabelText("Select album:a1"));
-  fireEvent.click(screen.getByRole("button", { name: "Set field…" }));
-  fireEvent.change(await screen.findByLabelText("Field", { selector: "input" }), {
-    target: { value: "genres" },
-  });
-  expect(screen.getByLabelText("Value")).toHaveValue("");
-  expect(screen.getByLabelText("Value")).toHaveAttribute("placeholder", "(several list entries)");
+  expect(cellOf("album:a1", "year")).toHaveTextContent("(deleted)");
 });
 
 test("TAG_GRID_7 problems show on the cell and block Apply", async () => {
@@ -823,6 +802,7 @@ test("LIBRARY_HUB_12 actions tab runs prune scan, duplicates, path drift and cus
   let trusted = false;
   mockApi({
     "GET /api/profiles": () => profiles(),
+    "GET /api/profiles/main/library/fields": () => ({ offpage: "list", albumartist: "text" }),
     "GET /api/profiles/main/library/stats": () => defaultStats(),
     "GET /api/profiles/main/library/config": () => ({
       saved_queries: [],
@@ -990,7 +970,7 @@ test("LIBRARY_HUB_14 runs can take every match instead of the first 200", async 
   expect(body).toMatchObject({ kind: "move", all: true, limit: null });
 });
 
-test("LIBRARY_HUB_15 select all N matching, then Set field starts a reviewed bulk-edit run", async () => {
+test("ALBUM_EDIT_5 LIBRARY_HUB_15 select all N matching, then Edit starts a reviewed bulk-edit run", async () => {
   const { calls: all } = setup({ library: bigPage });
   renderApp("/library?profile=main&tab=browse");
   await waitFor(() => {
@@ -1010,16 +990,17 @@ test("LIBRARY_HUB_15 select all N matching, then Set field starts a reviewed bul
   expect(await screen.findByText("all 500 matching selected")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Remove…" })).toBeDisabled();
 
-  fireEvent.click(screen.getByRole("button", { name: "Set field…" }));
-  expect(await screen.findByText("Set a field on all 500 matching")).toBeInTheDocument();
-  fireEvent.change(await screen.findByLabelText("Field", { selector: "input" }), {
-    target: { value: "comments" },
-  });
-  // TAG-GRID-6: only one page is loaded, so nothing is prefilled.
-  expect(screen.getByLabelText("Value")).toHaveAttribute("placeholder", "(not loaded)");
-  fireEvent.change(screen.getByLabelText("Value"), {
+  fireEvent.click(screen.getByRole("button", { name: "Edit…" }));
+  expect(await screen.findByText("Edit all 500 matching")).toBeInTheDocument();
+  fireEvent.click(screen.getByText("All fields with a value"));
+  expect(await screen.findByLabelText("offpage", { selector: "input" })).toHaveAttribute(
+    "placeholder",
+    "(not loaded)",
+  );
+  fireEvent.change(screen.getByLabelText("albumartist", { selector: "input" }), {
     target: { value: "$5 50%" },
   });
+  fireEvent.click(screen.getByRole("button", { name: "Remove field offpage" }));
   fireEvent.click(screen.getByRole("button", { name: "Start run (changes wait in review)" }));
   await waitFor(() => {
     expect(calls(all, "POST", "/api/profiles/main/library/bulk-edit")).toHaveLength(1);
@@ -1029,8 +1010,8 @@ test("LIBRARY_HUB_15 select all N matching, then Set field starts a reviewed bul
     album_ids: null,
     move: false,
     scope: "album",
-    set: { comments: "$5 50%" },
-    delete: null,
+    set: { albumartist: "$5 50%" },
+    delete: ["offpage"],
   });
   // No client-side pending edits for the page rows.
   expect(calls(all, "POST", "/api/profiles/main/changes/check")).toHaveLength(0);
@@ -1048,44 +1029,48 @@ const withMoveWith = (problem: string | null) => () => ({
   move_with: { value: "main.yaml#final-move", problem },
 });
 
-async function openSetField() {
+async function openEdit() {
   renderApp("/library?profile=main&tab=browse");
   await waitFor(() => {
     expect(screen.getAllByTestId("grid-row")).toHaveLength(2);
   });
   fireEvent.click(screen.getByLabelText("Select all"));
-  fireEvent.click(screen.getByRole("button", { name: "Set field…" }));
+  fireEvent.click(screen.getByRole("button", { name: "Edit…" }));
   return screen.findByRole("dialog");
 }
 
 test("LIBRARY_HUB_19 no move checkbox when ui.move_with is not set", async () => {
   setup();
-  const dialog = await openSetField();
+  const dialog = await openEdit();
   expect(within(dialog).queryByTestId("bulk-move")).toBeNull();
 });
 
 test("LIBRARY_HUB_19 move checkbox is disabled with the problem as its hint", async () => {
   setup({ config: withMoveWith("main.yaml has no step final-move") });
-  const dialog = await openSetField();
+  const dialog = await openEdit();
   const box = await within(dialog).findByRole("checkbox", { name: "Move files to match" });
   expect(box).toBeDisabled();
   expect(dialog).toHaveTextContent("main.yaml has no step final-move");
 });
 
-test("LIBRARY_HUB_20 ticked rows with the move start a bulk-edit run on those albums", async () => {
+test("ALBUM_EDIT_6 LIBRARY_HUB_20 ticked rows with the move start a bulk-edit run on those albums", async () => {
   const { calls: all } = setup({ config: withMoveWith(null) });
-  const dialog = await openSetField();
+  const dialog = await openEdit();
   const box = await within(dialog).findByRole("checkbox", { name: "Move files to match" });
   expect(box).not.toBeChecked();
   expect(dialog).toHaveTextContent(
     "Folders move automatically, using the folder rules of final-move in main.yaml, as soon as you accept the tag change.",
   );
-  fireEvent.change(within(dialog).getByLabelText("Field", { selector: "input" }), {
-    target: { value: "albumartist" },
-  });
-  fireEvent.change(within(dialog).getByLabelText("Value"), {
+  fireEvent.change(within(dialog).getByLabelText("albumartist", { selector: "input" }), {
     target: { value: "Culture Shock (2)" },
   });
+  fireEvent.change(within(dialog).getByLabelText("album", { selector: "input" }), {
+    target: { value: "temporary" },
+  });
+  fireEvent.change(within(dialog).getByLabelText("album", { selector: "input" }), {
+    target: { value: "" },
+  });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Remove field year" }));
   expect(within(dialog).getByRole("button", { name: "Add pending edits" })).toBeInTheDocument();
   fireEvent.click(box);
   fireEvent.click(within(dialog).getByRole("button", { name: "Edit and move" }));
@@ -1097,8 +1082,8 @@ test("LIBRARY_HUB_20 ticked rows with the move start a bulk-edit run on those al
     album_ids: ["a1", "a2"],
     move: true,
     scope: "album",
-    set: { albumartist: "Culture Shock (2)" },
-    delete: null,
+    set: { albumartist: "Culture Shock (2)", album: "" },
+    delete: ["year"],
   });
   expect(calls(all, "POST", "/api/profiles/main/changes/check")).toHaveLength(0);
 });

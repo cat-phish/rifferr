@@ -119,6 +119,7 @@ HEAVY_KINDS = frozenset(
     {
         "tagscript.preview",
         "library.values",
+        "library.fields",
         "library.duplicates",
         "library.path_drift",
         "library.prune_scan",
@@ -280,13 +281,14 @@ class ReadOnlyWorker:
             return response.model_dump(mode="json")
         if kind == "library.values":
             return field_values(self.profile, self.backend, _parse(ValueQuery, request))
-        if kind == "library.query":  # TAG-GRID-2
-            query = _parse(LibraryQuery, request)
+        if kind in ("library.query", "library.fields"):
             try:
-                page = library_page(self.backend, query)
+                if kind == "library.fields":
+                    return dict(self.backend.matching_fields(_parse(Selection, request)))
+                page = library_page(self.backend, _parse(LibraryQuery, request))
+                return page.model_dump(mode="json")
             except QueryError as exc:
                 raise RequestFailed("bad_query", str(exc)) from None
-            return page.model_dump(mode="json")
         if kind == "changes.check":  # TAG-GRID-7
             changes = _parse(ManualChanges, request)
             return check_manual(self.backend, changes).model_dump(mode="json")

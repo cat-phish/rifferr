@@ -2,7 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 
-test("LIBRARY_HUB_21 rename two albums' album artist with the move, accept, then undo", async ({
+test("ALBUM_EDIT_6 FIELD_SUGGEST_6 LIBRARY_HUB_21 rename two albums' album artist with the move, accept, then undo", async ({
   page,
 }) => {
   const token = process.env.RIFFERR_E2E_TOKEN ?? "";
@@ -21,10 +21,20 @@ test("LIBRARY_HUB_21 rename two albums' album artist with the move, accept, then
     await expect(rows).toHaveCount(2, { timeout: 30_000 });
     await page.getByRole("checkbox", { name: "Select all" }).click();
 
-    await page.getByRole("button", { name: "Set field…" }).click();
+    await page.getByRole("button", { name: "Edit…" }).click();
     const dialog = page.getByRole("dialog");
-    await dialog.getByRole("combobox", { name: "Field" }).fill("albumartist");
-    await dialog.getByRole("textbox", { name: "Value" }).fill("Culture Shock (2)");
+    const artist = dialog.getByRole("combobox", { name: "albumartist", exact: true });
+    await artist.fill("ulture");
+    await page.getByRole("option", { name: "Culture Shock", exact: true }).click();
+    await expect(artist).toHaveValue("Culture Shock");
+    await expect(dialog.getByRole("button", { name: "Add pending edits" })).toBeDisabled();
+    await artist.fill("Culture Shock (2)");
+    await dialog.getByRole("combobox", { name: "Field", exact: true }).fill("albumartist_sort");
+    await dialog.getByRole("button", { name: "Add field" }).click();
+    await dialog
+      .getByRole("combobox", { name: "albumartist_sort", exact: true })
+      .fill("Shock, Culture");
+    await dialog.getByRole("button", { name: "Remove field albumtype", exact: true }).click();
     await expect(dialog).toContainText("using the folder rules of final-move in hub-paths.yaml");
     await dialog.getByRole("checkbox", { name: "Move files to match" }).check();
     await dialog.getByRole("button", { name: "Edit and move" }).click();
@@ -37,6 +47,8 @@ test("LIBRARY_HUB_21 rename two albums' album artist with the move, accept, then
     const cards = page.locator('[data-testid=queue-item][data-kind="changeset"]');
     await expect(cards).toHaveCount(2, { timeout: 30_000 });
     for (const card of await cards.all()) {
+      await expect(card).toContainText("albumartist_sort");
+      await expect(card).toContainText("albumtype");
       await expect(card.getByTestId("item-notice")).toHaveText(
         "Accepting also moves the album's folder to match the new tags (folder rules: final-move in hub-paths.yaml)",
       );

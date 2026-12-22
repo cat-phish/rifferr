@@ -27,7 +27,12 @@ profile event stream.
   Amended 2026-12-21 by F-FIELD-SUGGEST. Text and list cells suggest rule labels and
   existing values for the row's profile and scope. Picking one fills the editor.
   Finishing the edit still makes it pending.
-- TAG-GRID-6: With several rows selected, "Set field" (field name and one literal value) and "Delete field" MUST add a pending edit to each selected row. Values are literal text; beets templates belong to tag scripts (TAG-GRID-12). "Set field" MUST start its Value box with the value every selected row shows for the chosen field, pending edits included (amended 2026-12-18, B-226). The box stays empty when the rows differ (placeholder "(several values)"), when that value is a list with more than one entry (placeholder "(several list entries)", since the box sets one literal value), and when all matching rows are selected (LIBRARY-HUB-15; placeholder "(not loaded)", since the grid has loaded only one page). Changing the field updates the prefill until the person types in the Value box; after that their text stays. Reopening the modal starts fresh. Applying a prefilled value unchanged adds no pending edit to rows that already have it.
+- TAG-GRID-6: With rows ticked, Edit… and Delete field… MUST add pending edits to each
+  selected row unless the user selects all matches or requests a move (LIBRARY-HUB-15, -20).
+  Edit… shows shared values including pending changes, keeps list entries separate and
+  marks mixed or unloaded fields. Only changed fields are submitted. Empty text sets a
+  literal empty string and Remove field deletes the field. See F-ALBUM-EDIT for the
+  field lists and submission rules (amended 2026-12-21).
 - TAG-GRID-7: Pending edits MUST be checked by the server before they're applied: `POST /api/profiles/{profile}/changes/check` coerces each value to its field's type (`backend.coerce`, BACKEND-11) and runs `backend.check` (CHANGESET-2) in the read-only worker, and answers the problems per target and field. Cells with problems MUST show the message and block Apply until fixed or discarded.
 - TAG-GRID-8: Apply MUST send all pending edits in one request, `POST /api/profiles/{profile}/changes {targets, rationale?}`. The server MUST turn them into ChangeSets with source `manual` / `ui`, one per album (CHANGESET-14), with each field's `old` taken from the snapshot the user edited (so changes made meanwhile come back as conflicts, CHANGESET-8), and queue one worker job that applies them through the journal (CHANGESET-13). Manual ChangeSets apply immediately; they don't go to the review queue (open question 2). The response gives the ChangeSet ids and the job id.
 - TAG-GRID-9: `GET /api/profiles/{profile}/events` (SSE) MUST carry the `changeset.*` events of the profile's ChangeSets that have no run, and a `job.finished` event (`job_id`, `kind`, `state`, `error`, `result`) when a job without a run ends, including one failed because its worker crashed. Events are persisted before they're sent, with `Last-Event-ID` replay as API-8; without `Last-Event-ID` the stream starts with new events, because a profile's history never ends. This closes B-030.
@@ -82,7 +87,7 @@ Job kind `manual_apply`; the profile stream is stored as event stream `profile:<
 
 ## Examples
 Query `albumartist:Fixture`, album scope → one row, `Fixture Artist - Preview Sessions`.
-The user sets `year` to `2001` on it and `genre` on both items via "Set field"
+The user sets `year` to `2001` on it and `genre` on both items via "Edit…"
 → check passes → Apply → one ChangeSet (album + 2 items) → `changeset.applied`
 on the profile stream → the row refreshes with year 2001. Undo → the undo job
 reverts both fields → `changeset.undone`.

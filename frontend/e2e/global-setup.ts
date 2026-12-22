@@ -217,6 +217,8 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
         "--set",
         "albumartist=Culture Shock",
         "--set",
+        "albumtype=single",
+        "--set",
         `album=${name}`,
         src,
       ],

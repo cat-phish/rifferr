@@ -398,42 +398,59 @@ async def test_LIBRARY_HUB_15_bulk_delete_on_items(
 
 async def test_LIBRARY_HUB_15_bulk_edit_refusals(api: Api) -> None:
     url = "/api/profiles/main/library/bulk-edit"
-    both = await api.client.post(url, json={"set": {"a": "1"}, "delete": ["b"]})
-    assert both.status_code == 400
+    both = await api.client.post(url, json={"set": {"a": "1"}, "delete": ["a"]})
+    assert both.status_code == 422
+    assert (await api.client.post(url, json={"delete": ["a", "a"]})).status_code == 400
+    fields = {f"f{i}": "x" for i in range(49)}
+    assert (
+        await api.client.post(url, json={"set": fields, "delete": ["a", "b"]})
+    ).status_code == 400
+    assert (await api.client.post(url, json={"set": fields, "delete": ["a"]})).status_code == 202
     neither = await api.client.post(url, json={"query": ""})
     assert neither.status_code == 400
     curly = await api.client.post(url, json={"query": "{{ vars.x }}", "delete": ["b"]})
     assert (curly.status_code, curly.json()["error"]["code"]) == (400, "bad_request")
     yaml_path = profile_dir(config_root(), "main") / "profile.yaml"
     yaml_path.write_text(yaml_path.read_text() + "changes:\n  protect: [year]\n", encoding="utf-8")
-    prot = await api.client.post(url, json={"set": {"year": "1999"}})
+    prot = await api.client.post(url, json={"set": {"album": "other"}, "delete": ["year"]})
     assert (prot.status_code, prot.json()["error"]["code"]) == (409, "protected_field")
 
 
-def test_LIBRARY_HUB_15_item_scope_keeps_only_matching_tracks() -> None:
-    from rifferr.api.models import LibraryBulkEditBody
-    from rifferr.api.routes.library import bulk_edit_source
-    from rifferr.core.workflow import load_workflow
-
-    query = 'title:"Café 🎵: Live #1"'
-    src, run_vars = bulk_edit_source(
-        LibraryBulkEditBody(query=query, scope="item", set={"comments": "hi"})
+async def test_ALBUM_EDIT_4_LIBRARY_HUB_15_item_scope_keeps_only_matching_tracks(
+    api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("RIFFERR_TEST_MAIN_LIBRARY", "1")
+    literal = "{{ vars.x }} $album 50%"
+    r = await api.client.post(
+        "/api/profiles/main/library/bulk-edit",
+        json={
+            "scope": "item",
+            "query": "title:a/b",
+            "set": {"title": literal, "genres": ["A", literal]},
+            "delete": ["track"],
+        },
     )
-    workflow, _ = load_workflow(src)
-    assert run_vars == {"v0": "hi"}
-    assert set(workflow.vars) == {"v0"}
-    select, edit = workflow.steps
-    assert select.with_ == {"query": query, "all": True}
-    assert edit.with_ == {
-        "actions": [
-            {
-                "name": "bulk-set",
-                "scope": "item",
-                "when": query,
-                "set": {"comments": "{{ vars.v0 }}"},
-            }
-        ]
+    assert r.status_code == 202, r.text
+    items = await _review_items(api, r.json()["id"])
+    assert len(items) == 3
+    cs = (await api.client.get(f"/api/changesets/{items[0]['id']}")).json()["changeset"]
+    [target] = cs["targets"]
+    assert target["target"]["scope"] == "item"
+    assert {c["field"]: c["new"] for c in target["changes"]} == {
+        "title": literal,
+        "genres": ["A", literal],
+        "track": None,
     }
+
+
+async def test_ALBUM_EDIT_2_matching_fields_in_scope(api: Api) -> None:
+    url = "/api/profiles/main/library/fields"
+    albums = (await api.client.get(url)).json()
+    assert albums["album"] == "text"
+    assert "title" not in albums
+    tracks = (await api.client.get(url, params={"scope": "item", "query": "title:a/b"})).json()
+    assert tracks["track"] == "number"
+    assert (await api.client.get(url, params={"query": "album:missing"})).json() == {}
 
 
 # -- LIBRARY-HUB-16: one bulk review item for a big Library-page run -------------------------
@@ -451,13 +468,14 @@ async def _waiting(api: Api, run_id: str) -> None:
     raise AssertionError("run never waited for review")
 
 
-async def test_LIBRARY_HUB_16_library_run_is_one_bulk_item_with_paged_changes(
+async def test_ALBUM_EDIT_4_LIBRARY_HUB_16_library_run_is_one_bulk_item_with_paged_changes(
     api: Api, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("RIFFERR_TEST_MAIN_LIBRARY", "1")
     monkeypatch.setenv("RIFFERR_TEST_ALBUMS", str(_BIG))
     r = await api.client.post(
-        "/api/profiles/main/library/bulk-edit", json={"query": "", "set": {"comments": "x"}}
+        "/api/profiles/main/library/bulk-edit",
+        json={"query": "", "set": {"comments": "x"}, "delete": ["albumtype"]},
     )
     assert r.status_code == 202, r.text
     run_id = r.json()["id"]
@@ -468,8 +486,9 @@ async def test_LIBRARY_HUB_16_library_run_is_one_bulk_item_with_paged_changes(
     bulk = mine[0]["bulk"]
     assert bulk["total"] == _BIG
     assert len(bulk["samples"]) == 20
-    [field] = bulk["fields"]
-    assert field["field"] == "comments"
+    fields = {f["field"]: f for f in bulk["fields"]}
+    assert fields["albumtype"]["count"] == _BIG
+    field = fields["comments"]
     assert field["count"] == _BIG
     assert field["pairs"] == [{"op": "set", "old": None, "new": "x", "count": _BIG}]
 
@@ -504,7 +523,7 @@ async def test_LIBRARY_HUB_16_other_runs_keep_one_card_per_changeset(
     monkeypatch.setenv("RIFFERR_TEST_MAIN_LIBRARY", "1")
     monkeypatch.setenv("RIFFERR_TEST_ALBUMS", str(_BIG))
     from rifferr.api.models import LibraryBulkEditBody
-    from rifferr.api.routes.library import bulk_edit_source
+    from rifferr.api.move_with import bulk_edit_source
 
     source, run_vars = bulk_edit_source(LibraryBulkEditBody(query="", set={"comments": "y"}))
     wf = profile_dir(config_root(), "main") / "workflows" / "big-tidy.yaml"

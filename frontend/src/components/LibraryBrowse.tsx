@@ -23,7 +23,7 @@ import type { components } from "../api/schema";
 import type { ProfileSummary } from "../api/types";
 import { BeetsTerm } from "./BeetsTerm";
 import { CoverPicker } from "./CoverPicker";
-import { BulkEdit } from "./BulkEdit";
+import { BulkEdit, type BulkChanges } from "./BulkEdit";
 import { SaveQueryModal } from "./LibraryOverview";
 import {
   LETTERS,
@@ -61,8 +61,6 @@ import {
   problemsByCell,
   rowKey,
   savePrefs,
-  setEdit,
-  sharedText,
   show,
   toRequest,
   withEdit,
@@ -505,9 +503,7 @@ export function LibraryBrowse({
 
   const bulkEdit = useMutation({
     mutationFn: async (input: {
-      mode: "set" | "delete";
-      field: string;
-      value: string;
+      changes: BulkChanges;
       move?: boolean;
       /** The ticked albums instead of every match (LIBRARY-HUB-20). */
       albumIds?: string[];
@@ -520,17 +516,7 @@ export function LibraryBrowse({
             album_ids: input.albumIds ?? null,
             move: input.move ?? false,
             scope,
-            set:
-              input.mode === "set"
-                ? {
-                    [input.field]: lists.has(input.field)
-                      ? input.value === ""
-                        ? []
-                        : [input.value]
-                      : input.value,
-                  }
-                : null,
-            delete: input.mode === "delete" ? [input.field] : null,
+            ...input.changes,
           },
         }),
       ),
@@ -780,6 +766,8 @@ export function LibraryBrowse({
   const pageKeys = [...rows.values()].filter((r) => r.target.scope === scope).map((r) => r.key);
   const pageAllSelected = pageKeys.length > 0 && pageKeys.every((k) => selected.has(k));
   const allMatching = pageAllSelected && allMatchingKey === matchKey;
+  const editScope =
+    !allMatching && selectedRows.every((row) => row.target.scope === "item") ? "item" : scope;
   const moveWith = config.data?.move_with ?? null;
   const bulkMove =
     moveWith === null
@@ -788,7 +776,7 @@ export function LibraryBrowse({
           rules: moveWithRules(moveWith.value),
           problem:
             moveWith.problem ??
-            (scope === "item" && !allMatching
+            (!allMatching && selectedRows.some((row) => row.target.scope === "item")
               ? "Tick albums in the album view to move their folders"
               : null),
         };
@@ -802,6 +790,8 @@ export function LibraryBrowse({
   const behind = inflight.flatMap((f) => f.behind);
   const scriptLink = `${withProfile("/scripts", profile)}&query=${encodeURIComponent(withLetters(query, letterQuery))}`;
   const matched = library.data?.matched ?? albums.length;
+  // Browse counts matching albums, including in track scope.
+  const matchLabel = scope === "item" ? "matching tracks" : `${String(matched)} matching`;
   const startIndex = albums.length === 0 ? 0 : offset + 1;
   const endIndex = offset + albums.length;
   const hasPrev = offset > 0;
@@ -991,7 +981,7 @@ export function LibraryBrowse({
                   setBulk("set");
                 }}
               >
-                Set field…
+                Edit…
               </Button>
               <Button
                 size="xs"
@@ -1041,17 +1031,17 @@ export function LibraryBrowse({
               </Button>
               <Text size="xs" c="dimmed">
                 {allMatching
-                  ? `all ${String(matched)} matching selected`
+                  ? `all ${matchLabel} selected`
                   : `${String(selectedRows.length)} selected`}
               </Text>
             </Group>
-            {pageAllSelected && matched > pageKeys.length && (
+            {pageAllSelected && (library.data?.truncated || matched > pageKeys.length) && (
               <Alert color={allMatching ? "blue" : "gray"} p="xs" data-testid="select-all-matching">
                 <Group gap="xs">
                   {allMatching ? (
                     <Text size="sm">
-                      All {matched} matching are selected. Set field / Delete field will start a run
-                      whose changes wait in review; Promote and Remove act on ticked rows only.
+                      All {matchLabel} are selected. Edit / Delete field will start a run whose
+                      changes wait in review; Promote and Remove act on ticked rows only.
                     </Text>
                   ) : (
                     <Text size="sm">All {pageKeys.length} on this page are selected.</Text>
@@ -1068,7 +1058,7 @@ export function LibraryBrowse({
                       }
                     }}
                   >
-                    {allMatching ? "Clear selection" : `Select all ${String(matched)} matching`}
+                    {allMatching ? "Clear selection" : `Select all ${matchLabel}`}
                   </Button>
                 </Group>
               </Alert>
@@ -1224,42 +1214,50 @@ export function LibraryBrowse({
         )}
       </Modal>
 
-      <BulkEdit
-        mode={bulk}
-        fields={choices(scope === "album" ? "album" : "item").filter((f) => f !== ART_COLUMN)}
-        matching={allMatching ? matched : null}
-        prefill={(field) =>
-          allMatching
-            ? { value: "", placeholder: "(not loaded)" }
-            : sharedText(selectedRows, pending, field)
-        }
-        onClose={() => {
-          setBulk(null);
-        }}
-        move={bulkMove}
-        onApply={(field, value, move) => {
-          if ((allMatching || move) && bulk !== null) {
-            // LIBRARY-HUB-20: a move always goes through a bulk-edit run.
-            const albumIds = allMatching ? undefined : selectedAlbumIds;
-            bulkEdit.mutate({ mode: bulk, field, value, move, albumIds });
+      {bulk && (
+        <BulkEdit
+          mode={bulk}
+          profile={profile}
+          scope={editScope}
+          query={activeQuery}
+          lists={lists}
+          columns={columns[editScope].filter((f) => f !== ART_COLUMN)}
+          fields={choices(editScope).filter((f) => f !== ART_COLUMN)}
+          rows={selectedRows}
+          pending={pending}
+          matching={allMatching ? matchLabel : null}
+          onClose={() => {
             setBulk(null);
-            return;
-          }
-          setPending((p) =>
-            selectedRows.reduce(
-              (acc, row) =>
-                withEdit(
-                  acc,
-                  row,
-                  field,
-                  bulk === "delete" ? deleteEdit(row, field) : setEdit(row, field, value, lists),
-                ),
-              p,
-            ),
-          );
-          setBulk(null);
-        }}
-      />
+          }}
+          move={bulkMove}
+          onApply={(changes, move) => {
+            if (allMatching || move) {
+              bulkEdit.mutate({
+                changes,
+                move,
+                albumIds: allMatching ? undefined : selectedAlbumIds,
+              });
+            } else {
+              setPending((previous) => {
+                let next = previous;
+                for (const row of selectedRows) {
+                  for (const [field, value] of Object.entries(changes.set ?? {})) {
+                    next = withEdit(next, row, field, {
+                      op: "set",
+                      old: row.fields[field] ?? null,
+                      new: value,
+                    });
+                  }
+                  for (const field of changes.delete ?? [])
+                    next = withEdit(next, row, field, deleteEdit(row, field));
+                }
+                return next;
+              });
+            }
+            setBulk(null);
+          }}
+        />
+      )}
 
       <SaveQueryModal
         key={`save:${query}:${letterQuery}:${scope}`}

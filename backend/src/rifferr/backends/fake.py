@@ -1,20 +1,7 @@
 """FakeBackend: an in-memory LibraryBackend for engine and step tests (BACKEND-6, -7).
 
-It reads no files and imports nothing real. Plugin authors can use it to test
-their own steps.
-
-Supported query subset (beets semantics), space-separated terms are ANDed:
-
-- ``field:value``  string fields: case-insensitive substring; list fields: any
-  element; int/float fields: exact number or ``a..b`` range; bool fields:
-  ``true``/``false`` (also ``1``/``0``, ``yes``/``no``)
-- ``field::regex`` Python regex search, case-sensitive
-- ``^term``        negation
-- quoting with shell rules: ``'album:First EP'``
-
-A term for a field the target doesn't have never matches (so ``^term`` does).
-Bare terms without a field and beets' other query types are rejected with
-``QueryError`` rather than approximated.
+No file or plugin access. See fake_query for the supported beets query subset.
+Unsupported queries raise QueryError.
 
 Templates support ``$field``, ``${field}``, ``$$`` and ``$path``. Unknown fields
 are left as written, like beets. Item templates also see their album's fields.
@@ -109,11 +96,13 @@ from rifferr.core.library import (
     DuplicateGroup,
     DuplicateScope,
     FormatCount,
+    InputKind,
     LibraryAttention,
     LibraryStats,
     PathDriftResult,
     RecentAlbum,
     ValueQuery,
+    collect_fields,
 )
 from rifferr.core.moves import (
     ALL_ARTIFACTS,
@@ -468,6 +457,13 @@ class FakeBackend:
 
     def configured_plugins(self) -> list[str]:
         return list(self.plugins_list)
+
+    def matching_fields(self, selection: Selection) -> dict[str, InputKind]:
+        return collect_fields(
+            row.fields
+            for a in self.query(selection)
+            for row in ([a] if selection.scope == "album" else a.items)
+        )
 
     def field_values(self, query: ValueQuery) -> list[str] | None:
         self._need("query")

@@ -11,8 +11,7 @@ import pytest
 from beets.library import Item
 
 from rifferr.api.models import LibraryBulkEditBody
-from rifferr.api.move_with import MoveWith
-from rifferr.api.routes.library import bulk_edit_source
+from rifferr.api.move_with import MoveWith, bulk_edit_source
 from rifferr.backends.base import RUN_MARKER
 from rifferr.core.profile import UiSettings
 from rifferr.core.selection import Selection

@@ -10,7 +10,7 @@ from __future__ import annotations
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from rifferr.backends.base import BackendCapabilities
-from rifferr.core.selection import Selection
+from rifferr.core.selection import Scope, Selection
 from rifferr.core.snapshot import label
 from rifferr.engine import StepContext, StepResult
 from rifferr.engine.steps import StepFailure
@@ -22,7 +22,10 @@ MAX_LIMIT = 10000
 class SelectParams(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
-    query: str = Field(default="", description="A beets query (album scope); default all albums")
+    scope: Scope = "album"
+    query: str = Field(
+        default="", description="Select albums matching this query or containing matching items"
+    )
     limit: int | str | None = Field(
         default=None,
         description=f"Albums per run, 1 to {MAX_LIMIT}, or a {{{{ }}}} expression; "
@@ -86,7 +89,7 @@ class LibrarySelectStep:
         # Only the batch gets snapshots (a whole library's take minutes); the counts
         # and sort read the backend's own fields (C-BACKEND BACKEND-5).
         ids = tuple(params.album_ids) if params.album_ids is not None else None
-        base = Selection(query=params.query, ids=ids)
+        base = Selection(query=params.query, scope=params.scope, album_ids=ids)
         busy = ctx.busy_albums()
         seen = ctx.seen_albums() if params.skip_seen else set[str]()
         matched = ctx.backend.count(base)

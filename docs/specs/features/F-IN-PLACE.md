@@ -25,7 +25,11 @@ Architecture: §2a (lanes), §8 (backend selection).
 ## Behavior
 Selecting albums:
 - IN-PLACE-1: A new run-level step `library.select` MUST pick existing library albums with
-  a beets query (`query`, album scope). It MUST sort them by `order` (a beets sort, default
+  a beets query (`query`, `scope: album` by default). With `scope: item`, select albums
+  containing matching tracks. Each selected album still gets one lane. The bulk edit
+  uses the same query at the start of the item-scoped tag step to restrict all actions
+  to those tracks (amended 2026-12-21, ALBUM-EDIT-4).
+  It MUST sort them by `order` (a beets sort, default
   `added+`) and keep the first `limit`. It MUST NOT change any album or file. Its outputs
   are `selected` (count), `matched` (count before `limit`) and `busy` (count, -4).
 - IN-PLACE-2: `limit` MUST default to 200 (author, 2026-11-30). `all: true` takes every

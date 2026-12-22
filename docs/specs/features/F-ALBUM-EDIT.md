@@ -1,5 +1,5 @@
 # F-ALBUM-EDIT: Edit several album or track fields together
-Status: Approved
+Status: Implemented
 Milestone: M5
 
 ## Context
@@ -102,12 +102,12 @@ journaled undo.
 None from the 2026-12-20 grill.
 
 ## Tasks
-- [ ] Tests and backend bulk-edit validation/run generation for combined set/delete,
+- [x] Tests and backend bulk-edit validation/run generation for combined set/delete,
       literal lists and field limits (ALBUM-EDIT-4).
-- [ ] Multi-field form, shared/mixed/unloaded values, field-list switch and deletion
+- [x] Multi-field form, shared/mixed/unloaded values, field-list switch and deletion
       behavior (ALBUM-EDIT-1 .. -3).
-- [ ] Connect F-FIELD-SUGGEST and existing manual/bulk edit paths, verify no-op
+- [x] Connect F-FIELD-SUGGEST and existing manual/bulk edit paths, verify no-op
       fields and one run/review/move (ALBUM-EDIT-5, -6).
-- [ ] Regenerate API types. Playwright: edit two fields and remove one, review and
+- [x] Regenerate API types. Playwright: edit two fields and remove one, review and
       move once, undo. Cover ticked-row manual edits and all-matching scope.
-- [ ] Sync amended F-LIBRARY-HUB and F-TAG-GRID behavior descriptions.
+- [x] Sync amended F-LIBRARY-HUB and F-TAG-GRID behavior descriptions.

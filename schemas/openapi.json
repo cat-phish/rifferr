@@ -6951,7 +6951,7 @@
       },
       "LibraryBulkEditBody": {
         "additionalProperties": false,
-        "description": "Set or delete fields on every match of a Browse query, as a reviewed run\n(LIBRARY-HUB-15).",
+        "description": "Set and/or delete 1-50 distinct fields on every match of a Browse query, as a reviewed run\n(LIBRARY-HUB-15).",
         "properties": {
           "album_ids": {
             "anyOf": [
@@ -18428,7 +18428,7 @@
     },
     "/api/profiles/{profile}/library/bulk-edit": {
       "post": {
-        "description": "Set or delete fields on every album or item the Browse query matches (or on the given\nalbums), as a run whose tag changes all go to review (LIBRARY-HUB-15, -20); with\n``move``, accepted albums then move to match (LIBRARY-HUB-21).",
+        "description": "Set and/or delete fields on every album or item the Browse query matches (or on the given\nalbums), as a run whose tag changes all go to review (LIBRARY-HUB-15, -20); with\n``move``, accepted albums then move to match (LIBRARY-HUB-21).",
         "operationId": "library_bulk_edit_api_profiles__profile__library_bulk_edit_post",
         "parameters": [
           {
@@ -18796,6 +18796,133 @@
           }
         },
         "summary": "Library Duplicates",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/api/profiles/{profile}/library/fields": {
+      "get": {
+        "description": "Populated fields across all matching rows, independent of Browse pagination.",
+        "operationId": "matching_fields_api_profiles__profile__library_fields_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profile",
+            "required": true,
+            "schema": {
+              "title": "Profile",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "query",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Query",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "default": "album",
+              "enum": [
+                "album",
+                "item"
+              ],
+              "title": "Scope",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "enum": [
+                      "text",
+                      "list",
+                      "number",
+                      "boolean"
+                    ],
+                    "type": "string"
+                  },
+                  "title": "Response Matching Fields Api Profiles  Profile  Library Fields Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Gateway Timeout"
+          }
+        },
+        "summary": "Matching Fields",
         "tags": [
           "library"
         ]

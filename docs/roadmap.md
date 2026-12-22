@@ -246,9 +246,9 @@ frontend, Docker image with PUID/PGID).
 
 - [x] F-COVER-ADOPT: Approved 2026-12-20, implemented 2026-12-21 (B-247, B-248, B-110, B-255): safe
   local cover adoption, size/shape filters and cover file extension mappings.
-- [ ] F-FIELD-SUGGEST: Approved 2026-12-20 (B-246): profile rules and library value
+- [x] F-FIELD-SUGGEST: Implemented 2026-12-21 (B-246): profile rules and library value
   suggestions in tag editors.
-- [ ] F-ALBUM-EDIT: Approved 2026-12-20 (B-258, depends on F-FIELD-SUGGEST): edit
+- [x] F-ALBUM-EDIT: Implemented 2026-12-21 (B-258, depends on F-FIELD-SUGGEST): edit
   several album or track fields together, with a single bulk-edit run when needed.
 - [ ] F-EDITION-RENAMES: Approved 2026-12-20 (B-227, B-225): edition review before
   staging, pending library title renames at final move, and rename-and-retry on

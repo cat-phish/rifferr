@@ -3,6 +3,10 @@ Status: Implemented
 Milestone: M5
 
 ## Context
+Amended 2026-12-21 by F-ALBUM-EDIT. Edit… combines sets and removals in one form.
+One reviewed tag step covers all fields before the optional move. In track scope
+the selection says “all matching tracks” because the page count measures albums.
+
 The `/library` page (F-TAG-GRID) previously auto-ran an empty query for 1,000 full album
 snapshots on every page load, opened the beets DB twice per query, ran N+1 track queries
 and disk SHA-256 hashes for every album's cover art, and failed with `attempt to write a
@@ -84,7 +88,7 @@ Architecture: §4 (tag grid), §8 (LibraryBackend, read-only worker, security).
   `Overview` displays stats, format counts, clickable attention chips, saved queries (with
   add/remove), and recently added albums. `Browse` uses pagination (default limit 100),
   lazy-loads album items on Expand, skips art requests for albums without art, supports
-  Enter/Search button plus debounced query, and provides bulk actions (`Set field`,
+  Enter/Search button plus debounced query, and provides bulk actions (`Edit…`,
   `Delete field`, `Run workflow / script`, `Promote to profile`, `Remove from library`).
   `Actions` surfaces Prune scan, Duplicates finder, Path drift check, Plugin checks, Adopt
   folder, In-place workflow/script launcher, Tag sync (`write`, `update`, `mbsync`),
@@ -119,12 +123,12 @@ Batch actions on every match (asked for by the author, 2026-12-03):
   LIBRARY-HUB-13) instead of today's fixed `limit: 200`. The confirm dialog MUST show N and the
   query. The API bodies MUST accept `all: true` (exclusive with `limit`, as `library.select`).
 - LIBRARY-HUB-15: When every row on the page is ticked and more rows match, the grid MUST offer
-  "Select all N matching" (and "Clear selection"). With that selection, `Set field…` and
+  "Select all N matching" (and "Clear selection"). With that selection, `Edit…` and
   `Delete field…` MUST NOT build a client-side manual ChangeSet; they MUST call
-  `POST /api/profiles/{profile}/library/bulk-edit {query, scope, set: {field: value} | delete:
-  [field]}`, which starts an in-place run: `library.select` (`all: true`) then `tags.script`
+  `POST /api/profiles/{profile}/library/bulk-edit` with query, scope and 1–50 distinct fields
+  across `set` and `delete` (ALBUM-EDIT-4). The run uses `library.select` (`all: true`) then `tags.script`
   with the equivalent inline `set` / `delete` actions and `apply: review`. Values and field
-  names MUST be JSON-encoded into the run source (as `library_run_source`), field names checked
+  names MUST be handled as literals using run variables and JSON encoding, field names checked
   against the protected fields (LIBRARY-HUB-11) and the query refused if it contains `{{`.
 - LIBRARY-HUB-16: A run started from the Library page (workflow label `library:…` or
   `script:…`: bulk edit, Run workflow / script, quick actions) whose single step proposed more
@@ -162,7 +166,7 @@ only, so the folders keep the old name. A profile's folder rules usually live in
   `uses` is `library.move`; otherwise it is one plain sentence naming what is wrong, for
   example "main.yaml has no step final-move" or "step final-move in main.yaml is
   tags.script, not library.move".
-- LIBRARY-HUB-19: When `move_with` is set with no problem, the `Set field…` and
+- LIBRARY-HUB-19: When `move_with` is set with no problem, the `Edit…` and
   `Delete field…` dialogs MUST show a checkbox "Move files to match", unticked by default,
   with a hint naming the step and saying that the move needs no second review, for example
   "Folders move automatically, using the folder rules of final-move in main.yaml, as soon as
@@ -303,7 +307,7 @@ Letter bar (LIBRARY-HUB-13), typed query `genre:metal`, default `skip_words: ["T
 | `Ærosmith` | `A` |
 
 Move files after a bulk edit (LIBRARY-HUB-17 .. -21). With this profile setting, ticking
-the two "Culture Shock" albums of the second band, choosing `Set field…` with
+the two "Culture Shock" albums of the second band, choosing `Edit…` with
 `albumartist` = `Culture Shock (2)` and `albumartist_sort` = `Culture Shock (2)`, and ticking
 "Move files to match" sends:
 
@@ -390,7 +394,7 @@ LIBRARY-HUB-17 .. -24 (approved 2026-12-20), both settled by the author:
 - [x] `LibraryBulkEditBody` `move` + `album_ids`; run source with the copied `library.move` step, no `stamp` (LIBRARY-HUB-20, -21); regenerate schemas & TS client
 - [x] "Folders move automatically" notice on the tag cards and bulk item, old → new folders on the run page (LIBRARY-HUB-21a)
 - [x] Outside-folder and in-pipeline albums skipped by the move with a logged reason, listed on the run page (LIBRARY-HUB-22)
-- [x] `Set field…` / `Delete field…` "Move files to match" checkbox and its disabled/hidden states (LIBRARY-HUB-19, -20) + Vitest
+- [x] `Edit…` / `Delete field…` "Move files to match" checkbox and its disabled/hidden states (LIBRARY-HUB-19, -20) + Vitest
 - [x] "Out-of-place paths" check and Move use `ui.move_with` (`preview_path_drift` + `library.path_drift` take `paths`/`directory`; outside-folder list; card text; 409 and disabled state) (LIBRARY-HUB-24)
 - [x] Backend tests naming LIBRARY-HUB-17 .. -24; Playwright: rename two albums' album artist with the move ticked, check the notice, accept, check the new folders and undo
 - [x] Set `ui.move_with: main.yaml#final-move` in `examples/profiles/main/profile.yaml`

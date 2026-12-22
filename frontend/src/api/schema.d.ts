@@ -1226,7 +1226,7 @@ export interface paths {
         put?: never;
         /**
          * Library Bulk Edit
-         * @description Set or delete fields on every album or item the Browse query matches (or on the given
+         * @description Set and/or delete fields on every album or item the Browse query matches (or on the given
          *     albums), as a run whose tag changes all go to review (LIBRARY-HUB-15, -20); with
          *     ``move``, accepted albums then move to match (LIBRARY-HUB-21).
          */
@@ -1289,6 +1289,26 @@ export interface paths {
          * @description Read-only duplicate scan (LIBRARY-HUB-5).
          */
         get: operations["library_duplicates_api_profiles__profile__library_duplicates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/profiles/{profile}/library/fields": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Matching Fields
+         * @description Populated fields across all matching rows, independent of Browse pagination.
+         */
+        get: operations["matching_fields_api_profiles__profile__library_fields_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5183,7 +5203,7 @@ export interface components {
         };
         /**
          * LibraryBulkEditBody
-         * @description Set or delete fields on every match of a Browse query, as a reviewed run
+         * @description Set and/or delete 1-50 distinct fields on every match of a Browse query, as a reviewed run
          *     (LIBRARY-HUB-15).
          */
         LibraryBulkEditBody: {
@@ -11908,6 +11928,87 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DuplicateGroup"][];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Gateway Timeout */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    matching_fields_api_profiles__profile__library_fields_get: {
+        parameters: {
+            query?: {
+                query?: string;
+                scope?: "album" | "item";
+            };
+            header?: never;
+            path: {
+                profile: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: "text" | "list" | "number" | "boolean";
+                    };
                 };
             };
             /** @description Bad Request */

@@ -45,6 +45,18 @@ class Selection(BaseModel):
     order: str | None = Field(default=None, pattern=r"^[A-Za-z_][A-Za-z0-9_]*[+-]$")
     limit: int | None = Field(default=None, ge=1)
 
+    @property
+    def is_plain_all_albums(self) -> bool:
+        return (
+            self.scope == "album"
+            and not self.query.strip()
+            and self.runs is None
+            and self.ids is None
+            and self.album_ids is None
+            and not self.exclude_album_ids
+            and self.order is None
+        )
+
     @classmethod
     def for_run(cls, run_id: str) -> Selection:
         return cls(run_id=run_id)

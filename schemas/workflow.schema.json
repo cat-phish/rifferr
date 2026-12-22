@@ -2626,8 +2626,17 @@
         },
         "query": {
           "default": "",
-          "description": "A beets query (album scope); default all albums",
+          "description": "Select albums matching this query or containing matching items",
           "title": "Query",
+          "type": "string"
+        },
+        "scope": {
+          "default": "album",
+          "enum": [
+            "album",
+            "item"
+          ],
+          "title": "Scope",
           "type": "string"
         },
         "skip_seen": {

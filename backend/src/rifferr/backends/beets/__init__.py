@@ -68,6 +68,7 @@ from rifferr.backends.beets.snapshots import (
     field_value,
     parse_id,
     stored_field,
+    stored_fields,
 )
 from rifferr.backends.coerce import coerce_value
 from rifferr.backends.edition_facts import album_edition_facts
@@ -93,9 +94,11 @@ from rifferr.core.imports import ImportAction, ImportApplyError, ImportQuestion,
 from rifferr.core.library import (
     DuplicateGroup,
     DuplicateScope,
+    InputKind,
     LibraryStats,
     PathDriftResult,
     ValueQuery,
+    collect_fields,
 )
 from rifferr.core.moves import ALL_ARTIFACTS, ArtifactRule, MovePlan, PathFormat
 from rifferr.core.profile import Profile
@@ -318,7 +321,7 @@ class BeetsBackend:
             split_words(selection.query)
             return 0
         with self.library() as lib:
-            if self._is_plain_all_albums(selection):
+            if selection.is_plain_all_albums:
                 with lib.transaction() as tx:
                     return int(tx.query("SELECT COUNT(*) FROM albums")[0][0])
             return sum(1 for _ in self._matches(lib, selection))
@@ -339,7 +342,7 @@ class BeetsBackend:
             return [], 0, {}
         with self.library() as lib:
             end = None if selection.limit is None else offset + selection.limit
-            if self._is_plain_all_albums(selection):
+            if selection.is_plain_all_albums:
                 with lib.transaction() as tx:
                     total = int(tx.query("SELECT COUNT(*) FROM albums")[0][0])
                 pairs = [
@@ -437,18 +440,6 @@ class BeetsBackend:
                 directory=directory,
                 in_library_only=in_library_only,
             )
-
-    @staticmethod
-    def _is_plain_all_albums(selection: Selection) -> bool:
-        return (
-            selection.scope == "album"
-            and not selection.query.strip()
-            and selection.runs is None
-            and selection.ids is None
-            and selection.album_ids is None
-            and not selection.exclude_album_ids
-            and selection.order is None
-        )
 
     def _matches(
         self, lib: Library, selection: Selection
@@ -707,6 +698,16 @@ class BeetsBackend:
 
     def field_kinds(self, fields: Sequence[str]) -> dict[str, FieldKind]:
         return library_ops.field_kinds(fields)
+
+    def matching_fields(self, selection: Selection) -> dict[str, InputKind]:
+        if self._empty_readonly():
+            return {}
+        with self.library() as lib:
+            return collect_fields(
+                stored_fields(row, include_art_hash=False)
+                for a, items in self._matches(lib, selection)
+                for row in ([a] if items is None else items)
+            )
 
     def field_values(self, query: ValueQuery) -> list[str] | None:
         if self._empty_readonly():

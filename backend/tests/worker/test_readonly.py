@@ -562,3 +562,30 @@ def test_FIELD_SUGGEST_3_read_only_worker(profile: Profile) -> None:
     with pytest.raises(RequestFailed, match="limit"):
         worker.handle(request, lambda: False)
     assert not backend.apply_calls
+
+
+def test_ALBUM_EDIT_2_fields_beyond_page_and_only_matching_items(profile: Profile) -> None:
+    backend = library(101)
+    backend.add_album(
+        {
+            "album": "Last",
+            "custom": "value",
+            "empty": "",
+            "items": [
+                {"title": "Selected", "genres": ["A"], "track": 0},
+                {"title": "Other", "unselected": "value"},
+            ],
+        }
+    )
+    worker = ReadOnlyWorker(profile, backend.read_only_view(), lambda _: None)
+    request: dict[str, Any] = {"kind": "library.fields", "payload": {}}
+    albums = worker.handle(request, lambda: False)
+    assert albums["custom"] == "text"
+    assert "empty" not in albums
+    assert "genres" not in albums
+    request["payload"] = {"scope": "item", "query": "title:Selected"}
+    tracks = worker.handle(request, lambda: False)
+    assert tracks["genres"] == "list"
+    assert tracks["track"] == "number"
+    assert "unselected" not in tracks
+    assert not backend.apply_calls

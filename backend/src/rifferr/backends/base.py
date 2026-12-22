@@ -1,9 +1,4 @@
-"""LibraryBackend protocol and capabilities (C-BACKEND).
-
-The engine, steps, UI, covers and AI see a music library only through this
-protocol and the snapshot models in ``rifferr.core``. Implementations register
-under the ``rifferr.backends`` entry-point group.
-"""
+"""LibraryBackend protocol and capabilities (C-BACKEND). Plugins use rifferr.backends."""
 
 from __future__ import annotations
 
@@ -32,6 +27,7 @@ from rifferr.core.imports import ImportAction, ImportQuestion, MatchThresholds
 from rifferr.core.library import (
     DuplicateGroup,
     DuplicateScope,
+    InputKind,
     LibraryStats,
     PathDriftResult,
     ValueQuery,
@@ -259,6 +255,8 @@ class LibraryBackend(Protocol):
         """An album's art file path and SHA-256 without loading its items (LIBRARY-HUB-3).
         Raises ``KeyError`` if the album does not exist."""
         ...
+
+    def matching_fields(self, selection: Selection) -> dict[str, InputKind]: ...
 
     # None means the field is neither text nor a list (FIELD-SUGGEST-2).
     def field_values(self, query: ValueQuery) -> list[str] | None: ...

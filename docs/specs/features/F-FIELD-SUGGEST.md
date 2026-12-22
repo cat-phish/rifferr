@@ -1,5 +1,5 @@
 # F-FIELD-SUGGEST: Value suggestions for text and list tag fields
-Status: Approved
+Status: Implemented
 Milestone: M5
 
 ## Context
@@ -87,6 +87,6 @@ None from the 2026-12-20 grill.
 - [x] Shared input for both grids and individual and grouped Custom choices
       (FIELD-SUGGEST-4 .. -6), with frontend tests and Playwright coverage of a
       grid edit and a Custom choice.
-- [ ] Use the shared input in the Edit… form (F-ALBUM-EDIT, FIELD-SUGGEST-5, -6).
+- [x] Use the shared input in the Edit… form (F-ALBUM-EDIT, FIELD-SUGGEST-5, -6).
 - [x] Regenerate API types and sync F-TAG-GRID, S-TAGS-CHOOSE, F-CHOICE-GROUPS and
       the edit-enabled review gate description in S-REVIEW.
