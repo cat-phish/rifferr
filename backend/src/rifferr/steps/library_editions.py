@@ -21,7 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from rifferr.backends.base import BackendCapabilities
 from rifferr.core.changeset import ChangeSetAI, ChangeSetProposal
-from rifferr.core.edition_reviews import EditionRequest
+from rifferr.core.edition_reviews import EditionRequest, prefill
 from rifferr.core.editions import (
     EDITION_TASK,
     NO_SIGNAL,
@@ -219,28 +219,29 @@ class LibraryEditionsStep:
         verdict = compare(copies, rules)
         if params.ai == "always" or (params.ai == "unsure" and not verdict.sure):
             verdict = await self._ask_ai(ctx, copies, rules, verdict, label(album), counts)
-        suffixes = {c.copy_id: c.suffix or "" for c in verdict.copies}
-        for answer in verdict.ai or []:
-            if answer.label is not None:  # an AI label replaces the rules' (LIBRARY-EDITIONS-4)
-                suffixes[answer.copy_id] = answer.suffix or ""
         request = EditionRequest(
             album_id=album.id,
             label=label(album),
             copies=copies,
             verdict=verdict,
-            suffixes=suffixes,
+            suffixes=prefill(verdict),
             possible_duplicate=not _same_release(albums, rules),
             move_with=params.move_with or "",
+            rules=self._rules_path(ctx, params) or "",
         )
         ctx.request_edition(request)
         counts["reviews"] += 1
         state = "sure" if verdict.sure else f"unsure ({verdict.reason})"
         ctx.log(f"{label(album)}: {len(albums) - 1} other copy(ies), {state}", target=album.id)
 
-    def _rules(self, ctx: StepContext, params: EditionsParams) -> EditionRules:
+    def _rules_path(self, ctx: StepContext, params: EditionsParams) -> str | None:
         path = params.rules
         if path is None and ctx.profile_settings is not None:
             path = ctx.profile_settings.editions.rules
+        return path
+
+    def _rules(self, ctx: StepContext, params: EditionsParams) -> EditionRules:
+        path = self._rules_path(ctx, params)
         if not path or ctx.profile_dir is None:
             raise StepFailure("no edition rules: set with.rules or the profile's editions.rules")
         try:

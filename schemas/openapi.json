@@ -4425,7 +4425,8 @@
               "gate",
               "cover",
               "move",
-              "import"
+              "import",
+              "edition"
             ],
             "title": "Kind",
             "type": "string"
@@ -4724,6 +4725,381 @@
           "reason"
         ],
         "title": "EditionAI",
+        "type": "object"
+      },
+      "EditionCompareBody": {
+        "additionalProperties": false,
+        "description": "Compare the copies again by the rules, or ask the AI too (EDITION-RENAMES-3).",
+        "properties": {
+          "source": {
+            "default": "rules",
+            "enum": [
+              "rules",
+              "ai"
+            ],
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "title": "EditionCompareBody",
+        "type": "object"
+      },
+      "EditionDecisionBody": {
+        "additionalProperties": false,
+        "description": "Apply renames (``apply``), Keep names (``keep``) or Fail album (``fail``).\n``suffixes`` is keyed by the review's copies; without it, Apply renames uses the\nprefilled suffixes. A blank suffix leaves that copy alone (EDITION-RENAMES-5).",
+        "properties": {
+          "decision": {
+            "enum": [
+              "apply",
+              "keep",
+              "fail"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "suffixes": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                "maxProperties": 100,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suffixes"
+          }
+        },
+        "required": [
+          "decision"
+        ],
+        "title": "EditionDecisionBody",
+        "type": "object"
+      },
+      "EditionFacts": {
+        "additionalProperties": false,
+        "description": "One copy, gathered read-only by the worker (EDITION-COMPARE-4).",
+        "properties": {
+          "copy": {
+            "title": "Copy",
+            "type": "string"
+          },
+          "facts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Folder fact counts (C-FOLDER-FACTS)",
+            "title": "Facts",
+            "type": "object"
+          },
+          "fields": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Fields",
+            "type": "object"
+          },
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder"
+          },
+          "items": {
+            "items": {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "logs": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Logs",
+            "type": "object"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "copy",
+          "label"
+        ],
+        "title": "EditionFacts",
+        "type": "object"
+      },
+      "EditionRename": {
+        "additionalProperties": false,
+        "description": "A library copy's new title, waiting for the named move (EDITION-RENAMES-6).",
+        "properties": {
+          "ai": {
+            "default": false,
+            "description": "The suffix came from the AI's answer",
+            "title": "Ai",
+            "type": "boolean"
+          },
+          "album_id": {
+            "title": "Album Id",
+            "type": "string"
+          },
+          "applied_ids": {
+            "description": "ChangeSet ids (title and folder move) created when the move ran it",
+            "items": {
+              "type": "string"
+            },
+            "title": "Applied Ids",
+            "type": "array"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "move_step_id": {
+            "description": "The library.move step that executes it",
+            "title": "Move Step Id",
+            "type": "string"
+          },
+          "new": {
+            "title": "New",
+            "type": "string"
+          },
+          "old": {
+            "description": "The title the copy had when the review was decided",
+            "title": "Old",
+            "type": "string"
+          },
+          "state": {
+            "default": "pending",
+            "enum": [
+              "pending",
+              "applied",
+              "dropped"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "album_id",
+          "label",
+          "old",
+          "new",
+          "move_step_id"
+        ],
+        "title": "EditionRename",
+        "type": "object"
+      },
+      "EditionReview": {
+        "additionalProperties": false,
+        "description": "A stored edition review (Interfaces: ``EditionReview``).",
+        "properties": {
+          "album_id": {
+            "description": "The run album the review holds",
+            "title": "Album Id",
+            "type": "string"
+          },
+          "changeset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The run album's title ChangeSet an Apply renames made",
+            "title": "Changeset Id"
+          },
+          "copies": {
+            "description": "The run album first, then each other library copy; ``copy`` is the album id. Fields are kept so search links resolve at serve time (F-SEARCH-LINKS)",
+            "items": {
+              "$ref": "#/components/schemas/EditionFacts"
+            },
+            "title": "Copies",
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "decided_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided By"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "move_with": {
+            "description": "The later library.move step id (EDITION-RENAMES-6)",
+            "title": "Move With",
+            "type": "string"
+          },
+          "possible_duplicate": {
+            "default": false,
+            "description": "Titles differ: maybe not two copies of one release",
+            "title": "Possible Duplicate",
+            "type": "boolean"
+          },
+          "profile": {
+            "title": "Profile",
+            "type": "string"
+          },
+          "renames": {
+            "items": {
+              "$ref": "#/components/schemas/EditionRename"
+            },
+            "title": "Renames",
+            "type": "array"
+          },
+          "rules": {
+            "description": "Edition rules file, relative to the profile folder",
+            "title": "Rules",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "state": {
+            "default": "pending",
+            "enum": [
+              "pending",
+              "applied",
+              "kept",
+              "failed",
+              "cancelled"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "step_id": {
+            "title": "Step Id",
+            "type": "string"
+          },
+          "suffixes": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Prefilled suffix per copy: the AI label's, else the rules' (EDITION-RENAMES-3)",
+            "title": "Suffixes",
+            "type": "object"
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/EditionVerdict"
+          }
+        },
+        "required": [
+          "album_id",
+          "label",
+          "copies",
+          "verdict",
+          "move_with",
+          "rules",
+          "id",
+          "profile",
+          "run_id",
+          "step_id",
+          "created_at"
+        ],
+        "title": "EditionReview",
         "type": "object"
       },
       "EditionVerdict": {
@@ -6621,7 +6997,8 @@
               "move",
               "prune",
               "choice",
-              "batch"
+              "batch",
+              "edition"
             ],
             "title": "Kind",
             "type": "string"
@@ -9532,6 +9909,16 @@
             "title": "Created At",
             "type": "string"
           },
+          "edition_review": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EditionReview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "gate": {
             "anyOf": [
               {
@@ -9566,7 +9953,8 @@
               "move",
               "prune",
               "choice",
-              "bulk"
+              "bulk",
+              "edition"
             ],
             "title": "Kind",
             "type": "string"
@@ -15516,6 +15904,244 @@
         ]
       }
     },
+    "/api/editions/{review_id}": {
+      "get": {
+        "operationId": "get_edition_api_editions__review_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "review_id",
+            "required": true,
+            "schema": {
+              "title": "Review Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditionReview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Get Edition",
+        "tags": [
+          "review"
+        ]
+      }
+    },
+    "/api/editions/{review_id}/compare": {
+      "post": {
+        "description": "Queue Compare again or Ask AI; the new verdict lands on the review.",
+        "operationId": "compare_edition_api_editions__review_id__compare_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "review_id",
+            "required": true,
+            "schema": {
+              "title": "Review Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditionCompareBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobQueued"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Compare Edition",
+        "tags": [
+          "review"
+        ]
+      }
+    },
+    "/api/editions/{review_id}/decision": {
+      "post": {
+        "description": "Queue the decision's worker job. Copies outside the review, a decided review and\none another decision is working on are refused with 409.",
+        "operationId": "decide_edition_api_editions__review_id__decision_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "review_id",
+            "required": true,
+            "schema": {
+              "title": "Review Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditionDecisionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobQueued"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Decide Edition",
+        "tags": [
+          "review"
+        ]
+      }
+    },
     "/api/events": {
       "get": {
         "description": "run.started / run.finished across all runs (API-9), plus the review-level and\n``changeset.*`` events of runs (REVIEW-QUEUE-10).",
@@ -16111,7 +16737,7 @@
     },
     "/api/move-conflicts/{conflict_id}/decision": {
       "post": {
-        "description": "``retry`` queues the worker job that renames an offered album first (``rename``) and\nplans the album again; ``fail`` fails the album's lane. Decided ones: 409 (claim).",
+        "description": "``retry`` queues the worker job that renames an offered album first (``rename``) and\nplans the album again; ``fail`` fails the lane. A decided conflict: 409 from the claim.",
         "operationId": "decide_move_api_move_conflicts__conflict_id__decision_post",
         "parameters": [
           {

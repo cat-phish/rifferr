@@ -497,3 +497,42 @@ async def test_BATCH_STEPS_5_parked_lanes_send_nothing(env: Env) -> None:
     env.event(run, "run.waiting_batch", after="rg", changesets=[], gates=[], lanes=["a", "b"])
     await env.settle()
     assert env.notifier.sent == []
+
+
+async def test_EDITION_RENAMES_2_edition_hold_needs_review_and_reminds(db: AppDB) -> None:
+    from rifferr.appdb_editions import AppEditionReviews
+    from rifferr.core.edition_reviews import EditionReview
+    from rifferr.core.editions import EditionVerdict
+
+    e = Env(
+        db, {"targets": {"phone": "ntfy"}, "rules": [{"on": "review.needed", "remind_after": "1h"}]}
+    )
+    run = e.run()
+    store = AppEditionReviews(db)
+    store.add(
+        EditionReview(
+            id="ed1",
+            profile="main",
+            run_id=run,
+            step_id="editions",
+            album_id="album-1",
+            label="Artist - Album",
+            copies=[],
+            verdict=EditionVerdict(),
+            move_with="final",
+            rules="rules/editions.yaml",
+            created_at=T0,
+        )
+    )
+    e.waiting(run, "album-1", "Artist - Album", ("edition", "ed1"))
+    e.service.flush_all()
+    await e.settle()
+    assert e.titles() == [("phone", "1 album needs review")]
+    e.now = T0 + timedelta(hours=2)
+    assert e.service.check_reminders() == 1
+    done = store.get("ed1")
+    assert done is not None
+    done.state = "kept"
+    store.release(done)
+    e.now = T0 + timedelta(hours=4)
+    assert e.service.check_reminders() == 0

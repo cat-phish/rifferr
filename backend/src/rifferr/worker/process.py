@@ -46,6 +46,7 @@ from rifferr.appdb import (
     JobState,
 )
 from rifferr.appdb_batch import AppParks
+from rifferr.appdb_editions import AppEditionReviews
 from rifferr.backends.base import CapabilityError, LibraryBackend, QueryError, TemplateError
 from rifferr.backends.loader import load_backend
 from rifferr.choice_memory import favourite, load_memory, lookup, record
@@ -58,7 +59,6 @@ from rifferr.choice_rules import (
 )
 from rifferr.core.changeset import (
     ChangeSet,
-    ChangeSetAI,
     ChangeSetProposal,
     ChangeSource,
     FieldChange,
@@ -76,14 +76,7 @@ from rifferr.core.choices import (
 )
 from rifferr.core.covers import ART_FIELD
 from rifferr.core.editions import (
-    EDITION_TASK,
-    EditionAI,
-    EditionFacts,
-    EditionRules,
     EditionVerdict,
-    ai_input,
-    compare,
-    with_ai,
 )
 from rifferr.core.ids import new_ulid
 from rifferr.core.imports import (
@@ -266,6 +259,7 @@ class Worker:
         self.covers = AppCoverReviews(db)
         self.choices = AppChoiceReviews(db)
         self.moves = AppMoveConflicts(db)
+        self.editions = AppEditionReviews(db)  # F-EDITION-RENAMES
         self.prunes = AppPruneDecisions(db)
         self._ai_client: httpx.AsyncClient | None = None
 
@@ -425,6 +419,12 @@ class Worker:
         if job.kind == "import_edition":
             await self._edition_import(job)
             return
+        if job.kind == "edition_compare":  # F-EDITION-RENAMES
+            await editions.compare_review(self._edition_jobs(), job)
+            return
+        if job.kind == "edition_decision":
+            editions.decide_review(self._edition_jobs(), job)
+            return
         if job.kind == "cleanup_apply":
             self._apply_cleanup(job)
             return
@@ -534,6 +534,7 @@ class Worker:
             covers=self.covers,
             choices=self.choices,
             moves=self.moves,
+            editions=self.editions,
             prunes=self.prunes,
             removals=AppRemovals(self.db, self.profile.name),
             ai=WorkerAI(settings, self.db, client=self.ai_client),  # C-AI-CORE, F-AI-SUGGEST
@@ -925,23 +926,14 @@ class Worker:
         if not rules_path:
             self._finish_job(job, "failed", "the profile sets no editions.rules")
             return
-        before = decision.edition
-        try:
-            found = editions.gather(decision, settings.root, rules_path, self.backend)
-        except Exception as exc:
-            found = EditionVerdict(error=f"{type(exc).__name__}: {exc}")
-        if isinstance(found, EditionVerdict):
-            verdict = found
-        else:
-            rules, copies = found
-            verdict = compare(copies, rules)
-            if job.payload.get("source") == "ai":
-                verdict = await self._ask_edition_ai(decision, settings, copies, rules, verdict)
-            elif before is not None and before.ai is not None:  # the AI answer is kept
-                verdict = verdict.model_copy(
-                    update={"ai": before.ai, "ai_request": before.ai_request}
-                )
-        verdict = verdict.model_copy(update={"ai_available": settings.ai.configured})
+        verdict, _ = await editions.compare_again(
+            lambda: editions.gather(decision, settings.root, rules_path, self.backend),
+            decision.edition,
+            job.payload.get("source"),
+            self._edition_ai(settings),
+            decision.id,
+            self._changeset_emitter(decision.run_id, decision.step_id),
+        )
         fresh = self.imports.get(decision_id)
         if fresh is not None and fresh.state == "pending":
             fresh.edition = verdict
@@ -952,28 +944,17 @@ class Worker:
             result={"sure": verdict.sure, "error": verdict.error, "ai_error": verdict.ai_error},
         )
 
-    async def _ask_edition_ai(
-        self,
-        decision: ImportDecision,
-        settings: Profile,
-        copies: list[EditionFacts],
-        rules: EditionRules,
-        verdict: EditionVerdict,
-    ) -> EditionVerdict:
-        if not settings.ai.configured:
-            return verdict.model_copy(update={"ai_error": "no AI provider is set up"})
-        inp = ai_input(copies, rules, verdict).model_dump(mode="json", by_alias=True)
-        emit = self._changeset_emitter(decision.run_id, decision.step_id)
-        try:
-            answer = await WorkerAI(settings, self.db, client=self.ai_client).run_task(
-                EDITION_TASK, inp, provider=None, target=decision.id, emit=emit
-            )
-            found = [EditionAI.model_validate(a) for a in cast(list[Any], answer.value)]
-        except Exception as exc:  # AIUnavailableError, a provider error, a bad answer
-            log.info("edition AI for %s: %s", decision.path, exc)
-            return verdict.model_copy(update={"ai_error": str(exc) or type(exc).__name__})
-        request = ChangeSetAI(task=EDITION_TASK, provider=answer.provider, input=inp)
-        return with_ai(verdict, found, request)
+    def _edition_ai(self, settings: Profile) -> WorkerAI | None:
+        return (
+            WorkerAI(settings, self.db, client=self.ai_client) if settings.ai.configured else None
+        )
+
+    def _edition_jobs(self) -> editions.EditionJobs:
+        return editions.EditionJobs(
+            self.backend, self.db, self.editions, self.lanes, self._changeset_emitter,
+            self._apply_now, self._finish_job, lambda: self._current_settings().root,
+            lambda: self._edition_ai(self._current_settings()),
+        )  # fmt: skip
 
     def _resolve_import(
         self,
@@ -1699,6 +1680,7 @@ class Worker:
     def _forget(self, run_id: str, album: str | None, steps: set[str] | None) -> None:
         """Take back what undone decisions remembered (CHOICE-MEMORY-4, ARTIST-VARIANTS-12e,
         -12h): one album's from ``steps`` on, or (``None``) every one in the run."""
+        self.editions.drop_renames(run_id, None if album is None else [album], steps=steps)
         for review in self.choices.chosen(run_id, album):
             step_in = steps is None or review.step_id in steps
             move_in = steps is None or (

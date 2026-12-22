@@ -2334,6 +2334,19 @@
           "title": "Match",
           "type": "string"
         },
+        "move_with": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "run scope: the id of a later library.move step, where the library copies' new titles and folders are applied (EDITION-RENAMES-6)",
+          "title": "Move With"
+        },
         "query": {
           "default": "",
           "description": "A beets query narrowing the albums; default all",
@@ -2352,6 +2365,16 @@
           "default": null,
           "description": "Edition rules file, relative to the profile folder; default the profile's editions.rules",
           "title": "Rules"
+        },
+        "scope": {
+          "default": "library",
+          "description": "library: the library's duplicate groups; run: each album of this run with another copy in the library gets an Edition review (EDITION-RENAMES-1)",
+          "enum": [
+            "library",
+            "run"
+          ],
+          "title": "Scope",
+          "type": "string"
         }
       },
       "title": "EditionsParams",

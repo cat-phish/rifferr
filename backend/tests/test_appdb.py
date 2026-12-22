@@ -7,7 +7,10 @@ from pathlib import Path
 import pytest
 
 from rifferr.appdb import AppChangeSets, AppDB, AppLanes
+from rifferr.appdb_editions import AppEditionReviews, EditionBusyError, EditionResolvedError
+from rifferr.appdb_migrate import migrations
 from rifferr.core.changeset import ChangeSet, ChangeSource, FieldChange, TargetChange, TargetRef
+from rifferr.core.edition_reviews import EditionReview
 from rifferr.engine import Event
 from rifferr.engine.lanes import Hold, Lane
 from rifferr.profile_store import app_db_path, data_root
@@ -266,3 +269,78 @@ def test_WORKER_16_runs_oldest_first_whatever_their_next_step(tmp_path: Path) ->
     decision = db.submit_job("main", "choice_apply", {}, late)
     order = [j.run_id or j.id for j in (db.claim_next("main") for _ in range(5)) if j]
     assert order == [decision.run_id, late, early, fresh.run_id, batch.id]
+
+
+def _edition(run_id: str, album: str = "1", **kw: object) -> EditionReview:
+    from rifferr.core.editions import EditionVerdict
+
+    fields = {
+        "id": f"e{album}",
+        "profile": "main",
+        "run_id": run_id,
+        "step_id": "editions",
+        "album_id": album,
+        "label": "A",
+        "copies": [],
+        "verdict": EditionVerdict(),
+        "move_with": "final",
+        "rules": "rules/editions.yaml",
+        "created_at": datetime(2026, 12, 21, tzinfo=UTC),
+    }
+    return EditionReview.model_validate(fields | kw)
+
+
+def test_EDITION_RENAMES_2_edition_reviews_on_new_and_upgraded_dbs(tmp_path: Path) -> None:
+    import sqlite3
+
+    from rifferr.appdb_migrate import migrate
+
+    old = sqlite3.connect(tmp_path / "old.db")
+    with pytest.MonkeyPatch.context() as m:  # an app DB from before migration 032
+        m.setattr("rifferr.appdb_migrate.migrations", lambda: migrations()[:31])
+        migrate(old)
+    old.close()
+    for name in ("new.db", "old.db"):
+        db = AppDB(tmp_path / name)
+        run = db.submit("main", payload()).run  # type: ignore[arg-type]
+        AppEditionReviews(db).add(_edition(run))
+        assert AppEditionReviews(db).get("e1") == _edition(run)
+        db.close()
+
+
+def test_EDITION_RENAMES_2_claim_and_competing_decisions(tmp_path: Path) -> None:
+    db = AppDB(tmp_path / "a.db")
+    store = AppEditionReviews(db)
+    run = db.submit("main", payload()).run  # type: ignore[arg-type]
+    store.add(_edition(run))
+    claimed = store.claim("e1", "job-1")
+    with pytest.raises(EditionBusyError):
+        store.claim("e1", "job-2")
+    assert "e1" in db.busy_ids()
+    claimed.state = "kept"
+    store.release(claimed)
+    with pytest.raises(EditionResolvedError):
+        store.claim("e1", "job-2")
+    with pytest.raises(KeyError):
+        store.claim("nope", "job-2")
+    assert store.pending() == []
+
+
+def test_EDITION_RENAMES_6_pending_renames_only_on_open_lanes_and_dropped(tmp_path: Path) -> None:
+    db = AppDB(tmp_path / "a.db")
+    store, lanes = AppEditionReviews(db), AppLanes(db)
+    run = db.submit("main", payload()).run  # type: ignore[arg-type]
+    rename = {"album_id": "9", "label": "B", "old": "T", "new": "T (CD)", "move_step_id": "final"}
+    for album in ("1", "2"):
+        store.add(_edition(run, album, state="applied", renames=[rename]))
+    lanes.save(run, [Lane("1", "A", "waiting", "final"), Lane("2", "A", "failed", None)])
+    found = store.with_pending_renames("main", move_step_id="final")
+    assert [r.album_id for r in found] == ["1"]  # the failed lane's rename can't run
+    assert store.with_pending_renames("main", move_step_id="other") == []
+    assert store.drop_renames(run, ["1"]) == 1
+    assert store.with_pending_renames("main") == []
+    review = store.get("e1")
+    assert review is not None
+    assert [r.state for r in review.renames] == ["dropped"]
+    assert store.drop_renames(run, steps={"elsewhere"}) == 0
+    assert store.drop_renames(run, steps={"editions"}) == 1  # album 2's, by step

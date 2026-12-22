@@ -20,6 +20,7 @@ from rifferr.appdb import JobState
 from rifferr.core.changeset import ChangeSet, ChangeSetState, FieldName
 from rifferr.core.choices import ChoiceDecision, ChoiceReview
 from rifferr.core.covers import CoverChoice, CoverQuery, CoverReview, RankedCandidate, SearchLink
+from rifferr.core.edition_reviews import EditionReview
 from rifferr.core.files import CleanupChoice, CleanupDecision
 from rifferr.core.imports import (
     MAX_LOOKUP_IDS,
@@ -561,9 +562,8 @@ class QueueItem(_Model):
     ``cover_review`` / ``move_conflict`` is set (IMPORT-UI-7, FILES-CLEANUP-14,
     COVERS-SEARCH-21, LIBRARY-MOVE-5a)."""
 
-    kind: Literal[
-        "changeset", "gate", "import", "cleanup", "cover", "move", "prune", "choice", "bulk"
-    ]
+    kind: Literal["changeset", "gate", "import", "cleanup", "cover", "move", "prune", "choice",
+                  "bulk", "edition"]  # fmt: skip
     id: str
     profile: str
     run_id: str
@@ -578,6 +578,7 @@ class QueueItem(_Model):
     cover_review: CoverReview | None = None
     choice_review: ChoiceReview | None = None
     move_conflict: MoveConflict | None = None
+    edition_review: EditionReview | None = None  # F-EDITION-RENAMES
     prune_decision: PruneDecision | None = None
     bulk: BulkReview | None = None
     notice: str | None = Field(

@@ -12,7 +12,7 @@ import contextlib
 import hashlib
 import traceback
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields, replace
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path, PurePath
@@ -774,46 +774,14 @@ class Engine:
 
     def _request_choice(self, state: RunBook, spec: StepSpec, request: ChoiceRequest) -> str:
         """TAGS-CHOOSE-3: store the review and hold only that album's lane."""
+        copied = {f.name: getattr(request, f.name) for f in fields(request) if f.name != "ai"}
         review = ChoiceReview(
             id=new_ulid(),
             profile=state.run.profile,
             run_id=state.run.id,
             step_id=spec.id,
-            album_id=request.album_id,
-            label=request.label,
-            message=request.message,
-            shown=dict(request.shown),
-            shown_kinds=dict(request.shown_kinds),
-            options=list(request.options),
-            suggested=request.suggested,
-            custom=list(request.custom),
-            known_name=request.known_name,
-            known_name_value=request.known_name_value,
-            known_name_option=request.known_name_option,
-            known_name_actions=list(request.known_name_actions),
-            learn=request.learn,
-            on_reject=request.on_reject,
-            group_by=request.group_by,
-            group_value=request.group_value,
-            grouped=request.grouped,
-            album=request.album,
-            year=request.year,
-            original_year=request.original_year,
-            matched_tracks=list(request.matched_tracks),
-            matched_more=request.matched_more,
-            matched_all=request.matched_all,
-            matched_facts=list(request.matched_facts),
-            matched_shown=list(request.matched_shown),
-            tracks=request.tracks,
-            artist=request.artist,
-            link_lists=list(request.link_lists),
-            remember=request.remember,
-            group_default=request.group_default,
-            variant_field=request.variant_field,
-            variant_value=request.variant_value,
-            variant_carry_files=list(request.variant_carry_files),
             created_at=self.clock.now(),
-            ai_input=request.ai_input,
+            **copied,
         )
         if request.ai is not None:
             review = with_ai(review, request.ai)  # AI-SUGGEST-8: ready before the notice

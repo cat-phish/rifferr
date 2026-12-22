@@ -33,6 +33,7 @@ class EditionRename(BaseModel):
     old: str = Field(description="The title the copy had when the review was decided")
     new: str
     move_step_id: str = Field(description="The library.move step that executes it")
+    ai: bool = Field(default=False, description="The suffix came from the AI's answer")
     state: EditionRenameState = "pending"
     applied_ids: list[str] = Field(
         default_factory=list[str],
@@ -61,6 +62,7 @@ class EditionRequest(BaseModel):
         default=False, description="Titles differ: maybe not two copies of one release"
     )
     move_with: str = Field(description="The later library.move step id (EDITION-RENAMES-6)")
+    rules: str = Field(description="Edition rules file, relative to the profile folder")
 
 
 class EditionReview(EditionRequest):
@@ -90,6 +92,23 @@ class EditionChoiceError(ValueError):
 def _title(facts: EditionFacts) -> str:
     value = facts.fields.get(TITLE)
     return value if isinstance(value, str) else ""
+
+
+def prefill(verdict: EditionVerdict) -> dict[str, str]:
+    """Each copy's suffix box: the AI label's suffix, else the rules' (EDITION-RENAMES-3)."""
+    out = {c.copy_id: c.suffix or "" for c in verdict.copies}
+    for answer in verdict.ai or []:
+        if answer.label is not None:  # an AI label replaces the rules' (LIBRARY-EDITIONS-4)
+            out[answer.copy_id] = answer.suffix or ""
+    return out
+
+
+def from_ai(verdict: EditionVerdict, copy: str, suffix: str) -> str | None:
+    """The AI's reason when ``suffix`` is the AI's answer for ``copy``, else None."""
+    for answer in verdict.ai or []:
+        if answer.copy_id == copy and answer.label is not None and answer.suffix == suffix:
+            return answer.reason
+    return None
 
 
 def planned_titles(review: EditionReview, suffixes: Mapping[str, str]) -> dict[str, str]:

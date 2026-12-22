@@ -212,7 +212,8 @@ def test_REVIEW_ASK_5_existing_db_upgrades(tmp_path: Path) -> None:
     conn = db._conn  # pyright: ignore[reportPrivateUsage]
     conn.executescript(
         "DROP TRIGGER choice_questions_resolved; DROP TABLE choice_questions;"
-        " DELETE FROM schema_version WHERE version = 31;"
+        " DROP TABLE edition_reviews;"  # 032 comes after 031, so it goes too
+        " DELETE FROM schema_version WHERE version >= 31;"
     )
     seed(db)
     db.close()

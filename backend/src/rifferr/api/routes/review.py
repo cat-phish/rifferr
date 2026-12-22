@@ -13,6 +13,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Query
 
+from rifferr.api import edition_queue
 from rifferr.api.errors import ERROR_RESPONSES, ApiError, not_found
 from rifferr.api.models import (
     NO_UNDO_BODY,
@@ -308,6 +309,7 @@ async def review_queue(
                 move_conflict=move,
             )
         )
+    items += edition_queue.queue_items(state, profile, run, workflow)  # F-EDITION-RENAMES
     if items:
         busy = state.db.busy_ids()
         for item in items:

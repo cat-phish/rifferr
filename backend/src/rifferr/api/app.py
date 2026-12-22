@@ -34,6 +34,7 @@ from rifferr.api.routes import (
     audio,
     covers,
     dashboard,
+    editions,
     hooks,
     library,
     pipeline,
@@ -298,6 +299,7 @@ def create_api(settings: ApiSettings | None = None) -> FastAPI:
     app.include_router(library.router)
     app.include_router(review.router)
     app.include_router(review_ask.router)  # F-REVIEW-ASK
+    app.include_router(editions.router)  # F-EDITION-RENAMES
     app.include_router(triggers.router)
     app.include_router(hooks.router)
     app.include_router(dashboard.router)

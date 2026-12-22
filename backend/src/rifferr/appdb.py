@@ -53,6 +53,9 @@ JobState = Literal[
 SUSPENDED = "('waiting_review', 'waiting_batch')"
 #: A run job that isn't finished.
 LIVE = "('queued', 'running', 'waiting_review', 'waiting_batch')"
+#: Waiting decision rows with a ``claim`` column: the job deciding them (REVIEW-QUEUE-19).
+CLAIMED_TABLES = ("import_decisions", "cleanup_decisions", "prune_decisions", "cover_reviews",
+                  "choice_reviews", "move_conflicts", "edition_reviews")  # fmt: skip
 #: ``run``: the run record itself (API-6). ``review_decision``: apply or reject a
 #: ChangeSet (CHANGESET-13). ``undo``: undo a journal entry or a run (C-JOURNAL).
 #: ``review_reject``: undo a run rejected at a review gate, then end it (REVIEW-8).
@@ -73,6 +76,8 @@ JobKind = Literal[
     "cover_apply",
     "choice_apply",
     "move_retry",
+    "edition_decision",  # F-EDITION-RENAMES
+    "edition_compare",
     "prune_apply",
     "gate_apply",
     "library_remove",
@@ -490,15 +495,7 @@ class AppDB:
         """Runs that have ended but still own pending review items or proposed ChangeSets:
         what a run that ended before it could close them (a crash, an older version)
         left behind."""
-        tables = (
-            "review_gates",
-            "import_decisions",
-            "cleanup_decisions",
-            "prune_decisions",
-            "cover_reviews",
-            "choice_reviews",
-            "move_conflicts",
-        )
+        tables = ("review_gates", *CLAIMED_TABLES)
         pending = " UNION ".join(
             [
                 *(f"SELECT run_id FROM {t} WHERE state = 'pending'" for t in tables),
@@ -520,14 +517,7 @@ class AppDB:
             f"SELECT d.id AS id FROM {table} d LEFT JOIN jobs j ON j.id = d.claim"
             " WHERE d.state = 'pending' AND d.claim IS NOT NULL"
             " AND (j.kind IS NULL OR j.kind != 'import_lookup')"
-            for table in (
-                "import_decisions",
-                "cleanup_decisions",
-                "prune_decisions",
-                "cover_reviews",
-                "choice_reviews",
-                "move_conflicts",
-            )
+            for table in CLAIMED_TABLES
         ]
         parts.append(
             "SELECT json_extract(payload, '$.changeset_id') AS id FROM jobs"
@@ -2666,7 +2656,7 @@ class AppPruneDecisions:
         return cancelled
 
 
-DecisionKind = Literal["changeset", "choice", "gate", "cover", "move", "import"]
+DecisionKind = Literal["changeset", "choice", "gate", "cover", "move", "import", "edition"]
 
 
 class DecisionLogEntry(BaseModel):

@@ -18,6 +18,7 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from typing import Any, cast, get_args
 
 from pydantic import JsonValue
 
@@ -35,11 +36,13 @@ from rifferr.appdb import (
     AppReviewGates,
     StoredNotification,
 )
+from rifferr.appdb_editions import AppEditionReviews
 from rifferr.core import notify as messages
 from rifferr.core.notify import Notification, NotifyRule, QueueRef, RuleEvent, SendResult
 from rifferr.core.profile import Profile
 from rifferr.credentials import ProfileSecrets, SecretResolver
 from rifferr.engine.events import PROFILE_STREAM_PREFIX, Event, profile_stream
+from rifferr.engine.lanes import HoldKind
 from rifferr.notify import Notifier, ProfileTargets, SecretSource, Sleep
 
 log = logging.getLogger("rifferr.notify")
@@ -186,20 +189,13 @@ class NotificationService:
             if not isinstance(hold, dict):
                 continue
             kind, ref = hold.get("kind"), hold.get("ref")
-            if kind not in (
-                "changeset",
-                "gate",
-                "import",
-                "cleanup",
-                "cover",
-                "move",
-                "choice",
-                "prune",
-            ) or not isinstance(ref, str):
+            if kind not in get_args(HoldKind) or kind == "batch" or not isinstance(ref, str):
                 continue
             old = held.items.get(ref)
             labels = (*old.labels, label) if old is not None else (label,)
-            held.items[ref] = QueueRef(kind=kind, ref=ref, labels=tuple(dict.fromkeys(labels)))
+            held.items[ref] = QueueRef(
+                kind=cast(Any, kind), ref=ref, labels=tuple(dict.fromkeys(labels))
+            )
         if held.timer is None:
             with contextlib.suppress(RuntimeError):  # no running loop: flushed by the next event
                 loop = asyncio.get_running_loop()
@@ -493,6 +489,9 @@ class NotificationService:
         if item.kind == "prune":
             prune = AppPruneDecisions(self.db).get(item.ref)
             return prune is not None and prune.state == "pending"
+        if item.kind == "edition":  # F-EDITION-RENAMES
+            edition = AppEditionReviews(self.db).get(item.ref)
+            return edition is not None and edition.state == "pending"
         stored = AppChangeSets(self.db).get(item.ref)
         return stored is not None and stored.state in HOLDING_STATES
 

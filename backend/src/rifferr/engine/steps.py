@@ -349,14 +349,6 @@ def _no_propose_files(
     raise StepFailure("this step can't propose file moves here")
 
 
-def _no_gate(requests: list[GateRequest], options: GateOptions, s: SnapshotIndex) -> str:
-    raise StepFailure("this run can't open review gates")
-
-
-def _no_import(question: ImportQuestion, options: ImportOptions) -> str:
-    raise StepFailure("this run can't ask for import decisions")
-
-
 def _no_imported(path: str) -> None:
     """Nothing else tracks import decisions (tests, runs without a worker)."""
 
@@ -365,28 +357,13 @@ async def _no_notify(targets: list[str] | None, n: Notification) -> list[SendRes
     raise StepFailure("this profile has no notification targets (notify.targets)")
 
 
-def _no_cleanup(request: CleanupRequest) -> str:
-    raise StepFailure("this run can't leave cleanup decisions")
+def _refuse(what: str) -> Callable[..., Any]:
+    """Stands in for an engine hook this run doesn't have: using it fails the step."""
 
+    def refuse(*_: object) -> Any:
+        raise StepFailure(f"this run can't {what}")
 
-def _no_prune(request: PruneRequest) -> str:
-    raise StepFailure("this run can't leave prune decisions")
-
-
-def _no_cover(request: CoverRequest) -> str:
-    raise StepFailure("this run can't leave cover reviews")
-
-
-def _no_choice(request: ChoiceRequest) -> str:
-    raise StepFailure("this run can't leave choice reviews")
-
-
-def _no_move_conflict(plan: MovePlan, settings: MoveSettings, _: MoveRenameOffer | None) -> str:
-    raise StepFailure("this run can't leave move conflicts")
-
-
-def _no_edition(request: EditionRequest) -> str:
-    raise StepFailure("this run can't leave edition reviews")
+    return refuse
 
 
 def _no_hold_pass(kind: str, ref: str, label: str) -> None:
@@ -482,9 +459,9 @@ class StepContext:
         self.failed_targets: list[FailedTarget] = []
         self._propose = propose or _no_propose
         self._propose_files = propose_files or _no_propose_files
-        self._open_gate = open_gate or _no_gate
+        self._open_gate = open_gate or _refuse("open review gates")
         self._on_hold = on_hold or _no_hold
-        self._request_import = request_import or _no_import
+        self._request_import = request_import or _refuse("ask for import decisions")
         self._notify = notify or _no_notify
         self.notify_targets: list[str] = list(notify_targets)
         """The profile's notification target names (S-NOTIFY NOTIFY-1)."""
@@ -497,13 +474,13 @@ class StepContext:
         self._seen_albums: Callable[[], set[str]] = seen_albums or set[str]
         self._watched_folders: Callable[[], list[Path]] = watched_folders or list[Path]
         self._imported_folder: Callable[[str], None] = imported_folder or _no_imported
-        self._request_cleanup = request_cleanup or _no_cleanup
+        self._request_cleanup = request_cleanup or _refuse("leave cleanup decisions")
         self._hold_pass = hold_pass or _no_hold_pass
-        self._request_cover = request_cover or _no_cover
-        self._request_choice = request_choice or _no_choice
-        self._request_move_conflict = request_move_conflict or _no_move_conflict
-        self._request_edition = request_edition or _no_edition
-        self._request_prune = request_prune or _no_prune
+        self._request_cover = request_cover or _refuse("leave cover reviews")
+        self._request_choice = request_choice or _refuse("leave choice reviews")
+        self._request_move_conflict = request_move_conflict or _refuse("leave move conflicts")
+        self._request_edition = request_edition or _refuse("leave edition reviews")
+        self._request_prune = request_prune or _refuse("leave prune decisions")
         self.removals: RemovalJournal = removals or InMemoryRemovals()
         """Where album removals are recorded before and after (LIBRARY-PRUNE-4)."""
         """The profile's ``notify.base_url``, for links in notifications (NOTIFY-6)."""

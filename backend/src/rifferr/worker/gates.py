@@ -27,6 +27,7 @@ from rifferr.appdb import (
     AppPruneDecisions,
     AppReviewGates,
 )
+from rifferr.appdb_editions import AppEditionReviews
 from rifferr.core.choices import ChoiceReview
 from rifferr.core.review import REJECTED_AT_REVIEW, ReviewGate
 from rifferr.engine.batch import only_parked, parked_data
@@ -96,6 +97,7 @@ def reject_gate_lanes(
         emit("lane.finished", None, lane_json(lane))
     if rejected:
         AppChoiceReviews(db).drop_pending_variant_renames(run_id, rejected)
+        AppEditionReviews(db).drop_renames(run_id, rejected)  # EDITION-RENAMES-6
     if job.state == "queued":  # the run's own job settles it when it resumes
         return RejectOutcome("requeued", rejected)
     return RejectOutcome(settle(db, run_id, emit), rejected)
@@ -155,7 +157,7 @@ class ReopenError(ValueError):
 
 #: Holds a reopen closes for its album alone; the others (a gate, an import or cleanup
 #: decision) may cover other albums too and are decided first (UNDO-STEP-2).
-REOPEN_HOLDS: Final = frozenset({"changeset", "choice", "cover", "move", "batch"})
+REOPEN_HOLDS: Final = frozenset({"changeset", "choice", "cover", "move", "batch", "edition"})
 
 
 def use_workflow(
@@ -219,6 +221,7 @@ def reopen_lane(
             "choice": AppChoiceReviews,
             "cover": AppCoverReviews,
             "move": AppMoveConflicts,
+            "edition": AppEditionReviews,
         }[hold.kind](db)
         found = pending.get(hold.ref)
         if found is not None and found.state == "pending":
@@ -388,6 +391,7 @@ def close_choice(
             data = {"key": key, "state": "rejected", "reason": "rejected at a choice review"}
             emit("lane.finished", review.step_id, dict(data))
         AppChoiceReviews(db).drop_pending_variant_renames(run_id, [review.album_id])
+        AppEditionReviews(db).drop_renames(run_id, [review.album_id])
     emit(
         "choice.resolved",
         review.step_id,
@@ -454,6 +458,9 @@ def cancel_pending_items(db: AppDB, run_id: str) -> None:
     choices.cancel_for_run(run_id)
     choices.drop_pending_variant_renames(run_id)
     AppMoveConflicts(db).cancel_for_run(run_id)
+    editions = AppEditionReviews(db)
+    editions.cancel_for_run(run_id)
+    editions.drop_renames(run_id)  # EDITION-RENAMES-6: the library copies stay as they are
 
 
 def cancel_lanes(db: AppDB, run_id: str, emit: EmitRun) -> None:

@@ -202,7 +202,9 @@ class QueueRef(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    kind: Literal["changeset", "gate", "import", "cleanup", "cover", "move", "prune", "choice"]
+    kind: Literal[
+        "changeset", "gate", "import", "cleanup", "cover", "move", "prune", "choice", "edition"
+    ]
     ref: str
     labels: tuple[str, ...] = ()
 
