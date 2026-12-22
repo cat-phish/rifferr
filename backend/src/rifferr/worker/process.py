@@ -782,6 +782,13 @@ class Worker:
         album = result.imported[0] if result.imported else None
         if album is not None and album.id in result.extras:
             self._number_extras(decision, album, result.extras[album.id], by)
+        suffixes, propose = payload.get("suffixes"), None
+        if action == "keep" and album is not None and isinstance(suffixes, dict):
+            given = {str(k): str(v) for k, v in suffixes.items()}
+            if editions.review_follows(self.db, decision):  # EDITION-RENAMES-4: it asks later
+                decision.suffixes = {album.id if k == "new" else k: v for k, v in given.items()}
+            else:
+                propose = given
         self._resolve_import(
             decision,
             cast(ImportAction, action),
@@ -790,9 +797,8 @@ class Worker:
             note=note if isinstance(note, str) else None,
             album=album,
         )
-        suffixes = payload.get("suffixes")
-        if action == "keep" and album is not None and isinstance(suffixes, dict):
-            self._propose_suffixes(decision, album, {str(k): str(v) for k, v in suffixes.items()})
+        if album is not None and propose is not None:  # EDITION-COMPARE-11
+            self._propose_suffixes(decision, album, propose)
         self._finish_job(job, "succeeded", result={"album_id": decision.album_id})
         self._settle(decision.run_id)
         if album is not None:

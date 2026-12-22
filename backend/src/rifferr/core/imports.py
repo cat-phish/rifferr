@@ -258,6 +258,11 @@ class ImportDecision(BaseModel):
     decided_at: datetime | None = None
     note: str | None = None
     album_id: str | None = None
+    suffixes: dict[str, str] | None = Field(
+        default=None,
+        description="Keep both's suffixes saved for the album's later Edition review, keyed by "
+        "album id; an empty one stays (EDITION-RENAMES-4)",
+    )
 
     @property
     def lane_key(self) -> str:

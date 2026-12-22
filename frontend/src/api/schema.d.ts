@@ -4526,6 +4526,13 @@ export interface components {
             decided_by?: string | null;
             /** Id */
             id: string;
+            /**
+             * Kept
+             * @description Suffixes Keep both saved per copy; they fill the boxes over the prefill, an empty one included (EDITION-RENAMES-4)
+             */
+            kept?: {
+                [key: string]: string;
+            };
             /** Label */
             label: string;
             /**
@@ -5078,6 +5085,13 @@ export interface components {
             state: "pending" | "applied" | "skipped" | "cancelled";
             /** Step Id */
             step_id: string;
+            /**
+             * Suffixes
+             * @description Keep both's suffixes saved for the album's later Edition review, keyed by album id; an empty one stays (EDITION-RENAMES-4)
+             */
+            suffixes?: {
+                [key: string]: string;
+            } | null;
         };
         /**
          * ImportDecisionBody

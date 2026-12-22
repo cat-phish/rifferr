@@ -51,6 +51,8 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     conflicted: join(root, "conflicts-library"),
     variants: join(root, "variants-inbox"),
     editions: join(root, "editions-inbox"),
+    keep: join(root, "keep-inbox"),
+    keepCancel: join(root, "keep-cancel-inbox"),
     scope: join(root, "scope-inbox"),
     audio: join(root, "audio-inbox"),
     batch: join(root, "batch-inbox"),
@@ -225,6 +227,22 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     ],
     { env, encoding: "utf8" },
   );
+  // "Keep Band - Keep Album" and "Keep Band - Cancel Album" in the library, with their
+  // tags written, and a copy of each in its own inbox: beets sees a duplicate and asks, for
+  // Keep both and the Edition review after it (F-EDITION-RENAMES EDITION-RENAMES-4).
+  for (const [album, inbox] of [
+    ["Keep Album", dirs.keep],
+    ["Cancel Album", dirs.keepCancel],
+  ] as const) {
+    const src = join(root, "keep-old", album);
+    cpSync(join(backend, "tests", "fixtures", "audio", "album-flac"), src, { recursive: true });
+    const beet = (...args: string[]) =>
+      execFileSync(uv, ["run", "--project", backend, "beet", ...args], { env, encoding: "utf8" });
+    beet("import", "-q", "--set", "albumartist=Keep Band", "--set", `album=${album}`, src);
+    beet("write", "albumartist:Keep Band", `album:${album}`); // the config says write: no
+    const path = beet("ls", "-a", "-f", "$path", "albumartist:Keep Band", `album:${album}`).trim();
+    cpSync(path, join(inbox, "album-flac"), { recursive: true });
+  }
   // Two "Culture Shock" albums in the library, for the bulk edit that moves files
   // (F-LIBRARY-HUB LIBRARY-HUB-17 .. -21), and the library.move step whose folder rules
   // it uses. The test sets ui.move_with itself and restores profile.yaml afterwards.
@@ -261,7 +279,9 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   writeFileSync(
     profileYaml,
     readFileSync(profileYaml, "utf8") +
-      "covers:\n  providers:\n    - name: local\n      weight: 1\n",
+      "covers:\n  providers:\n    - name: local\n      weight: 1\n" +
+      // Duplicate import cards get the Edition panel (F-EDITION-COMPARE).
+      "editions:\n  rules: rules/editions.yaml\n",
   );
   const coverAlbum = join(root, "cover-album");
   cpSync(
@@ -335,6 +355,10 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   cpSync(
     join(here, "edition-flow.yaml"),
     join(dirs.config, "profiles", "main", "workflows", "edition-flow.yaml"),
+  );
+  cpSync(
+    join(here, "edition-keep-flow.yaml"),
+    join(dirs.config, "profiles", "main", "workflows", "edition-keep-flow.yaml"),
   );
   // Edition rules without folder facts (the beets config here has none).
   writeFileSync(
@@ -526,6 +550,8 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   process.env.RIFFERR_E2E_CONFLICTS_LIBRARY = dirs.conflicted;
   process.env.RIFFERR_E2E_VARIANTS_INBOX = dirs.variants;
   process.env.RIFFERR_E2E_EDITIONS_INBOX = dirs.editions;
+  process.env.RIFFERR_E2E_KEEP_INBOX = dirs.keep;
+  process.env.RIFFERR_E2E_KEEP_CANCEL_INBOX = dirs.keepCancel;
   process.env.RIFFERR_E2E_SCOPE_INBOX = dirs.scope;
   process.env.RIFFERR_E2E_BATCH_INBOX = dirs.batch;
   process.env.RIFFERR_E2E_AUDIO_INBOX = dirs.audio;

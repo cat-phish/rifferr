@@ -5043,6 +5043,14 @@
             "title": "Id",
             "type": "string"
           },
+          "kept": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Suffixes Keep both saved per copy; they fill the boxes over the prefill, an empty one included (EDITION-RENAMES-4)",
+            "title": "Kept",
+            "type": "object"
+          },
           "label": {
             "title": "Label",
             "type": "string"
@@ -6480,6 +6488,21 @@
           "step_id": {
             "title": "Step Id",
             "type": "string"
+          },
+          "suffixes": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Keep both's suffixes saved for the album's later Edition review, keyed by album id; an empty one stays (EDITION-RENAMES-4)",
+            "title": "Suffixes"
           }
         },
         "required": [

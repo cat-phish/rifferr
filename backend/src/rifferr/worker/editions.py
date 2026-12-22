@@ -58,10 +58,12 @@ from rifferr.core.ids import new_ulid
 from rifferr.core.imports import ImportDecision
 from rifferr.core.selection import Selection
 from rifferr.core.snapshot import AlbumSnapshot, FieldValue, label
+from rifferr.core.workflow import WorkflowLoadError, expand, load_workflow
 from rifferr.edition_rules import load_rules
 from rifferr.engine.changesets import EmitChange, new_changeset
 from rifferr.worker.ai import WorkerAI
 from rifferr.worker.gates import settle
+from rifferr.workflow_calls import stored_calls
 
 log = logging.getLogger(__name__)
 
@@ -122,6 +124,27 @@ def gather(
         *(backend.edition_facts(a, rules) for a in decision.duplicates),
     ]
     return rules, copies
+
+
+def review_follows(db: AppDB, decision: ImportDecision) -> bool:
+    """Whether the run's stored workflow has a run-scoped ``library.editions`` step after
+    the decision's import step (EDITION-RENAMES-4). The workflow file on disk doesn't count:
+    the run keeps the copy it started with."""
+    run = db.job_for_run(decision.run_id)
+    if run is None:
+        return False
+    try:
+        wf, doc = load_workflow(str(run.payload.get("source", "")), "<run>")
+    except WorkflowLoadError:
+        return False
+    steps = expand(wf, stored_calls(wf, doc, run.payload)).steps
+    ids = [s.id for s in steps]
+    if decision.step_id not in ids:
+        return False
+    return any(
+        s.uses == "library.editions" and s.with_.get("scope") == "run"
+        for s in steps[ids.index(decision.step_id) + 1 :]
+    )
 
 
 def verdict(
@@ -225,7 +248,7 @@ class EditionJobs:
 
 async def compare_review(w: EditionJobs, job: Job) -> None:
     """Compare again or Ask AI on a pending review. It is advice, so it claims nothing;
-    the suffix boxes' prefills follow the new verdict."""
+    the suffix boxes' prefills follow the new verdict, except where Keep both saved one."""
     review = w.reviews.get(str(job.payload.get("review_id")))
     if review is None or review.state != "pending":
         w.finish(job, "failed", "no pending edition review", None)
@@ -241,7 +264,7 @@ async def compare_review(w: EditionJobs, job: Job) -> None:
     )
     review.verdict = verdict
     if copies is not None:
-        review.copies, review.suffixes = copies, prefill(verdict)
+        review.copies, review.suffixes = copies, prefill(verdict) | review.kept
     w.reviews.save(review)
     result: JsonValue = {"sure": verdict.sure, "error": verdict.error, "ai_error": verdict.ai_error}
     w.finish(job, "succeeded", None, result)

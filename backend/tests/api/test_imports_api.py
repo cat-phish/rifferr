@@ -157,3 +157,18 @@ async def test_EDITION_COMPARE_11_suffixes_go_only_with_keep(api: Api) -> None:
     r = await post(api, "/api/imports/d1/decision", body)
     assert r.status_code == 400
     assert "only with action 'keep'" in r.text
+
+
+async def test_EDITION_RENAMES_4_keep_both_sends_an_empty_suffix_on(api: Api) -> None:
+    run = seed(api.state.db)
+    AppImportDecisions(api.state.db).add(
+        import_decision("d2", run).model_copy(update={"kind": "duplicate"})
+    )
+    body = {"action": "keep", "suffixes": {"new": ""}}
+    r = await post(api, "/api/imports/d2/decision", body)
+    assert r.status_code == 202
+    job = api.state.db.job(r.json()["job_id"])
+    assert job is not None
+    assert job.payload["suffixes"] == {"new": ""}  # kept for a later Edition review
+    skip = {"action": "skip", "suffixes": {"new": ""}}
+    assert (await post(api, "/api/imports/d1/decision", skip)).status_code == 400

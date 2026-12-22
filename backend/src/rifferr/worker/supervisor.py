@@ -701,7 +701,7 @@ class WorkerSupervisor:
                 raise ValueError(f"candidate {candidate_id} isn't one of this decision's")
         elif candidate_id is not None:
             raise ValueError("candidate_id only goes with action 'candidate'")
-        suffixes = {k: v for k, v in (suffixes or {}).items() if v.strip()}
+        # Blank suffixes stay: a later Edition review keeps them (EDITION-RENAMES-4)
         if suffixes:  # EDITION-COMPARE-11
             if action != "keep":
                 raise ValueError("suffixes go only with action 'keep'")

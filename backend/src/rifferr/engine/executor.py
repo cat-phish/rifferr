@@ -831,8 +831,19 @@ class Engine:
         return conflict.id
 
     def _request_edition(self, state: RunBook, spec: StepSpec, request: EditionRequest) -> str:
-        """EDITION-RENAMES-2: store the Edition review and hold only that album's lane."""
+        """EDITION-RENAMES-2: store the Edition review and hold only that album's lane.
+        Suffixes Keep both saved for this album fill their copies' boxes (-4)."""
         run = state.run
+        saved = [
+            d
+            for d in self.imports.for_run(run.id)
+            if d.album_id == request.album_id and d.action == "keep" and d.suffixes is not None
+        ]
+        if saved:  # the latest Keep both, e.g. after the import was undone and redone
+            latest = max(saved, key=lambda d: d.decided_at or d.created_at).suffixes or {}
+            copies = {c.copy_id for c in request.copies}
+            kept = {k: v for k, v in latest.items() if k in copies}
+            request = request.model_copy(update={"kept": kept, "suffixes": request.suffixes | kept})
         review = EditionReview(
             **dict(request),
             id=new_ulid(),

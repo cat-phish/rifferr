@@ -18,12 +18,6 @@ export function suggestedSuffixes(verdict: Verdict | null | undefined): Record<s
   return out;
 }
 
-/** The suffixes to send with Keep both: only filled-in ones (EDITION-COMPARE-11). */
-export function filledSuffixes(suffixes: Record<string, string>): Record<string, string> | null {
-  const kept = Object.entries(suffixes).filter(([, v]) => v.trim() !== "");
-  return kept.length === 0 ? null : Object.fromEntries(kept);
-}
-
 /** A duplicate's copy as the import card names it. */
 export function importCopyName(decision: ImportDecision, copy: string): string {
   if (copy === "new") return "New folder";
@@ -225,7 +219,7 @@ export function EditionPanel({
           }),
         )
       }
-      note="A suffix is only proposed: after Keep both, each rename waits in the review queue."
+      note="A suffix is only proposed: after Keep both, each rename waits for review, in the review queue or in the album's Edition review if the workflow has one."
       {...rest}
     />
   );

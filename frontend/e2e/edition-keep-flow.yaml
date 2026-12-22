@@ -1,0 +1,22 @@
+# Workflow for the Keep both e2e test (F-EDITION-RENAMES EDITION-RENAMES-4): the folder
+# duplicates an album already in the library, so the import asks. Keep both's suffixes
+# then fill the run album's Edition review, and the library copy is renamed at the move.
+name: edition-keep-flow
+description: Keep a second copy of an album the library already has.
+vars:
+  inbox:
+    description: Folder with an album to import
+steps:
+  - id: import
+    uses: beets.import
+    with:
+      path: "{{ vars.inbox }}"
+      options: { duplicate_action: ask }
+  - id: editions
+    uses: library.editions
+    with:
+      scope: run
+      move_with: final
+  - id: final
+    uses: library.move
+    apply: review

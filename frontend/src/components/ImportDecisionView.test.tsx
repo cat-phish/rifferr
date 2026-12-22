@@ -412,6 +412,33 @@ test("EDITION_COMPARE_10 panel shows signals, prefilled suffixes, and keep sends
   });
 });
 
+test("EDITION_RENAMES_4 keep sends an emptied suffix box too", async () => {
+  const { calls } = setup(editionDuplicate({}));
+  renderApp("/review?profile=main");
+  const panel = await screen.findByTestId("edition-panel");
+  fireEvent.change(within(panel).getByRole("textbox", { name: /New folder/ }), {
+    target: { value: "" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Keep both" }));
+  await waitFor(() => {
+    expect(bodies(calls, "/api/imports/d1/decision")).toEqual([
+      { action: "keep", candidate_id: null, note: null, suffixes: { new: "", a9: "" } },
+    ]);
+  });
+});
+
+test("EDITION_RENAMES_4 keep without an Edition panel sends no suffixes", async () => {
+  const { calls } = setup({ ...editionDuplicate({}), edition: null });
+  renderApp("/review?profile=main");
+  fireEvent.click(await screen.findByRole("button", { name: "Keep both" }));
+  expect(screen.queryByTestId("edition-panel")).not.toBeInTheDocument();
+  await waitFor(() => {
+    expect(bodies(calls, "/api/imports/d1/decision")).toEqual([
+      { action: "keep", candidate_id: null, note: null },
+    ]);
+  });
+});
+
 test("EDITION_COMPARE_10 unsure verdict, AI answer prefills, Ask AI posts", async () => {
   const d = editionDuplicate({
     sure: false,

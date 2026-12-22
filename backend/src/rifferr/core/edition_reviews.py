@@ -66,6 +66,11 @@ class EditionRequest(BaseModel):
         default=False, description="Titles differ: maybe not two copies of one release"
     )
     move_with: str = Field(description="The later library.move step id (EDITION-RENAMES-6)")
+    kept: dict[str, str] = Field(
+        default_factory=dict[str, str],
+        description="Suffixes Keep both saved per copy; they fill the boxes over the prefill, "
+        "an empty one included (EDITION-RENAMES-4)",
+    )
     rules: str = Field(description="Edition rules file, relative to the profile folder")
 
 
