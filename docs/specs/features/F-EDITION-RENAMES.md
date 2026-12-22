@@ -1,5 +1,5 @@
 # F-EDITION-RENAMES: Edition review during imports and rename on move conflict
-Status: Approved
+Status: Implemented
 Milestone: M5
 
 ## Context
@@ -186,19 +186,19 @@ move-step reference from artist variants, allowing workflows to name their own
 final library move.
 
 ## Tasks
-- [ ] Run-scope matching, lane review and Keep both prefill, including restart,
+- [x] Run-scope matching, lane review and Keep both prefill, including restart,
       multiple copies, no match, possible duplicates and no double suffix
       (EDITION-RENAMES-1 .. -4).
-- [ ] Review card, shared comparison/AI controls, links, decision jobs and title
-      ChangeSets (EDITION-RENAMES-3 .. -5). (-3 and -5 done in PR 6; -4 waits for PR 7.)
+- [x] Review card, shared comparison/AI controls, links, decision jobs and title
+      ChangeSets (EDITION-RENAMES-3 .. -5).
 - [x] Pending title renames, validation, move review warning and individual
       confirmation, conflict/replan and grouped journal/undo (EDITION-RENAMES-6, -7).
-- [ ] Main example workflow, coverage if applicable and workflow validation
+- [x] Main example workflow, coverage if applicable and workflow validation
       (EDITION-RENAMES-8).
 - [x] Conflict-card rename actions, server-side guard and journaled retry semantics
       (EDITION-RENAMES-9 .. -12), including stale/active/outside targets, remaining
       conflicts and undo.
-- [ ] Regenerate step schemas and API types. Playwright: edition review and later
+- [x] Regenerate step schemas and API types. Playwright: edition review and later
       move, plus rename and retry from a move conflict.
-- [ ] Sync amended S-LIBRARY-EDITIONS, F-EDITION-COMPARE, S-LIBRARY-MOVE,
+- [x] Sync amended S-LIBRARY-EDITIONS, F-EDITION-COMPARE, S-LIBRARY-MOVE,
       F-REVIEW-QUEUE and F-SEARCH-LINKS behavior descriptions.

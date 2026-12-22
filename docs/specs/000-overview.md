@@ -83,7 +83,7 @@ A row gets a link once its spec file exists. Build order: [docs/roadmap.md](../r
 | [F-COVER-ADOPT](features/F-COVER-ADOPT.md) | Safe local cover adoption and cover file extensions | 6, 8 | M5 | Implemented |
 | [F-COVER-SIZES](features/F-COVER-SIZES.md) | Resolve real pixel dimensions for cover search candidates | 6 | M5 | Implemented |
 | [F-EDITION-COMPARE](features/F-EDITION-COMPARE.md) | Tell duplicate copies apart and propose album titles | 6, 7, 8 | M5 | Approved |
-| [F-EDITION-RENAMES](features/F-EDITION-RENAMES.md) | Edition review during imports and rename on move conflict | 2a, 3, 8 | M5 | Approved |
+| [F-EDITION-RENAMES](features/F-EDITION-RENAMES.md) | Edition review during imports and rename on move conflict | 2a, 3, 8 | M5 | Implemented |
 | [F-FIELD-SUGGEST](features/F-FIELD-SUGGEST.md) | Value suggestions for text and list tag fields | 4, 8 | M5 | Implemented |
 | [F-GENRE-FETCH](features/F-GENRE-FETCH.md) | Fetch genres for a choice review without AI | 4 | M5 | Draft |
 | [F-IMPORT-EXTRAS](features/F-IMPORT-EXTRAS.md) | Import matches with files the release doesn't list | 2a, 8 | M5 | Implemented |

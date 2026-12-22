@@ -65,6 +65,20 @@ steps:
       # album is in staging (`write-tags`). The profile's beets config needs
       # `import: {copy: no, move: no}`.
       options: { write: no }
+  # A run album the library already has (an exact or loose match) waits in an Edition
+  # review before it moves: give each copy a title suffix such as " (Vinyl)", or keep the
+  # names. Suffixes typed on a duplicate import card with Keep both fill the boxes. The
+  # album's new title applies at once; the library copies are renamed and moved at
+  # `final-move`, where that move asks for its own confirmation (F-EDITION-RENAMES).
+  - id: editions
+    uses: library.editions
+    apply: review
+    with:
+      scope: run
+      match: loose
+      move_with: final-move
+      # unsure: ask the AI only when the rules can't tell the copies apart.
+      ai: unsure
   # Move each imported album out of `incoming` into staging at once, with every other
   # file in its folder (`artifacts` defaults to all of them), so .nfo, .m3u, rip logs,
   # cue sheets and scans all travel with the album. Same mount, so the move is a rename.

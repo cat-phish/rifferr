@@ -250,7 +250,7 @@ frontend, Docker image with PUID/PGID).
   suggestions in tag editors.
 - [x] F-ALBUM-EDIT: Implemented 2026-12-21 (B-258, depends on F-FIELD-SUGGEST): edit
   several album or track fields together, with a single bulk-edit run when needed.
-- [ ] F-EDITION-RENAMES: Approved 2026-12-20 (B-227, B-225): edition review before
+- [x] F-EDITION-RENAMES: Implemented 2026-12-22 (B-227, B-225): edition review before
   staging, pending library title renames at final move, and rename-and-retry on
   move conflicts.
 

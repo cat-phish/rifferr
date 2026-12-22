@@ -25,6 +25,11 @@ ai:
       base_url: https://api.openai.com/v1
       model: gpt-4.1-mini            # change to your model
       api_key: openai_key          # a name from `secrets`, never the key itself
+# Edition rules (F-EDITION-COMPARE): duplicate import cards and the `editions` step in
+# main.yaml tell copies apart with them. Copy examples/rules/editions.yaml and
+# editions-guidance.md into this profile's rules/ folder.
+editions:
+  rules: rules/editions.yaml
 choices:
   # Review cards: only albums matching this beets query join a "Group by albumartist"
   # card. Split, Collaboration, Soundtrack and Compilation albums share one album artist
