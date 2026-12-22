@@ -121,3 +121,9 @@ Pending testing promotion.
 Pending testing promotion.
 
 - [ ] Tag suggestions (F-FIELD-SUGGEST). In a temporary profile, add a choice rule label for a text or list field that already has library values. Type part of a value in the Library grid, an editable review gate and Custom on single and grouped choice cards. Check that labels appear first, repeated values appear once, and free text still works. Pick a suggestion, then cancel the edit or leave the card undecided. Verify the tags and rules are unchanged. Switch profiles and check that only the new profile's values appear. (43beb38, 2026-12-21)
+
+## 2026-12-21 — dev 79423ea
+
+Pending testing promotion.
+
+- [ ] In Library → Browse, tick two albums and open Edit…. Change two fields, remove a third and switch field lists. Check that edits survive, shared lists have separate entries and untouched mixed fields stay unchanged. Apply once and undo. Repeat with Move files to match in a temporary profile. Accept one review per album, check each folder moves once and undo the run. In Items, select all matching tracks across pages and verify a single run proposes changes only to matching tracks. (79423ea, 2026-12-21)
