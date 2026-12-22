@@ -43,7 +43,10 @@ Approved by the author on 2026-12-20.
   MUST save the supplied suffixes with the imported album for prefilling its Edition
   review. Even an explicitly empty stored suffix is preserved. In this case it MUST
   omit EDITION-COMPARE-11's separate proposals. Without that later step, Keep both
-  and its rename proposals behave as EDITION-COMPARE-11 today.
+  and its rename proposals behave as EDITION-COMPARE-11 today. (Amended 2026-12-22: only
+  suffixes that differ from the card's own suggestion are saved, that is boxes the person
+  typed in or cleared. An untouched suggestion is not saved, so the review's verdict,
+  Compare again and Ask AI fill that copy's box.)
 - EDITION-RENAMES-5: The card MUST offer Apply renames, Keep names and Fail album.
   Apply renames accepts the non-empty suffixes, with a suffix already at the end
   of a title producing no further change. Empty suffix boxes leave those copies

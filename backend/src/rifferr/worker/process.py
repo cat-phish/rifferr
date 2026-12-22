@@ -786,7 +786,14 @@ class Worker:
         if action == "keep" and album is not None and isinstance(suffixes, dict):
             given = {str(k): str(v) for k, v in suffixes.items()}
             if editions.review_follows(self.db, decision):  # EDITION-RENAMES-4: it asks later
-                decision.suffixes = {album.id if k == "new" else k: v for k, v in given.items()}
+                # Only boxes the person changed: an untouched suggestion is left to the
+                # review's own verdict, so Compare again and Ask AI can still fill it.
+                card = editions.card_suffixes(decision.edition)
+                decision.suffixes = {
+                    album.id if k == "new" else k: v
+                    for k, v in given.items()
+                    if v != card.get(k, "")
+                }
             else:
                 propose = given
         self._resolve_import(

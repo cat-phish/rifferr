@@ -126,6 +126,15 @@ def gather(
     return rules, copies
 
 
+def card_suffixes(edition: EditionVerdict | None) -> dict[str, str]:
+    """The suffix boxes a duplicate card shows before anyone types: the rules', then any
+    AI answer's (as ``suggestedSuffixes`` in EditionPanel.tsx)."""
+    if edition is None:
+        return {}
+    out = {c.copy_id: c.suffix or "" for c in edition.copies}
+    return out | {a.copy_id: a.suffix or "" for a in edition.ai or []}
+
+
 def review_follows(db: AppDB, decision: ImportDecision) -> bool:
     """Whether the run's stored workflow has a run-scoped ``library.editions`` step after
     the decision's import step (EDITION-RENAMES-4). The workflow file on disk doesn't count:

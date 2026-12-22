@@ -113,13 +113,13 @@ async def h(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Ke
 async def test_EDITION_RENAMES_4_keep_both_saves_suffixes_for_the_later_review(
     h: KeepHarness,
 ) -> None:
-    new, old = await h.kept(FLOW, {"new": " (Vinyl)", "old": " (CD)"})
-    assert h.decision().suffixes == {new: " (Vinyl)", old: " (CD)"}  # "new" is now the album
+    new, old = await h.kept(FLOW, {"new": " (LP)", "old": " (CD)"})
+    assert h.decision().suffixes == {new: " (LP)", old: " (CD)"}  # "new" is now the album
     assert h.proposed() == []  # no separate rename proposals
     review = await h.edition_review()
     assert review.album_id == new
-    assert review.suffixes == {new: " (Vinyl)", old: " (CD)"}
-    assert review.kept == {new: " (Vinyl)", old: " (CD)"}
+    assert review.suffixes == {new: " (LP)", old: " (CD)"}
+    assert review.kept == {new: " (LP)", old: " (CD)"}
     assert sorted(h.album_names()) == ["D", "D"]  # nothing renamed before the review
     other = AppDB(h.tmp_path / "app.db")  # a restarted server reads the saved suffixes
     assert AppImportDecisions(other).get(h.decision().id).suffixes == review.kept  # type: ignore[union-attr]
@@ -132,6 +132,15 @@ async def test_EDITION_RENAMES_4_empty_saved_suffix_wins_over_the_prefill(h: Kee
     assert prefill(review.verdict)[new] != ""  # the rules would suggest one
     assert review.suffixes[new] == ""
     assert review.suffixes[old] == prefill(review.verdict)[old]  # an unsaved copy keeps it
+
+
+async def test_EDITION_RENAMES_4_an_untouched_suggestion_is_not_saved(h: KeepHarness) -> None:
+    # The card suggested " (Vinyl)" for the new folder; Keep both sends it back unchanged.
+    new, old = await h.kept(FLOW, {"new": " (Vinyl)", "old": " (CD)"})
+    assert h.decision().suffixes == {old: " (CD)"}  # only the box the person typed in
+    review = await h.edition_review()
+    assert review.kept == {old: " (CD)"}
+    assert review.suffixes[new] == prefill(review.verdict)[new]  # the review's verdict fills it
 
 
 async def test_EDITION_RENAMES_4_no_suffixes_leaves_the_prefill(h: KeepHarness) -> None:
@@ -158,9 +167,9 @@ async def test_EDITION_RENAMES_4_uses_the_runs_stored_workflow(h: KeepHarness) -
     workflows = h.worker.profile.root / "workflows"
     workflows.mkdir(parents=True, exist_ok=True)
     (workflows / "t.yaml").write_text(wf(IMPORT, AFTER))
-    new, _ = await h.kept(FLOW, {"new": " (Vinyl)"})
+    new, _ = await h.kept(FLOW, {"new": " (LP)"})
     assert h.proposed() == []
-    assert (await h.edition_review()).suffixes[new] == " (Vinyl)"
+    assert (await h.edition_review()).suffixes[new] == " (LP)"
 
 
 # A library-scope step can't follow an import in one workflow (validation refuses it).

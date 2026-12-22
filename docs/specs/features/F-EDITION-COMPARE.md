@@ -108,7 +108,7 @@ live in a rules file. The engine only knows the generic condition kinds below.
   `remove` and `merge` MUST reject them as a bad request (400, as the API answers every
   invalid decision body). (Amended 2026-12-22: when the run's stored workflow has a
   `library.editions` step with `scope: run` after the import step, Keep both instead saves
-  every suffix with the imported album, an empty one included, and proposes no ChangeSets.
+  the suffixes the person changed with the imported album, an emptied one included, and proposes no ChangeSets.
   They fill that album's Edition review; see EDITION-RENAMES-4.)
 - EDITION-COMPARE-12: Renaming an existing album changes its tags only. Its folder moves when
   a workflow's `library.move` step runs or by the Library hub's move action, as for any tag
