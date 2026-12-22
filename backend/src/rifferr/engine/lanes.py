@@ -17,7 +17,7 @@ LaneState = Literal[
     "active", "waiting", "done", "skipped", "failed", "rejected", "gone", "cancelled"
 ]
 HoldKind = Literal[
-    "changeset", "gate", "import", "cleanup", "cover", "move", "prune", "choice", "batch"
+    "changeset", "gate", "import", "cleanup", "cover", "move", "prune", "choice", "batch", "edition"
 ]
 
 FINAL_LANE_STATES: Final = frozenset({"done", "skipped", "failed", "rejected", "gone", "cancelled"})

@@ -105,7 +105,7 @@ def _check_in_place(
     """F-IN-PLACE IN-PLACE-5, -7: one selecting step, no import, not in a called
     workflow, and started by hand only."""
     infos = [(i, step, registry.get(step.uses)) for i, step in enumerate(wf.steps)]
-    selecting = [(i, s) for i, s, info in infos if info is not None and info.selects]
+    selecting = [(i, s) for i, s, info in infos if info and info.selects and info.selects(s.with_)]
     if not selecting:
         return []
     errors: list[ValidationError] = []
@@ -197,6 +197,7 @@ def _check_steps(
                     "key",
                 )
             )
+        errors += _check_later_steps(wf, i, info.later_steps, d)
         if caps is not None:
             for cap in caps.missing(info.requires):
                 errors.append(
@@ -206,6 +207,25 @@ def _check_steps(
                         "which this profile's backend doesn't offer",
                     )
                 )
+    return errors
+
+
+def _check_later_steps(
+    wf: Workflow, i: int, refs: Mapping[str, str], d: RoundTripDoc
+) -> list[ValidationError]:
+    """Each ``with:`` key in ``refs`` names a later step of its type (EDITION-RENAMES-6)."""
+    errors: list[ValidationError] = []
+    for key, uses in refs.items():
+        target = wf.steps[i].with_.get(key)
+        if target is None:
+            continue
+        later = [s for s in wf.steps[i + 1 :] if s.id == target]
+        if not later or later[0].uses != uses:
+            errors.append(
+                d.error(
+                    ("steps", i, "with", key), f"{key}: no '{uses}' step {target!r} after this step"
+                )
+            )
     return errors
 
 

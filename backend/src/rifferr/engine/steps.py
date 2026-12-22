@@ -34,6 +34,7 @@ from rifferr.core.choices import (
     RememberSettings,
 )
 from rifferr.core.covers import CoverQuery, RankedCandidate
+from rifferr.core.edition_reviews import EditionRequest
 from rifferr.core.files import BusyFolder, CleanupChoice, CleanupEntry, CleanupOptions
 from rifferr.core.imports import ImportQuestion, TimeoutAction
 from rifferr.core.moves import MovePlan, MoveRenameOffer, MoveSettings
@@ -309,6 +310,8 @@ RequestChoice = Callable[[ChoiceRequest], str]
 
 #: The engine's side of ``ctx.request_move_conflict``: plan, settings, offer -> conflict id.
 RequestMoveConflict = Callable[[MovePlan, MoveSettings, MoveRenameOffer | None], str]
+#: The engine's side of ``ctx.request_edition``: request -> review id.
+RequestEdition = Callable[[EditionRequest], str]
 
 
 #: The engine's side of ``ctx.request_cleanup``: request -> decision id.
@@ -382,6 +385,10 @@ def _no_move_conflict(plan: MovePlan, settings: MoveSettings, _: MoveRenameOffer
     raise StepFailure("this run can't leave move conflicts")
 
 
+def _no_edition(request: EditionRequest) -> str:
+    raise StepFailure("this run can't leave edition reviews")
+
+
 def _no_hold_pass(kind: str, ref: str, label: str) -> None:
     raise RuntimeError("this context can't hold passes")
 
@@ -433,6 +440,7 @@ class StepContext:
         request_cover: RequestCover | None = None,
         request_choice: RequestChoice | None = None,
         request_move_conflict: RequestMoveConflict | None = None,
+        request_edition: RequestEdition | None = None,
         run_input: str = "",
         request_prune: RequestPrune | None = None,
         removals: RemovalJournal | None = None,
@@ -494,6 +502,7 @@ class StepContext:
         self._request_cover = request_cover or _no_cover
         self._request_choice = request_choice or _no_choice
         self._request_move_conflict = request_move_conflict or _no_move_conflict
+        self._request_edition = request_edition or _no_edition
         self._request_prune = request_prune or _no_prune
         self.removals: RemovalJournal = removals or InMemoryRemovals()
         """Where album removals are recorded before and after (LIBRARY-PRUNE-4)."""
@@ -766,6 +775,10 @@ class StepContext:
         (``offer``), or failed (LIBRARY-MOVE-5a, EDITION-RENAMES-9). Returns the conflict id."""
         return self._request_move_conflict(plan, settings, offer)
 
+    def request_edition(self, request: EditionRequest) -> str:
+        """Hold the album's lane for an Edition review (EDITION-RENAMES-2). Returns its id."""
+        return self._request_edition(request)
+
     async def notify(
         self, notification: Notification, targets: list[str] | None = None
     ) -> list[SendResult]:
@@ -787,6 +800,12 @@ def retries_by_album(step_type: object) -> bool:
 def is_run_level(step_type: object, with_: Mapping[str, Any]) -> bool:
     """Whether a step runs before any lane exists (``run_level``, LANES-6)."""
     flag = getattr(step_type, "run_level", False)
+    return bool(flag(with_)) if callable(flag) else bool(flag)
+
+
+def is_selecting(step_type: object, with_: Mapping[str, Any]) -> bool:
+    """Whether a step picks library albums as the run's lanes (``selects``, F-IN-PLACE)."""
+    flag = getattr(step_type, "selects", False)
     return bool(flag(with_)) if callable(flag) else bool(flag)
 
 
@@ -827,7 +846,8 @@ class StepTypeRegistry:
             requires=t.requires,
             force_review=bool(getattr(t, "force_review", False)),
             accepts_when=bool(getattr(t, "accepts_when", True)),
-            selects=bool(getattr(t, "selects", False)),
+            selects=lambda with_, t=t: is_selecting(t, with_),
+            later_steps=dict(getattr(t, "later_steps", {})),
             auto_problem=getattr(t, "auto_problem", None),
             batchable=lambda with_, t=t: is_batchable(t, with_),
         )

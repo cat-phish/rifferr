@@ -42,6 +42,7 @@ from rifferr.core.workflow import (
 from rifferr.core.workflow.yamldoc import YamlSyntaxError
 from rifferr.core.workflow.yamldoc import parse as parse_yaml
 from rifferr.engine.policy import may_wait
+from rifferr.engine.steps import is_selecting
 from rifferr.profile_store import (
     WORKFLOWS_DIR,
     atomic_write,
@@ -283,7 +284,7 @@ async def get_workflow(name: str, profile: Annotated[str, Query()], state: State
 
 
 def _select_query(step: StepSpec, step_type: object) -> str | None:
-    if not getattr(step_type, "selects", False):
+    if not is_selecting(step_type, step.with_):
         return None
     query = step.with_.get("query", "")
     return query if isinstance(query, str) else None

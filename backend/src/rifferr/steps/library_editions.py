@@ -1,21 +1,27 @@
 """The ``library.editions`` step (S-LIBRARY-EDITIONS): tell duplicate copies already in the
 library apart and propose album-title suffixes for review.
 
-A ``selects`` step, like ``library.select``: it finds the library's duplicate groups with
-the backend's ``find_duplicates`` (LIBRARY-EDITIONS-1, -7), compares each group by the
-rules (F-EDITION-COMPARE), proposes one rename per copy that gets a suffix, and picks the
-albums it proposed on as the run's lanes, so they wait for the review.
+In library scope (the default) it is a ``selects`` step, like ``library.select``: it finds
+the library's duplicate groups with the backend's ``find_duplicates`` (LIBRARY-EDITIONS-1,
+-7), compares each group by the rules (F-EDITION-COMPARE), proposes one rename per copy
+that gets a suffix, and picks the albums it proposed on as the run's lanes, so they wait
+for the review.
+
+In run scope (F-EDITION-RENAMES EDITION-RENAMES-1, -2) it works on the run's own albums:
+each one with another copy in the library gets an Edition review that holds its lane.
 """
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Mapping
-from typing import Any, Literal, cast
+from typing import Any, ClassVar, Literal, Self, cast
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from rifferr.backends.base import BackendCapabilities
 from rifferr.core.changeset import ChangeSetAI, ChangeSetProposal
+from rifferr.core.edition_reviews import EditionRequest
 from rifferr.core.editions import (
     EDITION_TASK,
     NO_SIGNAL,
@@ -58,9 +64,36 @@ class EditionsParams(BaseModel):
         "punctuation, ignored endings or extra words, or one release group",
     )
     limit: int = Field(default=200, ge=1, le=5000, description="Groups at most")
+    scope: Literal["library", "run"] = Field(
+        default="library",
+        description="library: the library's duplicate groups; run: each album of this run "
+        "with another copy in the library gets an Edition review (EDITION-RENAMES-1)",
+    )
+    move_with: str | None = Field(
+        default=None,
+        description="run scope: the id of a later library.move step, where the library "
+        "copies' new titles and folders are applied (EDITION-RENAMES-6)",
+    )
+
+    @model_validator(mode="after")
+    def _scoped(self) -> Self:
+        if self.scope == "run" and not self.move_with:
+            raise ValueError("scope: run needs move_with: a later library.move step id")
+        if self.scope == "library" and self.move_with is not None:
+            raise ValueError("move_with goes with scope: run")
+        return self
+
+
+def _library_scope(raw: Mapping[str, Any]) -> bool:
+    """Library scope picks the run's albums itself; run scope works on the run's own."""
+    return raw.get("scope", "library") != "run"
 
 
 def _auto_problem(raw: Mapping[str, Any]) -> str | None:
+    if not _library_scope(raw):
+        return (
+            "library.editions with scope: run always asks in an Edition review; use apply: review"
+        )
     if raw.get("ai", "off") != "off":
         return (
             "library.editions with ai asks a model, so its renames wait for review; "
@@ -86,8 +119,9 @@ class LibraryEditionsStep:
     name = "library.editions"
     params_model = EditionsParams
     requires = BackendCapabilities(query=True)
-    run_level = True
-    selects = True
+    run_level = staticmethod(_library_scope)
+    selects = staticmethod(_library_scope)
+    later_steps: ClassVar[Mapping[str, str]] = {"move_with": "library.move"}  # EDITION-RENAMES-6
     accepts_when = False
     waits = "apply"  # may put items in the review queue (UI-REFRESH-13)
     auto_problem = staticmethod(_auto_problem)
@@ -96,6 +130,8 @@ class LibraryEditionsStep:
         params = ctx.params
         assert isinstance(params, EditionsParams)
         rules = self._rules(ctx, params)
+        if params.scope == "run":
+            return await self._run_scope(ctx, params, rules)
         groups = ctx.backend.find_duplicates(
             by="loose" if params.match == "loose" else "album",
             query=params.query,
@@ -130,6 +166,76 @@ class LibraryEditionsStep:
             f"{counts['warnings']} warning(s)"
         )
         return StepResult(outputs=cast(dict[str, Any], counts), selected=selected)
+
+    async def _run_scope(
+        self, ctx: StepContext, params: EditionsParams, rules: EditionRules
+    ) -> StepResult:
+        """EDITION-RENAMES-1, -2: every run album with another library copy in its group
+        gets an Edition review, sure or not; the others pass. ``query`` and ``limit`` are
+        library-scope settings and don't narrow this check."""
+        # shortcut: groups the whole library, then keeps the run's albums' groups; add a
+        # backend filter by album id if large libraries make this pass slow.
+        groups = ctx.backend.find_duplicates(
+            by="loose" if params.match == "loose" else "album", limit=sys.maxsize, loose=rules.loose
+        )
+        counts = {"reviews": 0, "passed": 0, "warnings": 0}
+        for album in ctx.albums():
+            if ctx.cancelled:
+                ctx.log("cancelled", stream="error")
+                break
+            others = {
+                e.album_id
+                for g in groups
+                if any(e.album_id == album.id for e in g.entries)
+                for e in g.entries
+            } - {album.id}
+            try:
+                found = ctx.library_albums(sorted(others, key=_id_order))
+                if not found:
+                    counts["passed"] += 1
+                    ctx.log(f"{label(album)}: no other copy in the library", target=album.id)
+                    continue
+                await self._review(ctx, params, rules, [album, *found], counts)
+            except Exception as exc:  # one album's trouble is a warning (LIBRARY-EDITIONS-6)
+                counts["warnings"] += 1
+                ctx.log(f"{label(album)}: {type(exc).__name__}: {exc}", "error", album.id)
+        ctx.log(
+            f"{counts['reviews']} Edition review(s), {counts['passed']} album(s) with no "
+            f"other copy, {counts['warnings']} warning(s)"
+        )
+        return StepResult(outputs=cast(dict[str, Any], counts))
+
+    async def _review(
+        self,
+        ctx: StepContext,
+        params: EditionsParams,
+        rules: EditionRules,
+        albums: list[AlbumSnapshot],
+        counts: dict[str, int],
+    ) -> None:
+        """One Edition review for ``albums[0]``, the run album (EDITION-RENAMES-2, -3)."""
+        album = albums[0]
+        copies = [ctx.backend.edition_facts(a, rules) for a in albums]
+        verdict = compare(copies, rules)
+        if params.ai == "always" or (params.ai == "unsure" and not verdict.sure):
+            verdict = await self._ask_ai(ctx, copies, rules, verdict, label(album), counts)
+        suffixes = {c.copy_id: c.suffix or "" for c in verdict.copies}
+        for answer in verdict.ai or []:
+            if answer.label is not None:  # an AI label replaces the rules' (LIBRARY-EDITIONS-4)
+                suffixes[answer.copy_id] = answer.suffix or ""
+        request = EditionRequest(
+            album_id=album.id,
+            label=label(album),
+            copies=copies,
+            verdict=verdict,
+            suffixes=suffixes,
+            possible_duplicate=not _same_release(albums, rules),
+            move_with=params.move_with or "",
+        )
+        ctx.request_edition(request)
+        counts["reviews"] += 1
+        state = "sure" if verdict.sure else f"unsure ({verdict.reason})"
+        ctx.log(f"{label(album)}: {len(albums) - 1} other copy(ies), {state}", target=album.id)
 
     def _rules(self, ctx: StepContext, params: EditionsParams) -> EditionRules:
         path = params.rules

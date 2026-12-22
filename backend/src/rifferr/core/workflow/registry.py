@@ -7,7 +7,7 @@ exporter use ``StaticStepRegistry``.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from pydantic import BaseModel
@@ -24,8 +24,12 @@ class StepTypeInfo:
     """ChangeSets always wait for review; ``apply: auto`` is invalid (CHANGESET-6)."""
     accepts_when: bool = True
     """False: the step isn't about albums, and ``when:`` is invalid (FILES-CLEANUP-2)."""
-    selects: bool = False
-    """Picks existing library albums as the run's lanes (F-IN-PLACE)."""
+    selects: Callable[[Mapping[str, Any]], bool] | None = None
+    """Given the raw ``with:``, whether the step picks existing library albums as the
+    run's lanes (F-IN-PLACE). None: never."""
+    later_steps: Mapping[str, str] = field(default_factory=dict[str, str])
+    """``with:`` key -> step type: the key names a later step of that type
+    (EDITION-RENAMES-6)."""
     auto_problem: Callable[[Mapping[str, Any]], str | None] | None = None
     """Given the raw ``with:``, why ``apply: auto`` is invalid here, or None
     (S-LIBRARY-EDITIONS LIBRARY-EDITIONS-4: not with AI)."""

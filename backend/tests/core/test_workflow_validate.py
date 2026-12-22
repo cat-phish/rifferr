@@ -210,3 +210,31 @@ def test_COVER_ADOPT_1_valid_filename_globs(names: str) -> None:
     )
     wf, doc = load_workflow(src, "wf.yaml")
     assert validate(wf, step_registry(), doc=doc) == []
+
+
+EDITIONS_RUN = """\
+name: x
+steps:
+  - id: import
+    uses: beets.import
+    with: {{ path: /in }}
+{before}  - id: editions
+    uses: library.editions
+    with: {{ scope: run, move_with: {target} }}
+{after}"""
+MOVE = "  - id: final\n    uses: library.move\n"
+SHELL = "  - id: final\n    uses: shell\n    with: { run: [ls] }\n"
+
+
+def _editions(target: str = "final", before: str = "", after: str = MOVE) -> list[str]:
+    src = EDITIONS_RUN.format(target=target, before=before, after=after)
+    wf, doc = load_workflow(src, "wf.yaml")
+    return [e.message for e in validate(wf, step_registry(), doc=doc)]
+
+
+def test_EDITION_RENAMES_6_move_with_names_a_later_library_move() -> None:
+    assert _editions() == []  # an import workflow: run scope doesn't select albums
+    assert _editions(target="nope") == ["move_with: no 'library.move' step 'nope' after this step"]
+    earlier = _editions(before=MOVE, after="")
+    assert earlier == ["move_with: no 'library.move' step 'final' after this step"]
+    assert _editions(after=SHELL) == ["move_with: no 'library.move' step 'final' after this step"]

@@ -16,7 +16,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path, PurePath
-from typing import Any, Protocol, cast
+from typing import Any, Protocol, cast, get_args
 
 from pydantic import BaseModel, JsonValue
 from pydantic import ValidationError as PydanticValidationError
@@ -36,6 +36,7 @@ from rifferr.core.changeset import (
 )
 from rifferr.core.choices import ChoiceReview, with_ai
 from rifferr.core.covers import CoverReview
+from rifferr.core.edition_reviews import EditionRequest, EditionReview
 from rifferr.core.files import BusyFolder, CleanupDecision
 from rifferr.core.ids import new_ulid
 from rifferr.core.imports import ImportDecision, ImportQuestion
@@ -79,11 +80,13 @@ from rifferr.engine.choices import ChoiceReviewStore, InMemoryChoiceStore
 from rifferr.engine.cleanup import CleanupDecisionStore, InMemoryCleanupStore
 from rifferr.engine.code_args import refuse_run_data_in_code
 from rifferr.engine.covers import CoverReviewStore, InMemoryCoverStore
+from rifferr.engine.editions import EditionReviewStore, InMemoryEditionStore
 from rifferr.engine.events import Event, EventSink
 from rifferr.engine.imports import ImportDecisionStore, InMemoryImportStore
 from rifferr.engine.journal import InMemoryJournal, Journal
 from rifferr.engine.lanes import (
     Hold,
+    HoldKind,
     InMemoryLaneStore,
     Lane,
     LaneState,
@@ -124,6 +127,7 @@ from rifferr.engine.steps import (
     StepResult,
     StepTypeRegistry,
     is_run_level,
+    is_selecting,
 )
 
 DEFAULT_CANCEL_GRACE = 5.0
@@ -234,6 +238,7 @@ class Engine:
         covers: CoverReviewStore | None = None,
         choices: ChoiceReviewStore | None = None,
         moves: MoveConflictStore | None = None,
+        editions: EditionReviewStore | None = None,
         prunes: PruneDecisionStore | None = None,
         removals: RemovalJournal | None = None,
         ai: AIAccess | None = None,
@@ -245,6 +250,7 @@ class Engine:
         self.prunes: PruneDecisionStore = prunes or InMemoryPruneStore()
         self.removals: RemovalJournal = removals or InMemoryRemovals()
         self.moves: MoveConflictStore = moves or InMemoryMoveConflictStore()
+        self.editions: EditionReviewStore = editions or InMemoryEditionStore()
         self.covers: CoverReviewStore = covers or InMemoryCoverStore()
         self.choices: ChoiceReviewStore = choices or InMemoryChoiceStore()
         self.cleanups: CleanupDecisionStore = cleanups or InMemoryCleanupStore()
@@ -376,7 +382,7 @@ class Engine:
             watched,
         )
         self._state[run.id].in_place = any(
-            getattr(self.registry.step_type(s.uses), "selects", False) for s in wf.steps
+            is_selecting(self.registry.step_type(s.uses), s.with_) for s in wf.steps
         )
         self._state[run.id].run_supplied = run_supplied
         self._state[run.id].settings = dict(settings) if settings is not None else None
@@ -670,16 +676,7 @@ class Engine:
     def _hold(
         self, state: RunBook, key: str, kind: str, ref: str, label: str | None = None
     ) -> None:
-        if kind not in (
-            "changeset",
-            "gate",
-            "import",
-            "cleanup",
-            "cover",
-            "move",
-            "prune",
-            "choice",
-        ):
+        if kind not in get_args(HoldKind) or kind == "batch":
             raise ValueError(f"unknown hold kind {kind!r}")
         state.lane_holds.setdefault(key, []).append(Hold(cast(Any, kind), ref))
         if label is not None:
@@ -865,6 +862,23 @@ class Engine:
         self._emit(run, "move.requested", spec.id, redact_data(data, state.redactor))
         return conflict.id
 
+    def _request_edition(self, state: RunBook, spec: StepSpec, request: EditionRequest) -> str:
+        """EDITION-RENAMES-2: store the Edition review and hold only that album's lane."""
+        run = state.run
+        review = EditionReview(
+            **dict(request),
+            id=new_ulid(),
+            profile=run.profile,
+            run_id=run.id,
+            step_id=spec.id,
+            created_at=self.clock.now(),
+        )
+        self.editions.add(review)
+        self._hold(state, review.album_id, "edition", review.id)
+        data: dict[str, JsonValue] = {"review_id": review.id, "album_id": review.album_id}
+        self._emit(run, "edition.requested", spec.id, data | {"label": review.label})
+        return review.id
+
     def rename_lane(self, run_id: str, old: str, new: str) -> None:
         """LANES-14: a ``pending:`` lane becomes its album's lane once it is imported."""
         self.lanes.rename(run_id, old, new)
@@ -989,7 +1003,7 @@ class Engine:
             result is not None
             and result.selected is not None
             and record.status == "succeeded"
-            and getattr(self.registry.step_type(spec.uses), "selects", False)
+            and is_selecting(self.registry.step_type(spec.uses), spec.with_)
         ):
             selected = dict(result.selected)
         failed_albums: set[str] = set()
@@ -1099,6 +1113,7 @@ class Engine:
             request_move_conflict=lambda plan, settings, offer: self._request_move_conflict(
                 state, spec, plan, settings, offer
             ),
+            request_edition=lambda request: self._request_edition(state, spec, request),
             hold_pass=lambda kind, ref, label: self._hold_pass(state, kind, ref, label),
             request_prune=lambda request: self._request_prune(state, spec, request),
             removals=self.removals,
