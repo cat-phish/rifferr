@@ -1097,6 +1097,9 @@ class Engine:
                     move_step_id=move_step_id,
                 )
             ),
+            pending_edition_renames=lambda album, step: self.editions.with_pending_renames(
+                run.profile, album_id=album, move_step_id=step
+            ),
         )
 
     def _selection(self, state: RunBook, spec: StepSpec, pass_lanes: list[Lane]) -> Selection:
@@ -1308,7 +1311,7 @@ class Engine:
             raise StepFailure(f"{plan.album.label()} is not one of this step's targets")
         if plan.conflicts:
             raise StepFailure("; ".join(plan.conflicts))
-        if not plan.files and not (extras and extras.variant_renames):
+        if not plan.files and not (extras and (extras.variant_renames or extras.edition_renames)):
             raise StepFailure(f"{plan.label}: nothing to move")
         step_type = self.registry.step_type(spec.uses)
         cs = file_changeset(
@@ -1333,6 +1336,7 @@ class Engine:
             ],
             rationale=extras.rationale if extras is not None else None,
             variant_renames=extras.variant_renames if extras is not None else (),
+            edition_renames=extras.edition_renames if extras is not None else (),
         )
         if extras is not None and extras.replan is not None:
             cs = cs.model_copy(update={"replan": extras.replan.model_dump(mode="json")})
@@ -1346,6 +1350,7 @@ class Engine:
         emit = self._change_emitter(state, spec.id)
         force_review = bool(getattr(step_type, "force_review", False))
         auto = apply_policy(spec, step_type) == "auto" and not force_review
+        auto = auto and not cs.edition_renames  # EDITION-RENAMES-7: confirmed one by one
         if auto and cs.variant_renames:
             rename_problems = [p for r in cs.variant_renames for p in r.move_problems]
             if rename_problems:

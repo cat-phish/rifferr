@@ -1312,6 +1312,14 @@
             "title": "Created At",
             "type": "string"
           },
+          "edition_renames": {
+            "description": "With library.move: library copies an edition review renamed, retitled and moved before the album's own move when accepted; never auto-applied (EDITION-RENAMES-7). Alone: the rename-only case (LIBRARY-MOVE-20a)",
+            "items": {
+              "$ref": "#/components/schemas/PlannedEditionRename"
+            },
+            "title": "Edition Renames",
+            "type": "array"
+          },
           "files": {
             "description": "File moves or copies (S-LIBRARY-MOVE); accepted or rejected as a whole",
             "items": {
@@ -4927,6 +4935,18 @@
             "title": "Label",
             "type": "string"
           },
+          "move_changeset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The run album's move ChangeSet it went with (undo unit)",
+            "title": "Move Changeset Id"
+          },
           "move_step_id": {
             "description": "The library.move step that executes it",
             "title": "Move Step Id",
@@ -5057,6 +5077,22 @@
           "run_id": {
             "title": "Run Id",
             "type": "string"
+          },
+          "search_albums": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Each copy's album name for searches, filled when served (SEARCH-LINKS-11)",
+            "title": "Search Albums",
+            "type": "object"
+          },
+          "search_link_groups": {
+            "description": "The profile's artist and release link lists, filled when served (EDITION-RENAMES-3, SEARCH-LINKS-6)",
+            "items": {
+              "$ref": "#/components/schemas/SearchLinkGroup"
+            },
+            "title": "Search Link Groups",
+            "type": "array"
           },
           "state": {
             "default": "pending",
@@ -8961,6 +8997,79 @@
           "created_at"
         ],
         "title": "PipelineStart",
+        "type": "object"
+      },
+      "PlannedEditionRename": {
+        "additionalProperties": false,
+        "description": "One library copy's new title and folder, planned against the current library\nwhen the move is proposed, and again when it is accepted.",
+        "properties": {
+          "ai": {
+            "default": false,
+            "description": "The suffix came from the AI's answer",
+            "title": "Ai",
+            "type": "boolean"
+          },
+          "album_id": {
+            "title": "Album Id",
+            "type": "string"
+          },
+          "current": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The copy's title now; None when it is gone",
+            "title": "Current"
+          },
+          "dst_dir": {
+            "default": "",
+            "description": "Its folder after the rename",
+            "title": "Dst Dir",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "new": {
+            "title": "New",
+            "type": "string"
+          },
+          "old": {
+            "description": "The title when the edition review was decided",
+            "title": "Old",
+            "type": "string"
+          },
+          "problems": {
+            "description": "Why accepting the move can't rename this copy now; each names the album",
+            "items": {
+              "type": "string"
+            },
+            "title": "Problems",
+            "type": "array"
+          },
+          "review_id": {
+            "title": "Review Id",
+            "type": "string"
+          },
+          "src_dir": {
+            "default": "",
+            "title": "Src Dir",
+            "type": "string"
+          }
+        },
+        "required": [
+          "review_id",
+          "album_id",
+          "label",
+          "old",
+          "new"
+        ],
+        "title": "PlannedEditionRename",
         "type": "object"
       },
       "PreviewError": {

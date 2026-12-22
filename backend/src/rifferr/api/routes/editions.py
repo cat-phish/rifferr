@@ -12,6 +12,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter
 from pydantic import Field, StringConstraints
 
+from rifferr.api.edition_queue import served
 from rifferr.api.errors import ERROR_RESPONSES, ApiError, not_found
 from rifferr.api.models import JobQueued, _Model  # pyright: ignore[reportPrivateUsage]
 from rifferr.api.state import ServerState, State
@@ -49,7 +50,7 @@ def _review(state: ServerState, review_id: str) -> EditionReview:
 
 @router.get("/editions/{review_id}", response_model=EditionReview, responses=ERROR_RESPONSES)
 async def get_edition(review_id: str, state: State) -> EditionReview:
-    return _review(state, review_id)
+    return served(state, _review(state, review_id))
 
 
 @router.post(

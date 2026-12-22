@@ -14,6 +14,10 @@ class EditionReviewStore(Protocol):
 
     def get(self, review_id: str) -> EditionReview | None: ...
 
+    def with_pending_renames(
+        self, profile: str, *, album_id: str | None = None, move_step_id: str | None = None
+    ) -> list[EditionReview]: ...
+
 
 class InMemoryEditionStore:
     def __init__(self) -> None:
@@ -26,3 +30,16 @@ class InMemoryEditionStore:
 
     def get(self, review_id: str) -> EditionReview | None:
         return self.items.get(review_id)
+
+    def with_pending_renames(
+        self, profile: str, *, album_id: str | None = None, move_step_id: str | None = None
+    ) -> list[EditionReview]:
+        return [
+            r
+            for r in self.items.values()
+            if r.profile == profile
+            and r.state == "applied"
+            and album_id in (None, r.album_id)
+            and move_step_id in (None, r.move_with)
+            and any(x.state == "pending" for x in r.renames)
+        ]

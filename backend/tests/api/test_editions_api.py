@@ -112,3 +112,13 @@ async def test_EDITION_RENAMES_5_mutations_need_json_and_origin(api: Api) -> Non
         "/api/editions/e1/decision", json={"decision": "keep"}, headers={"origin": "http://evil"}
     )
     assert bad_origin.status_code == 403
+
+
+async def test_EDITION_RENAMES_3_served_with_the_profiles_search_links(api: Api) -> None:
+    seed(api.state.db)
+    got = (await api.client.get("/api/editions/e1")).json()
+    assert [g["name"] for g in got["search_link_groups"]] == ["artist", "release"]
+    assert got["search_albums"] == {"a1": "Grace", "a2": "Grace"}
+    items = (await api.client.get("/api/review")).json()
+    (item,) = [i for i in items if i["kind"] == "edition"]
+    assert item["edition_review"]["search_link_groups"] == got["search_link_groups"]

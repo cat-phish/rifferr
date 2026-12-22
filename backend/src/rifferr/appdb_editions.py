@@ -142,12 +142,34 @@ class AppEditionReviews:
             return found
         return [r for r in found if r.move_with == move_step_id]
 
+    def applied(self, run_id: str, album_id: str | None = None) -> list[EditionReview]:
+        """The run's applied reviews (Apply renames), oldest first."""
+        sql, args = (
+            "SELECT body FROM edition_reviews WHERE state = 'applied' AND run_id = ?",
+            [run_id],
+        )
+        if album_id is not None:
+            sql, args = sql + " AND album_id = ?", [*args, album_id]
+        return self._where(sql, list[Any](args))
+
+    def for_move_changeset(self, changeset_id: str) -> list[EditionReview]:
+        """Applied reviews whose library renames ran with the move ``changeset_id``
+        (EDITION-RENAMES-7: undone together with it)."""
+        return self._where(
+            "SELECT body FROM edition_reviews WHERE state = 'applied'"
+            " AND EXISTS (SELECT 1 FROM json_each(body, '$.renames') AS r"
+            " WHERE json_extract(r.value, '$.move_changeset_id') = ?)",
+            [changeset_id],
+        )
+
     def drop_renames(
         self, run_id: str, album_ids: Iterable[str] | None = None, *, steps: set[str] | None = None
     ) -> int:
         """Mark the pending library renames of ``run_id``'s applied reviews ``dropped``:
         for ``album_ids`` only, or reviews whose step is in ``steps`` (a reopen to or
-        before it). The library copies stay untouched (EDITION-RENAMES-6)."""
+        before it). The library copies stay untouched (EDITION-RENAMES-6). A reopen of
+        only the named move (its step in ``steps``, the review's not) puts its applied
+        renames back to ``pending``: the undo reversed them and the move runs them again."""
         wanted = set(album_ids) if album_ids is not None else None
         rows = self._conn.execute(
             "SELECT body FROM edition_reviews WHERE run_id = ? AND state = 'applied'", (run_id,)
@@ -158,6 +180,8 @@ class AppEditionReviews:
             if wanted is not None and review.album_id not in wanted:
                 continue
             if steps is not None and review.step_id not in steps:
+                if review.move_with in steps and self._reset(review):
+                    self.release(review)
                 continue
             pending = [r for r in review.renames if r.state == "pending"]
             for rename in pending:
@@ -166,3 +190,10 @@ class AppEditionReviews:
                 self.release(review)
                 dropped += len(pending)
         return dropped
+
+    @staticmethod
+    def _reset(review: EditionReview) -> bool:
+        ran = [r for r in review.renames if r.applied_ids or r.state == "applied"]
+        for rename in ran:
+            rename.state, rename.applied_ids, rename.move_changeset_id = "pending", [], None
+        return bool(ran)

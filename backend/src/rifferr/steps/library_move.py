@@ -20,7 +20,7 @@ from rifferr.core.moves import ArtifactRule, MoveSettings, PathFormat
 from rifferr.core.workflow.template_fields import TEMPLATE_EXTRA
 from rifferr.engine import StepContext, StepFailure, StepResult
 from rifferr.engine.steps import FileExtras
-from rifferr.steps import move_renames, variant_offers
+from rifferr.steps import edition_moves, move_renames, variant_offers
 from rifferr.steps.variant_offers import under
 
 BEETS_PATHS = (
@@ -159,6 +159,12 @@ class LibraryMoveStep:
             if roots and plan.src_dir and not any(under(plan.src_dir, r) for r in roots):
                 ctx.log(f"{plan.label}: outside the library folder, not moved", target=album)
                 continue
+            editions, edition_renames = ctx.pending_edition_renames(album, ctx.step.id), []
+            if editions:  # EDITION-RENAMES-7: copies leaving the destination move first
+                open_albums = ctx.open_albums() if open_albums is None else open_albums
+                plan, edition_renames = edition_moves.for_move(
+                    ctx.backend, editions, plan, settings, open_albums
+                )
             if plan.conflicts:  # LIBRARY-MOVE-5: never overwrite, never merge
                 conflicts += 1
                 for line in plan.conflicts:
@@ -184,7 +190,11 @@ class LibraryMoveStep:
                     open_albums=open_albums,
                     album_dst_dir=plan.dst_dir,
                 )
-            if not plan.files and not any(r.has_work() for r in planned_renames):
+            if (
+                not plan.files
+                and not edition_renames
+                and not any(r.has_work() for r in planned_renames)
+            ):
                 ctx.log(f"{plan.label}: already in place", target=album)
                 continue
             if plan.files:
@@ -200,7 +210,11 @@ class LibraryMoveStep:
                     plan,
                     params.stamp,
                     params.show,
-                    FileExtras(replan=settings, variant_renames=tuple(planned_renames)),
+                    FileExtras(
+                        replan=settings,
+                        variant_renames=tuple(planned_renames),
+                        edition_renames=tuple(edition_renames),
+                    ),
                 )
             except StepFailure as exc:  # LIBRARY-MOVE-10: this album's lane fails
                 ctx.fail_target(album, str(exc))

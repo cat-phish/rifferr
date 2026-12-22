@@ -29,6 +29,7 @@ from rifferr.core.changeset import (
     FileEffect,
     JournalEntry,
     JournalState,
+    PlannedEditionRename,
     ProposedTargetChange,
     ShowFields,
     Stamp,
@@ -267,7 +268,7 @@ def apply_changeset(
     ``checked``: the caller ran ``backend.check`` on it just now, so it isn't run again
     here (``backend.apply`` still checks; a refusal there also ends ``rejected``).
     """
-    if changeset.files or changeset.variant_renames:  # LIBRARY-MOVE-20a: rename-only too
+    if changeset.files or changeset.library_renames():  # LIBRARY-MOVE-20a: rename-only too
         return _apply_files(
             changeset,
             backend=backend,
@@ -449,9 +450,7 @@ def _apply_files(
         resolved_by = f"move failed: {error}"
     store.set_state(changeset.id, state, resolved_by=resolved_by)
     emit(
-        {"applied": "changeset.applied", "partially_applied": "changeset.applied"}.get(
-            state, f"changeset.{state}"
-        ),
+        "changeset.applied" if state in ("applied", "partially_applied") else f"changeset.{state}",
         {
             "changeset_id": changeset.id,
             "journal_id": settled.id,
@@ -762,11 +761,11 @@ def file_changeset(
     changes: Sequence[FieldChange] = (),
     rationale: str | None = None,
     variant_renames: Sequence[PendingVariantRename] = (),
+    edition_renames: Sequence[PlannedEditionRename] = (),
 ) -> ChangeSet:
     """One album's FileChangeSet (S-LIBRARY-MOVE), with the ``stamp`` change set to
     ``now``'s local date (LIBRARY-MOVE-6b). ``old_stamp`` is the field's current value.
-    ``changes`` are more field changes to the album, applied after the files
-    (COVERS-RESIZE-1)."""
+    ``changes`` are more field changes to the album, applied after the files (COVERS-RESIZE-1)."""
     album_changes = [c for c in changes if c.old != c.new or c.op == "delete"]
     if not plan.files:  # rename-only (LIBRARY-MOVE-20a): nothing moved, so nothing to stamp
         stamp = None
@@ -790,4 +789,5 @@ def file_changeset(
         album=plan.album,
         show=show,
         variant_renames=list(variant_renames),
+        edition_renames=list(edition_renames),
     )

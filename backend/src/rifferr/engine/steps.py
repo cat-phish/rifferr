@@ -34,7 +34,8 @@ from rifferr.core.choices import (
     RememberSettings,
 )
 from rifferr.core.covers import CoverQuery, RankedCandidate
-from rifferr.core.edition_reviews import EditionRequest
+from rifferr.core.edition_renames import PlannedEditionRename
+from rifferr.core.edition_reviews import EditionRequest, EditionReview
 from rifferr.core.files import BusyFolder, CleanupChoice, CleanupEntry, CleanupOptions
 from rifferr.core.imports import ImportQuestion, TimeoutAction
 from rifferr.core.moves import MovePlan, MoveRenameOffer, MoveSettings
@@ -173,6 +174,7 @@ class FileExtras:
     variant_renames: tuple[PendingVariantRename, ...] = ()
     """Pending library renames queued by an earlier artist-variants step on this lane
     (S-LIBRARY-MOVE LIBRARY-MOVE-20)."""
+    edition_renames: tuple[PlannedEditionRename, ...] = ()  # EDITION-RENAMES-7, never auto
 
 
 ProposeFiles = Callable[
@@ -428,8 +430,10 @@ class StepContext:
         pending_variant_renames: (
             Callable[[str | None, str | None, bool], list[ChoiceReview]] | None
         ) = None,
+        pending_edition_renames: Callable[[str, str], list[EditionReview]] = lambda a, s: [],
     ) -> None:
         self.run_id = run_id
+        self.pending_edition_renames = pending_edition_renames  # (album, move step) -> reviews
         self._other_steps = other_steps
         self._pending_variant_renames = pending_variant_renames
         self.workflow = workflow

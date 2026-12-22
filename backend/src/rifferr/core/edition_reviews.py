@@ -15,6 +15,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from rifferr.core.editions import EditionFacts, EditionVerdict
+from rifferr.core.search_links import SearchLinkGroup
 
 EditionReviewState = Literal["pending", "applied", "kept", "failed", "cancelled"]
 EditionDecision = Literal["apply", "keep", "fail"]
@@ -38,6 +39,9 @@ class EditionRename(BaseModel):
     applied_ids: list[str] = Field(
         default_factory=list[str],
         description="ChangeSet ids (title and folder move) created when the move ran it",
+    )
+    move_changeset_id: str | None = Field(
+        default=None, description="The run album's move ChangeSet it went with (undo unit)"
     )
 
 
@@ -80,6 +84,15 @@ class EditionReview(EditionRequest):
         default=None, description="The run album's title ChangeSet an Apply renames made"
     )
     renames: list[EditionRename] = Field(default_factory=list[EditionRename])
+    search_link_groups: list[SearchLinkGroup] = Field(
+        default_factory=list[SearchLinkGroup],
+        description="The profile's artist and release link lists, filled when served "
+        "(EDITION-RENAMES-3, SEARCH-LINKS-6)",
+    )
+    search_albums: dict[str, str] = Field(
+        default_factory=dict[str, str],
+        description="Each copy's album name for searches, filled when served (SEARCH-LINKS-11)",
+    )
 
     def hold_key(self) -> str:
         return self.album_id

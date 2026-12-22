@@ -17,6 +17,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, JsonValue, mo
 
 from rifferr.core.artist_variants import PendingVariantRename
 from rifferr.core.covers import ART_FIELD
+from rifferr.core.edition_renames import PlannedEditionRename
 from rifferr.core.selection import Scope
 from rifferr.core.snapshot import FieldValue
 
@@ -273,9 +274,22 @@ class ChangeSet(BaseModel):
         ),
     )
 
+    edition_renames: list[PlannedEditionRename] = Field(
+        default_factory=list[PlannedEditionRename],
+        description=(
+            "With library.move: library copies an edition review renamed, retitled and "
+            "moved before the album's own move when accepted; never auto-applied "
+            "(EDITION-RENAMES-7). Alone: the rename-only case (LIBRARY-MOVE-20a)"
+        ),
+    )
+
+    def library_renames(self) -> bool:
+        """Whether accepting it also renames other library albums (LIBRARY-MOVE-20)."""
+        return bool(self.variant_renames or self.edition_renames)
+
     @model_validator(mode="after")
     def _not_empty(self) -> Self:
-        if not self.targets and not self.files and not self.variant_renames:
+        if not self.targets and not self.files and not self.library_renames():
             raise ValueError("a ChangeSet needs at least one field change, file or library rename")
         return self
 
