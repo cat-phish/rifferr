@@ -36,7 +36,7 @@ from rifferr.core.choices import (
 from rifferr.core.covers import CoverQuery, RankedCandidate
 from rifferr.core.files import BusyFolder, CleanupChoice, CleanupEntry, CleanupOptions
 from rifferr.core.imports import ImportQuestion, TimeoutAction
-from rifferr.core.moves import MovePlan, MoveSettings
+from rifferr.core.moves import MovePlan, MoveRenameOffer, MoveSettings
 from rifferr.core.notify import Notification, SendResult
 from rifferr.core.profile import ProfileFile, Secret
 from rifferr.core.prune import PruneAlbum
@@ -307,8 +307,8 @@ class ChoiceRequest:
 RequestChoice = Callable[[ChoiceRequest], str]
 
 
-#: The engine's side of ``ctx.request_move_conflict``: plan, settings -> conflict id.
-RequestMoveConflict = Callable[[MovePlan, MoveSettings], str]
+#: The engine's side of ``ctx.request_move_conflict``: plan, settings, offer -> conflict id.
+RequestMoveConflict = Callable[[MovePlan, MoveSettings, MoveRenameOffer | None], str]
 
 
 #: The engine's side of ``ctx.request_cleanup``: request -> decision id.
@@ -378,7 +378,7 @@ def _no_choice(request: ChoiceRequest) -> str:
     raise StepFailure("this run can't leave choice reviews")
 
 
-def _no_move_conflict(plan: MovePlan, settings: MoveSettings) -> str:
+def _no_move_conflict(plan: MovePlan, settings: MoveSettings, _: MoveRenameOffer | None) -> str:
     raise StepFailure("this run can't leave move conflicts")
 
 
@@ -563,10 +563,9 @@ class StepContext:
         return albums
 
     def library_albums(self, album_ids: Sequence[str]) -> list[AlbumSnapshot]:
-        """Library albums by id, which this step may then propose on, as with ``albums()``.
-        For a ``selects`` step that picks albums and proposes on them in one go
-        (S-LIBRARY-EDITIONS): list them in ``StepResult.selected`` too, so their lanes
-        wait for the review."""
+        """Library albums by id, which this step may then propose on, as with ``albums()``. For a
+        ``selects`` step that picks albums and proposes on them in one go (S-LIBRARY-EDITIONS): list
+        them in ``StepResult.selected`` too, so their lanes wait for the review."""
         if not album_ids:
             return []
         albums = self.backend.query(Selection(album_ids=tuple(album_ids)))
@@ -638,11 +637,9 @@ class StepContext:
         self._on_hold(key, kind, ref, label)
 
     def request_import(self, question: ImportQuestion, options: ImportOptions | None = None) -> str:
-        """Leave an album folder for an import decision (F-IMPORT-UI IMPORT-UI-4, -5).
-
-        The engine stores the decision, emits ``import.requested`` and holds a new lane
-        ``pending:<id>`` until the decision is applied. Returns the decision id.
-        """
+        """Leave an album folder for an import decision (F-IMPORT-UI IMPORT-UI-4, -5). The engine
+        stores the decision, emits ``import.requested`` and holds a new lane ``pending:<id>`` until
+        the decision is applied. Returns the decision id."""
         return self._request_import(question, options or ImportOptions())
 
     def busy_folders(self) -> list[BusyFolder]:
@@ -762,10 +759,12 @@ class StepContext:
             {"value": value[:200], "reason": reason, "field": field, "target": target},
         )
 
-    def request_move_conflict(self, plan: MovePlan, settings: MoveSettings) -> str:
-        """Leave a conflicted album in the review queue; only its lane waits until it is
-        retried or failed (S-LIBRARY-MOVE LIBRARY-MOVE-5a). Returns the conflict id."""
-        return self._request_move_conflict(plan, settings)
+    def request_move_conflict(
+        self, plan: MovePlan, settings: MoveSettings, offer: MoveRenameOffer | None = None
+    ) -> str:
+        """Leave a conflicted album in the review queue until it is retried, maybe after a rename
+        (``offer``), or failed (LIBRARY-MOVE-5a, EDITION-RENAMES-9). Returns the conflict id."""
+        return self._request_move_conflict(plan, settings, offer)
 
     async def notify(
         self, notification: Notification, targets: list[str] | None = None

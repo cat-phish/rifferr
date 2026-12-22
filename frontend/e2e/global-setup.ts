@@ -47,6 +47,8 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     ai: join(root, "ai-inbox"),
     moves: join(root, "moves-inbox"),
     moved: join(root, "moved-library"),
+    conflicts: join(root, "conflicts-inbox"),
+    conflicted: join(root, "conflicts-library"),
     variants: join(root, "variants-inbox"),
     scope: join(root, "scope-inbox"),
     audio: join(root, "audio-inbox"),
@@ -414,6 +416,14 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     },
   );
   writeFileSync(join(dirs.moves, "Move Sessions", "rip.log"), "log");
+  // Copies of one album that all want the same library folder (F-EDITION-RENAMES).
+  const conflictFlow = join(dirs.config, "profiles", "main", "workflows", "conflict-flow.yaml");
+  cpSync(join(here, "conflict-flow.yaml"), conflictFlow);
+  for (const copy of ["One", "Two", "Three", "Four"]) {
+    cpSync(join(backend, "tests", "fixtures", "audio", "album-flac"), join(dirs.conflicts, copy), {
+      recursive: true,
+    });
+  }
   // A workflow that calls another one (S-SUBWORKFLOW).
   for (const name of ["call-flow.yaml", "call-shared.yaml"]) {
     cpSync(join(here, name), join(dirs.config, "profiles", "main", "workflows", name));
@@ -443,6 +453,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     ),
   );
   rifferr("trust", dashboardFlow, "--yes");
+  rifferr("trust", conflictFlow, "--yes");
 
   const server: ChildProcess = spawn(
     uv,
@@ -472,6 +483,8 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   process.env.RIFFERR_E2E_AI_INBOX = dirs.ai;
   process.env.RIFFERR_E2E_MOVES_INBOX = dirs.moves;
   process.env.RIFFERR_E2E_MOVED_LIBRARY = dirs.moved;
+  process.env.RIFFERR_E2E_CONFLICTS_INBOX = dirs.conflicts;
+  process.env.RIFFERR_E2E_CONFLICTS_LIBRARY = dirs.conflicted;
   process.env.RIFFERR_E2E_VARIANTS_INBOX = dirs.variants;
   process.env.RIFFERR_E2E_SCOPE_INBOX = dirs.scope;
   process.env.RIFFERR_E2E_BATCH_INBOX = dirs.batch;

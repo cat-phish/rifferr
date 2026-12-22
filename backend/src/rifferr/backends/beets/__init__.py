@@ -754,8 +754,7 @@ class BeetsBackend:
                 with lib.transaction() as tx:
                     rows = tx.query(f"SELECT path FROM items WHERE path IN ({marks})", chunk)
                 for row in rows:
-                    value = row[0]
-                    raw = value if isinstance(value, bytes) else os.fsencode(str(value))
+                    raw = os.fsencode(row[0])  # bytes as stored, or str
                     if raw in wanted:
                         found.add(wanted[raw])
             # SEC-06: stored paths aren't resolved; match the rest by real path (a linked
@@ -768,10 +767,9 @@ class BeetsBackend:
                 with lib.transaction() as tx:
                     rows = tx.query("SELECT path FROM items UNION SELECT artpath FROM albums")
                 for row in rows:
-                    value = row[0]
-                    if not value:
+                    raw = os.fsencode(row[0] or b"")
+                    if not raw:
                         continue
-                    raw = value if isinstance(value, bytes) else os.fsencode(str(value))
                     cands = by_name.get(os.path.basename(raw))
                     if not cands:
                         continue
@@ -782,8 +780,11 @@ class BeetsBackend:
         return found
 
     def library_dirs(self) -> list[Path]:
-        _, directory = config.library_paths()
-        return [directory.expanduser().resolve()]
+        return [config.library_paths()[1].expanduser().resolve()]
+
+    def albums_in(self, folder: str) -> list[str]:
+        with self.library() as lib:
+            return library_moves.albums_in(lib, folder)
 
     def importable(self, paths: Sequence[Path]) -> set[Path]:
         """As beets' importer decides (``read_item``): files ``mediafile`` recognizes as

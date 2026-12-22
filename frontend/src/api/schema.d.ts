@@ -733,8 +733,8 @@ export interface paths {
         put?: never;
         /**
          * Decide Move
-         * @description ``retry`` queues the worker job that plans the album again and, when nothing
-         *     conflicts any more, moves it at once; ``fail`` fails the album's lane.
+         * @description ``retry`` queues the worker job that renames an offered album first (``rename``) and
+         *     plans the album again; ``fail`` fails the album's lane. Decided ones: 409 (claim).
          */
         post: operations["decide_move_api_move_conflicts__conflict_id__decision_post"];
         delete?: never;
@@ -5515,6 +5515,21 @@ export interface components {
             title: string;
         };
         /**
+         * MoveBlocker
+         * @description The library album whose folder is in the way (EDITION-RENAMES-9).
+         */
+        MoveBlocker: {
+            /**
+             * Album
+             * @description Its current album title
+             */
+            album: string;
+            /** Album Id */
+            album_id: string;
+            /** Label */
+            label: string;
+        };
+        /**
          * MoveConflict
          * @description An album that can't move yet, waiting in the review queue (LIBRARY-MOVE-5a).
          */
@@ -5554,6 +5569,8 @@ export interface components {
             label: string;
             /** Profile */
             profile: string;
+            /** @description Rename-and-retry actions; none on older conflicts */
+            rename?: components["schemas"]["MoveRenameOffer"] | null;
             /** Run Id */
             run_id: string;
             settings: components["schemas"]["MoveSettings"];
@@ -5581,7 +5598,8 @@ export interface components {
         };
         /**
          * MoveDecisionBody
-         * @description Answer a move conflict (LIBRARY-MOVE-5a): plan it again, or fail its lane.
+         * @description Answer a move conflict (LIBRARY-MOVE-5a): plan it again, maybe after renaming an
+         *     album (EDITION-RENAMES-10), or fail its lane.
          */
         MoveDecisionBody: {
             /**
@@ -5589,6 +5607,38 @@ export interface components {
              * @enum {string}
              */
             decision: "retry" | "fail";
+            rename?: components["schemas"]["MoveRename"] | null;
+        };
+        /**
+         * MoveRename
+         * @description A new album title sent with a retry (F-EDITION-RENAMES EDITION-RENAMES-10).
+         */
+        MoveRename: {
+            /**
+             * Album
+             * @description The new album title
+             */
+            album: string;
+            /** Album Id */
+            album_id: string;
+        };
+        /**
+         * MoveRenameOffer
+         * @description What the conflict card can rename before retrying (EDITION-RENAMES-9): the run
+         *     album's current title, and the album in the way or why it can't be renamed.
+         */
+        MoveRenameOffer: {
+            /**
+             * Album
+             * @description The run album's current title
+             */
+            album: string;
+            blocker?: components["schemas"]["MoveBlocker"] | null;
+            /**
+             * Blocker Reason
+             * @description Why the album in the way can't be renamed here
+             */
+            blocker_reason?: string | null;
         };
         /**
          * MoveSettings

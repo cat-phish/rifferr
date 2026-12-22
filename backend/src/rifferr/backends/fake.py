@@ -1161,6 +1161,10 @@ class FakeBackend:
         self._need("files")
         return list(self.music_dirs)
 
+    def albums_in(self, folder: str) -> list[str]:
+        root = posixpath.join(posixpath.normpath(folder), "")
+        return [a.id for a in self._albums if any(i.path.startswith(root) for i in a.items)]
+
     def importable(self, paths: Sequence[Path]) -> set[Path]:
         self._need("files")
         return {p for p in paths if p.suffix.lower() in self.importable_suffixes}

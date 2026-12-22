@@ -28,7 +28,7 @@ from rifferr.core.imports import (
     ImportAction,
     ImportDecision,
 )
-from rifferr.core.moves import MoveChoice, MoveConflict
+from rifferr.core.moves import MoveConflict, MoveDecision
 from rifferr.core.profile import GridColumns, LetterBar, LibraryCommand, SavedQuery
 from rifferr.core.prune import PruneChoice, PruneDecision
 from rifferr.core.review import HeldEdit, ReviewGate
@@ -968,10 +968,9 @@ class CoverProvidersBody(_Model):
     profile_hash: str
 
 
-class MoveDecisionBody(_Model):
-    """Answer a move conflict (LIBRARY-MOVE-5a): plan it again, or fail its lane."""
-
-    decision: MoveChoice
+class MoveDecisionBody(MoveDecision):
+    """Answer a move conflict (LIBRARY-MOVE-5a): plan it again, maybe after renaming an
+    album (EDITION-RENAMES-10), or fail its lane."""
 
 
 class MoveDecided(_Model):

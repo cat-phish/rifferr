@@ -228,9 +228,8 @@ class LibraryBackend(Protocol):
     capabilities: BackendCapabilities
 
     def session(self) -> AbstractContextManager[None]:
-        """Calls inside share one open library handle, for one step run, preview or move
-        plan (S-BEETS-IMPORT BEETS-IMPORT-14b). Re-entrant; a no-op where nothing is
-        opened per call."""
+        """Calls inside share one open library handle, for one step run, preview or move plan
+        (S-BEETS-IMPORT BEETS-IMPORT-14b). Re-entrant; a no-op where nothing is opened per call."""
         ...
 
     def query(self, selection: Selection) -> list[AlbumSnapshot]: ...
@@ -329,10 +328,9 @@ class LibraryBackend(Protocol):
     def album_facts(
         self, album: AlbumSnapshot, only: Collection[str] | None = None
     ) -> dict[str, FieldValue]:
-        """Computed facts of ``album`` from its (working) values (C-ALBUM-FACTS): the
-        built-in ones and the backend's named item counts, all integers. With ``only``
-        (fact names, ``core.facts.referenced``) a backend may leave out costly facts not
-        in it."""
+        """Computed facts of ``album`` from its (working) values (C-ALBUM-FACTS): the built-in ones
+        and the backend's named item counts, all integers. With ``only`` (fact names,
+        ``core.facts.referenced``) a backend may leave out costly facts not in it."""
         ...
 
     def album_fact_queries(self) -> Mapping[str, str]:
@@ -384,9 +382,9 @@ class LibraryBackend(Protocol):
         preferred: Mapping[str, str] | None = None,
         remove: bool = False,
     ) -> list[str]:
-        """Remember (or, with ``remove``, forget) different pairs and preferred spellings
-        (ARTIST-VARIANTS-13, -15). Returns lines saying what changed; raises ``ValueError``
-        when no memory file is set."""
+        """Remember (or, with ``remove``, forget) different pairs and preferred spellings (ARTIST-
+        VARIANTS-13, -15). Returns lines saying what changed; raises ``ValueError`` when no memory
+        file is set."""
         ...
 
     def artist_variants_file(self) -> str | None:
@@ -513,6 +511,10 @@ class LibraryBackend(Protocol):
         """Folders the library keeps its music in (beets: ``directory``) (``files``)."""
         ...
 
+    def albums_in(self, folder: str) -> list[str]:
+        """Ids of albums with an item file inside ``folder`` (``move``, EDITION-RENAMES-9)."""
+        ...
+
     def importable(self, paths: Sequence[Path]) -> set[Path]:
         """Which of ``paths`` the backend could import as music (``files``): for beets,
         files its tag library recognizes, even when they fail to read."""
@@ -529,10 +531,9 @@ class LibraryBackend(Protocol):
         ...
 
     def cli_command(self, subcommand: str, args: list[str], selection: Selection) -> list[str]:
-        """The argv that runs ``subcommand`` of the backend's command-line tool on
-        ``selection`` (BACKEND-14): the tool, ``subcommand``, ``args``, then the selection
-        as query arguments, last. Raises ``ValueError`` for a selection that would match
-        the whole library."""
+        """The argv that runs ``subcommand`` of the backend's command-line tool on ``selection``
+        (BACKEND-14): the tool, ``subcommand``, ``args``, then the selection as query arguments,
+        last. Raises ``ValueError`` for a selection that would match the whole library."""
         ...
 
     def adopt_plan(self, path: Path, run_id: str, scratch: Path) -> AdoptPlan:

@@ -7561,6 +7561,32 @@
         "title": "MatchedTrack",
         "type": "object"
       },
+      "MoveBlocker": {
+        "additionalProperties": false,
+        "description": "The library album whose folder is in the way (EDITION-RENAMES-9).",
+        "properties": {
+          "album": {
+            "description": "Its current album title",
+            "title": "Album",
+            "type": "string"
+          },
+          "album_id": {
+            "title": "Album Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "album_id",
+          "label",
+          "album"
+        ],
+        "title": "MoveBlocker",
+        "type": "object"
+      },
       "MoveConflict": {
         "additionalProperties": false,
         "description": "An album that can't move yet, waiting in the review queue (LIBRARY-MOVE-5a).",
@@ -7639,6 +7665,17 @@
             "title": "Profile",
             "type": "string"
           },
+          "rename": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MoveRenameOffer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Rename-and-retry actions; none on older conflicts"
+          },
           "run_id": {
             "title": "Run Id",
             "type": "string"
@@ -7703,7 +7740,7 @@
       },
       "MoveDecisionBody": {
         "additionalProperties": false,
-        "description": "Answer a move conflict (LIBRARY-MOVE-5a): plan it again, or fail its lane.",
+        "description": "Answer a move conflict (LIBRARY-MOVE-5a): plan it again, maybe after renaming an\nalbum (EDITION-RENAMES-10), or fail its lane.",
         "properties": {
           "decision": {
             "enum": [
@@ -7712,12 +7749,82 @@
             ],
             "title": "Decision",
             "type": "string"
+          },
+          "rename": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MoveRename"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "decision"
         ],
         "title": "MoveDecisionBody",
+        "type": "object"
+      },
+      "MoveRename": {
+        "additionalProperties": false,
+        "description": "A new album title sent with a retry (F-EDITION-RENAMES EDITION-RENAMES-10).",
+        "properties": {
+          "album": {
+            "description": "The new album title",
+            "minLength": 1,
+            "title": "Album",
+            "type": "string"
+          },
+          "album_id": {
+            "title": "Album Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "album_id",
+          "album"
+        ],
+        "title": "MoveRename",
+        "type": "object"
+      },
+      "MoveRenameOffer": {
+        "additionalProperties": false,
+        "description": "What the conflict card can rename before retrying (EDITION-RENAMES-9): the run\nalbum's current title, and the album in the way or why it can't be renamed.",
+        "properties": {
+          "album": {
+            "description": "The run album's current title",
+            "title": "Album",
+            "type": "string"
+          },
+          "blocker": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MoveBlocker"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "blocker_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the album in the way can't be renamed here",
+            "title": "Blocker Reason"
+          }
+        },
+        "required": [
+          "album"
+        ],
+        "title": "MoveRenameOffer",
         "type": "object"
       },
       "MoveSettings": {
@@ -16004,7 +16111,7 @@
     },
     "/api/move-conflicts/{conflict_id}/decision": {
       "post": {
-        "description": "``retry`` queues the worker job that plans the album again and, when nothing\nconflicts any more, moves it at once; ``fail`` fails the album's lane.",
+        "description": "``retry`` queues the worker job that renames an offered album first (``rename``) and\nplans the album again; ``fail`` fails the album's lane. Decided ones: 409 (claim).",
         "operationId": "decide_move_api_move_conflicts__conflict_id__decision_post",
         "parameters": [
           {

@@ -39,7 +39,7 @@ from rifferr.core.covers import CoverReview
 from rifferr.core.files import BusyFolder, CleanupDecision
 from rifferr.core.ids import new_ulid
 from rifferr.core.imports import ImportDecision, ImportQuestion
-from rifferr.core.moves import MoveConflict, MovePlan, MoveSettings
+from rifferr.core.moves import MoveConflict, MovePlan, MoveRenameOffer, MoveSettings
 from rifferr.core.notify import Notification, SendResult
 from rifferr.core.profile import ProfileFile, Redactor, merged_vars
 from rifferr.core.prune import PruneDecision
@@ -835,7 +835,12 @@ class Engine:
         return review.id
 
     def _request_move_conflict(
-        self, state: RunBook, spec: StepSpec, plan: MovePlan, settings: MoveSettings
+        self,
+        state: RunBook,
+        spec: StepSpec,
+        plan: MovePlan,
+        settings: MoveSettings,
+        offer: MoveRenameOffer | None,
     ) -> str:
         """LIBRARY-MOVE-5a: store the conflict and hold only that album's lane."""
         run = state.run
@@ -851,15 +856,12 @@ class Engine:
             dst_dir=plan.dst_dir,
             settings=settings,
             created_at=self.clock.now(),
+            rename=offer,
         )
         self.moves.add(conflict)
         self._hold(state, conflict.album_id, "move", conflict.id)
-        data: dict[str, JsonValue] = {
-            "conflict_id": conflict.id,
-            "album_id": conflict.album_id,
-            "label": conflict.label,
-            "conflicts": list(conflict.conflicts),
-        }
+        data: dict[str, JsonValue] = {"conflict_id": conflict.id}
+        data |= conflict.model_dump(mode="json", include={"album_id", "label", "conflicts"})
         self._emit(run, "move.requested", spec.id, redact_data(data, state.redactor))
         return conflict.id
 
@@ -1094,8 +1096,8 @@ class Engine:
             request_cleanup=lambda request: self._request_cleanup(state, spec, request),
             request_cover=lambda request: self._request_cover(state, spec, request),
             request_choice=lambda request: self._request_choice(state, spec, request),
-            request_move_conflict=lambda plan, settings: self._request_move_conflict(
-                state, spec, plan, settings
+            request_move_conflict=lambda plan, settings, offer: self._request_move_conflict(
+                state, spec, plan, settings, offer
             ),
             hold_pass=lambda kind, ref, label: self._hold_pass(state, kind, ref, label),
             request_prune=lambda request: self._request_prune(state, spec, request),
@@ -1179,10 +1181,9 @@ class Engine:
             raise StepFailure(str(exc)) from exc
 
     def _interpolate_template(self, state: RunBook, ctx: InterpolationContext, value: str) -> str:
-        """``{{ }}`` for text the backend then evaluates as a template (SEC-22): values
-        from outside the workflow (run fields, run-supplied vars, step outputs) are
-        escaped so the backend reads them as literal text. Workflow and profile values
-        stay templates."""
+        """``{{ }}`` for text the backend then evaluates as a template (SEC-22): values from outside
+        the workflow (run fields, run-supplied vars, step outputs) are escaped so the backend reads
+        them as literal text. Workflow and profile values stay templates."""
         escape = state.backend.escape_template
 
         def resolve(path: tuple[str, ...]) -> str:
@@ -1319,7 +1320,6 @@ class Engine:
         extras: FileExtras | None = None,
     ) -> ChangeSet:
         """One album's FileChangeSet (S-LIBRARY-MOVE): stored, then applied or held."""
-        run = state.run
         fields = snapshots.fields(plan.album)
         if fields is None:
             raise StepFailure(f"{plan.album.label()} is not one of this step's targets")
@@ -1333,8 +1333,8 @@ class Engine:
             stamp,
             fields.get(stamp.field) if stamp is not None else None,
             id=new_ulid(),
-            profile=run.profile,
-            run_id=run.id,
+            profile=state.run.profile,
+            run_id=state.run.id,
             step_id=spec.id,
             source=spec.uses,
             now=self.clock.now(),

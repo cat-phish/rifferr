@@ -20,7 +20,7 @@ from rifferr.core.moves import ArtifactRule, MoveSettings, PathFormat
 from rifferr.core.workflow.template_fields import TEMPLATE_EXTRA
 from rifferr.engine import StepContext, StepFailure, StepResult
 from rifferr.engine.steps import FileExtras
-from rifferr.steps import variant_offers
+from rifferr.steps import move_renames, variant_offers
 from rifferr.steps.variant_offers import under
 
 BEETS_PATHS = (
@@ -163,25 +163,27 @@ class LibraryMoveStep:
                 conflicts += 1
                 for line in plan.conflicts:
                     ctx.log(f"{plan.label}: conflict: {line}", "error", album)
-                ctx.request_move_conflict(plan, settings)  # LIBRARY-MOVE-5a: lane waits
+                if open_albums is None:
+                    open_albums = ctx.open_albums()
+                offer = move_renames.rename_offer(
+                    ctx.backend, plan, settings, open_albums - {album}
+                )  # EDITION-RENAMES-9
+                ctx.request_move_conflict(plan, settings, offer)  # LIBRARY-MOVE-5a: lane waits
                 continue
             pending_reviews = ctx.pending_variant_renames(album_id=album, move_step_id=ctx.step.id)
             planned_renames = []
             if pending_reviews and (snap := by_id.get(album)) is not None:
                 if open_albums is None:
                     open_albums = ctx.open_albums()
-                for review in pending_reviews:
-                    planned = variant_offers.plan_pending_rename(
-                        ctx.backend,
-                        review,
-                        snap,
-                        move_settings=settings,
-                        profile_dir=ctx.profile_dir,
-                        open_albums=open_albums,
-                        album_dst_dir=plan.dst_dir,
-                    )
-                    if planned is not None:
-                        planned_renames.append(planned)
+                planned_renames = variant_offers.plan_pending_renames(
+                    ctx.backend,
+                    pending_reviews,
+                    snap,
+                    move_settings=settings,
+                    profile_dir=ctx.profile_dir,
+                    open_albums=open_albums,
+                    album_dst_dir=plan.dst_dir,
+                )
             if not plan.files and not any(r.has_work() for r in planned_renames):
                 ctx.log(f"{plan.label}: already in place", target=album)
                 continue

@@ -195,7 +195,7 @@ final library move.
       confirmation, conflict/replan and grouped journal/undo (EDITION-RENAMES-6, -7).
 - [ ] Main example workflow, coverage if applicable and workflow validation
       (EDITION-RENAMES-8).
-- [ ] Conflict-card rename actions, server-side guard and journaled retry semantics
+- [x] Conflict-card rename actions, server-side guard and journaled retry semantics
       (EDITION-RENAMES-9 .. -12), including stale/active/outside targets, remaining
       conflicts and undo.
 - [ ] Regenerate step schemas and API types. Playwright: edition review and later

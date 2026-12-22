@@ -45,7 +45,7 @@ from rifferr.core.choices import ChoiceDecision, ChoiceReview
 from rifferr.core.covers import CoverChoice
 from rifferr.core.files import CleanupChoice
 from rifferr.core.imports import ImportAction
-from rifferr.core.moves import MoveChoice
+from rifferr.core.moves import MoveChoice, MoveDecision
 from rifferr.core.prune import PruneChoice
 from rifferr.core.review import GateDecision
 from rifferr.core.snapshot import FieldValue
@@ -1108,7 +1108,7 @@ class WorkerSupervisor:
     # -- move conflicts (S-LIBRARY-MOVE) ----------------------------------------------
 
     async def decide_move(
-        self, conflict_id: str, decision: MoveChoice, *, by: str | None = None
+        self, conflict_id: str, choice: MoveChoice | MoveDecision, *, by: str | None = None
     ) -> str | None:
         """Answer a move conflict (LIBRARY-MOVE-5a). ``retry`` queues the worker job that
         plans the album again and returns its id; ``fail`` fails its lane (``None``).
@@ -1117,7 +1117,8 @@ class WorkerSupervisor:
         waiting yet."""
         if self._shutting_down:
             raise RuntimeError("server is shutting down")
-        store = AppMoveConflicts(self.db)
+        answer = choice if isinstance(choice, MoveDecision) else MoveDecision(decision=choice)
+        decision, store = answer.decision, AppMoveConflicts(self.db)
         found = store.get(conflict_id)
         if found is None:
             raise KeyError(conflict_id)
@@ -1137,6 +1138,7 @@ class WorkerSupervisor:
         )
         if decision == "retry":
             payload: dict[str, JsonValue] = {"conflict_id": conflict_id, "by": by}
+            payload["rename"] = answer.rename.model_dump() if answer.rename else None
             queued = self.db.submit_job(claimed.profile, "move_retry", payload, claimed.run_id)
             store.set_claim(conflict_id, queued.id)
             await self.wake(claimed.profile)

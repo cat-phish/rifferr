@@ -77,6 +77,13 @@ effect when this spec is Approved:
   - `fail` (`202 {job_id: null}`) ends the lane `failed` at once.
   The item is cancelled with its run, notifies like other queue items (NOTIFY-8), and emits
   `move.requested` / `move.resolved` (added 2026-11-18, author: question 3).
+  (Amended 2026-12-21, F-EDITION-RENAMES EDITION-RENAMES-9 .. -12: the item also stores
+  `rename`, the run album's current title and the library album in the destination folder or
+  why it can't be renamed. `retry` accepts an optional `rename: {album_id, album}` for one of
+  those albums. The worker rechecks it, journals the title change (for the album in the way,
+  then its folder move with the kept settings, unstamped) and only then plans the original
+  move again. A still-conflicted retry refreshes the folders, titles and album in the way.
+  Items stored before this have no `rename` and offer plain Retry and Fail.)
 - LIBRARY-MOVE-6: Untracked files in the album folder matching `artifacts` (rip logs, scans,
   `.cue`, …) MUST be planned as file effects of kind `artifact`, and are hashed, journaled,
   moved and undone exactly like audio files. Files in sub-folders count. A plain glob rule keeps

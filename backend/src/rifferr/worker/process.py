@@ -135,7 +135,7 @@ from rifferr.engine.undo import UndoContext, UndoError, undo_entry, undo_run
 from rifferr.notify import ProfileTargets, default_notifier
 from rifferr.profile_store import app_db_path, config_root, load_profile
 from rifferr.settings import section_hashes
-from rifferr.steps import variant_offers
+from rifferr.steps import move_renames, variant_offers
 from rifferr.steps.cleanup_plan import CleanupError
 from rifferr.steps.files_cleanup import apply_reviewed, outcome_counts
 from rifferr.steps.library_prune import drop_albums, file_exists
@@ -581,9 +581,8 @@ class Worker:
         return run
 
     async def _run_batch(self, job: Job) -> None:
-        """One chunk of a batch step across runs (F-BATCH-STEPS BATCH-STEPS-9, -12 to
-        -15), then a resume job for each of its runs. The server's start rule queues the
-        next chunk (-8, -9)."""
+        """One chunk of a batch step across runs (F-BATCH-STEPS BATCH-STEPS-9, -12 to -15), then a
+        resume job for each of its runs. The server's start rule queues the next chunk (-8, -9)."""
         p = job.payload
         where = (self.profile.name, str(p["workflow"]), str(p["step_id"]), str(p["params_hash"]))
         if not (parked := self.parks.eligible(where, p)):  # e.g. runs cancelled meanwhile
@@ -1226,11 +1225,10 @@ class Worker:
         )
 
     def _apply_choice(self, job: Job) -> None:
-        """Apply what a person chose at a choice review (TAGS-CHOOSE-5): the option's
-        actions (or the custom values) run again on the album's current values and become
-        one ChangeSet, applied through the journal at once (the choice was the review);
-        then the album's lane goes on. ``learn`` and "This is one artist" also update a
-        rules file (TAGS-CHOOSE-10, -13)."""
+        """Apply what a person chose at a choice review (TAGS-CHOOSE-5): the option's actions (or
+        the custom values) run again on the album's current values and become one ChangeSet, applied
+        through the journal at once (the choice was the review); then the album's lane goes on.
+        ``learn`` and "This is one artist" also update a rules file (TAGS-CHOOSE-10, -13)."""
         payload = job.payload
         review_id = str(payload.get("review_id"))
         review = self.choices.get(review_id)
@@ -1447,9 +1445,8 @@ class Worker:
     def _refresh_pending_choices(
         self, decided: ChoiceReview, *, variant: VariantChoice | None, job_id: str
     ) -> None:
-        """Live-refresh other unclaimed pending choice reviews in the same profile when a
-        decision records memory or resolves an artist variant (CHOICE-MEMORY-5a,
-        ARTIST-VARIANTS-12h)."""
+        """Live-refresh other unclaimed pending choice reviews in the same profile when a decision
+        records memory or resolves an artist variant (CHOICE-MEMORY-5a, ARTIST-VARIANTS-12h)."""
         if decided.remember is not None and decided.remembered is not None:
             self._refresh_pending_memory(decided)
         if variant is not None:
@@ -1789,6 +1786,19 @@ class Worker:
         self, review: ChoiceReview, emit: Callable[[str, dict[str, JsonValue]], None],
         decided_by: str | None,
     ) -> variants.VariantContext:  # fmt: skip
+        def log_line(stream: str, line: str) -> None:
+            emit("run.step.log", {"stream": stream, "line": f"{review.label}: {line}"})
+
+        apply = self._apply_now(emit, decided_by)
+        return variants.VariantContext(
+            backend=self.backend, profile_root=self.profile.root, apply=apply, log=log_line
+        )
+
+    def _apply_now(
+        self, emit: Callable[[str, dict[str, JsonValue]], None], decided_by: str | None
+    ) -> Callable[[ChangeSet], str | None]:
+        """Apply a ChangeSet through the journal now; returns why it didn't fully apply."""
+
         def apply(cs: ChangeSet) -> str | None:
             self.changesets.add(cs)
             emit("changeset.proposed", proposed_event(cs))
@@ -1806,12 +1816,7 @@ class Worker:
                 return outcome.error
             return None if outcome.state == "applied" else f"the change was {outcome.state}"
 
-        def log_line(stream: str, line: str) -> None:
-            emit("run.step.log", {"stream": stream, "line": f"{review.label}: {line}"})
-
-        return variants.VariantContext(
-            backend=self.backend, profile_root=self.profile.root, apply=apply, log=log_line
-        )
+        return apply
 
     def _renamed_targets(self, run_id: str, album: str) -> set[str]:
         """Library albums (and items) a variant rename of this album's decisions changed,
@@ -1844,6 +1849,9 @@ class Worker:
         def log_line(stream: str, line: str) -> None:
             emit("run.step.log", {"stream": stream, "line": f"{conflict.label}: {line}"})
 
+        open_albums = self.lanes.open_albums(conflict.run_id) - {conflict.album_id}
+        apply, rename = self._apply_now(emit, decider), job.payload.get("rename")
+        renamed = move_renames.rename_first(self.backend, conflict, rename, open_albums, apply)
         try:
             selection = Selection(ids=(conflict.album_id,), scope="album")
             snapshots = self.backend.query(selection)
@@ -1856,6 +1864,8 @@ class Worker:
             problems = [str(exc)]
         else:
             problems = list(plan.conflicts)
+        if renamed is not None:  # EDITION-RENAMES-11: the original move must not go ahead
+            problems.insert(0, f"not renamed: {renamed}")
         planned_renames = []
         if plan is not None and not problems:
             pending_reviews = self.choices.pending_variant_renames(
@@ -1864,24 +1874,20 @@ class Worker:
                 album_id=conflict.album_id,
                 move_step_id=conflict.step_id,
             )
-            if pending_reviews:
-                open_albums = self.lanes.open_albums(conflict.run_id)
-                for review in pending_reviews:
-                    planned = variant_offers.plan_pending_rename(
-                        self.backend,
-                        review,
-                        snapshots[0],
-                        move_settings=settings,
-                        profile_dir=self.profile.root,
-                        open_albums=open_albums,
-                        album_dst_dir=plan.dst_dir,
-                    )
-                    if planned is not None:
-                        planned_renames.append(planned)
-                        problems += planned.move_problems
+            planned_renames = variant_offers.plan_pending_renames(
+                self.backend,
+                pending_reviews,
+                snapshots[0],
+                move_settings=settings,
+                profile_dir=self.profile.root,
+                open_albums=open_albums | {conflict.album_id},
+                album_dst_dir=plan.dst_dir,
+            )
+            problems += [p for r in planned_renames for p in r.move_problems]
         if plan is None or problems:  # still conflicted: keep waiting
             conflict.conflicts = problems
             conflict.attempts += 1
+            move_renames.refresh(self.backend, conflict, plan, open_albums)  # EDITION-RENAMES-12
             self.moves.release(conflict)
             for line in problems:
                 log_line("error", f"conflict: {line}")
@@ -2283,9 +2289,8 @@ class Worker:
     # -- manual edits (TAG-GRID-8) ------------------------------------------------
 
     def _apply_manual(self, job: Job) -> None:
-        """Apply the tag grid's ChangeSets through the journal, oldest first. Their
-        events go on the profile stream (TAG-GRID-9); a conflict or refusal of one
-        doesn't stop the others."""
+        """Apply the tag grid's ChangeSets through the journal, oldest first. Their events go on the
+        profile stream (TAG-GRID-9); a conflict or refusal of one doesn't stop the others."""
         raw = job.payload.get("changesets")
         ids = [str(i) for i in raw] if isinstance(raw, list) else []  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]
         by = job.payload.get("by")
@@ -2605,21 +2610,15 @@ class Worker:
             album_id=cs.album.id,
             move_step_id=cs.step_id,
         )
-        planned_renames = []
-        if pending_reviews:
-            open_albums = self.lanes.open_albums(cs.run_id)
-            for review in pending_reviews:
-                planned = variant_offers.plan_pending_rename(
-                    self.backend,
-                    review,
-                    snapshots[0],
-                    move_settings=settings,
-                    profile_dir=self.profile.root,
-                    open_albums=open_albums,
-                    album_dst_dir=plan.dst_dir,
-                )
-                if planned is not None:
-                    planned_renames.append(planned)
+        planned_renames = variant_offers.plan_pending_renames(
+            self.backend,
+            pending_reviews,
+            snapshots[0],
+            move_settings=settings,
+            profile_dir=self.profile.root,
+            open_albums=self.lanes.open_albums(cs.run_id) if pending_reviews else set[str](),
+            album_dst_dir=plan.dst_dir,
+        )
         if not plan.files and not any(r.has_work() for r in planned_renames):
             return cs, (
                 ["nothing left to move or rename"]

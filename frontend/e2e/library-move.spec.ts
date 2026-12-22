@@ -60,3 +60,99 @@ test("LIBRARY_MOVE_16 a move waits for review with old and new folders; acceptin
   expect(existsSync(join(dst, "rip.log"))).toBe(true);
   expect(existsSync(join(src, "01 First.flac"))).toBe(false);
 });
+
+test("EDITION_RENAMES_9 rename and retry from a move conflict, either album", async ({ page }) => {
+  const token = process.env.RIFFERR_E2E_TOKEN ?? "";
+  const inbox = process.env.RIFFERR_E2E_CONFLICTS_INBOX ?? "";
+  const library = process.env.RIFFERR_E2E_CONFLICTS_LIBRARY ?? "";
+  const folder = (album: string) => join(library, "Clash Artist", album);
+  await page.goto(`/auth/exchange?token=${token}`);
+  const origin = new URL(page.url()).origin;
+
+  async function run(copy: string, state: string): Promise<string> {
+    const started = await page.request.post("/api/runs", {
+      data: {
+        profile: "main",
+        workflow: "conflict-flow",
+        vars: { inbox: join(inbox, copy), library },
+      },
+      headers: { Origin: origin },
+    });
+    expect(started.status(), await started.text()).toBe(201);
+    const { id } = (await started.json()) as { id: string };
+    await expect
+      .poll(
+        async () => {
+          const r = await page.request.get(`/api/runs/${id}?profile=main`);
+          return ((await r.json()) as { state: string }).state;
+        },
+        { timeout: 30_000 },
+      )
+      .toBe(state);
+    return id;
+  }
+
+  async function card(runId: string) {
+    await page.goto(`/review?profile=main&run=${runId}`);
+    const item = page.getByTestId("move-conflict");
+    await expect(item).toBeVisible({ timeout: 30_000 });
+    return item;
+  }
+
+  // The first copy moves in; the second finds its folder taken.
+  await run("One", "succeeded");
+  expect(existsSync(join(folder("Clash Sessions"), "01. First.flac"))).toBe(true);
+  const second = await run("Two", "waiting_review");
+  let item = await card(second);
+  const own = item.getByLabel("This album's title");
+  await expect(own).toHaveValue("Clash Sessions");
+  await expect(item.getByLabel(/^Title of the album in the way/)).toHaveValue("Clash Sessions");
+  await own.fill("Clash Sessions (Deluxe)");
+  await item.getByRole("button", { name: "Rename this album and retry" }).click();
+  // The button was the review: no tag or move review follows.
+  await expect
+    .poll(() => existsSync(join(folder("Clash Sessions (Deluxe)"), "01. First.flac")), {
+      timeout: 30_000,
+    })
+    .toBe(true);
+  await expect
+    .poll(async () => {
+      const r = await page.request.get(`/api/runs/${second}?profile=main`);
+      return ((await r.json()) as { state: string }).state;
+    })
+    .toBe("succeeded");
+
+  // A third copy: this time the album in the way gets the new title and moves first.
+  const third = await run("Three", "waiting_review");
+  item = await card(third);
+  await item.getByLabel(/^Title of the album in the way/).fill("Clash Sessions (First Press)");
+  await item.getByRole("button", { name: "Rename the album in the way and retry" }).click();
+  await expect
+    .poll(() => existsSync(join(folder("Clash Sessions (First Press)"), "01. First.flac")), {
+      timeout: 30_000,
+    })
+    .toBe(true);
+  await expect
+    .poll(async () => {
+      const r = await page.request.get(`/api/runs/${third}?profile=main`);
+      return ((await r.json()) as { state: string }).state;
+    })
+    .toBe("succeeded");
+  expect(existsSync(join(folder("Clash Sessions"), "01. First.flac"))).toBe(true);
+
+  // A fourth copy renamed onto a title whose folder is taken too: the card stays.
+  const fourth = await run("Four", "waiting_review");
+  item = await card(fourth);
+  await item.getByLabel("This album's title").fill("Clash Sessions (Deluxe)");
+  await item.getByRole("button", { name: "Rename this album and retry" }).click();
+  item = page.getByTestId("move-conflict");
+  await expect(async () => {
+    await page.reload();
+    await expect(item).toContainText("Retried 1×, still conflicting.", { timeout: 2_000 });
+  }).toPass({ timeout: 30_000 });
+  await expect(item.getByLabel("This album's title")).toHaveValue("Clash Sessions (Deluxe)");
+  await expect(item.getByTestId("move-folders")).toContainText(folder("Clash Sessions (Deluxe)"));
+  // Leave the queue empty for the specs that count it.
+  await item.getByRole("button", { name: "Fail album" }).click();
+  await expect(item).toBeHidden({ timeout: 30_000 });
+});

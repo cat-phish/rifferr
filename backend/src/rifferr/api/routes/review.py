@@ -884,15 +884,13 @@ async def get_move_conflict(conflict_id: str, state: State) -> MoveConflict:
     responses=ERROR_RESPONSES,
 )
 async def decide_move(conflict_id: str, body: MoveDecisionBody, state: State) -> MoveDecided:
-    """``retry`` queues the worker job that plans the album again and, when nothing
-    conflicts any more, moves it at once; ``fail`` fails the album's lane."""
-    found = _move(state, conflict_id)
-    if found.state != "pending":
-        raise ApiError(
-            409, "already_resolved", f"move conflict {conflict_id} is already {found.state}"
-        )
+    """``retry`` queues the worker job that renames an offered album first (``rename``) and
+    plans the album again; ``fail`` fails the lane. A decided conflict: 409 from the claim."""
+    found, rename = _move(state, conflict_id), body.rename
+    if rename is not None and found.rename_title(rename) is None:  # EDITION-RENAMES-10
+        raise ApiError(409, "not_offered", f"this card can't rename album {rename.album_id}")
     try:
-        job_id = await state.supervisor.decide_move(conflict_id, body.decision, by=DECIDER)
+        job_id = await state.supervisor.decide_move(conflict_id, body, by=DECIDER)
     except KeyError:
         raise not_found(f"move conflict {conflict_id}") from None
     except MoveResolvedError as exc:

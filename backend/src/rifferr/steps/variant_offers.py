@@ -450,3 +450,29 @@ def plan_pending_rename(
         spelling_changed=spelling_changed,
         current_value=current_value,
     )
+
+
+def plan_pending_renames(
+    backend: LibraryBackend,
+    reviews: Sequence[ChoiceReview],
+    album: AlbumSnapshot,
+    *,
+    move_settings: MoveSettings,
+    profile_dir: Path | None,
+    open_albums: Set[str],
+    album_dst_dir: str,
+) -> list[PendingVariantRename]:
+    """``plan_pending_rename`` for each review that has a rename to plan."""
+    planned = (
+        plan_pending_rename(
+            backend,
+            review,
+            album,
+            move_settings=move_settings,
+            profile_dir=profile_dir,
+            open_albums=open_albums,
+            album_dst_dir=album_dst_dir,
+        )
+        for review in reviews
+    )
+    return [p for p in planned if p is not None]

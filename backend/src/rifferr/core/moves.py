@@ -111,6 +111,60 @@ MoveConflictState = Literal["pending", "moved", "in_place", "failed", "cancelled
 MoveChoice = Literal["retry", "fail"]
 
 
+class MoveRename(BaseModel):
+    """A new album title sent with a retry (F-EDITION-RENAMES EDITION-RENAMES-10)."""
+
+    model_config = _FROZEN
+
+    album_id: str
+    album: str = Field(min_length=1, description="The new album title")
+
+    @model_validator(mode="after")
+    def _not_blank(self) -> Self:
+        if not self.album.strip():
+            raise ValueError("the new album title is empty")
+        return self
+
+
+class MoveDecision(BaseModel):
+    """Answer a move conflict (LIBRARY-MOVE-5a): plan it again, or fail its lane.
+    ``rename`` goes only with ``retry`` (EDITION-RENAMES-10)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    decision: MoveChoice
+    rename: MoveRename | None = None
+
+    @model_validator(mode="after")
+    def _rename_with_retry(self) -> Self:
+        if self.rename is not None and self.decision != "retry":
+            raise ValueError("a rename goes only with retry")
+        return self
+
+
+class MoveBlocker(BaseModel):
+    """The library album whose folder is in the way (EDITION-RENAMES-9)."""
+
+    model_config = _FROZEN
+
+    album_id: str
+    label: str
+    album: str = Field(description="Its current album title")
+
+
+class MoveRenameOffer(BaseModel):
+    """What the conflict card can rename before retrying (EDITION-RENAMES-9): the run
+    album's current title, and the album in the way or why it can't be renamed."""
+
+    model_config = _FROZEN
+
+    album: str = Field(description="The run album's current title")
+    blocker: MoveBlocker | None = None
+    blocker_reason: str | None = Field(
+        default=None, description="Why the album in the way can't be renamed here"
+    )
+
+
 class MoveConflict(BaseModel):
     """An album that can't move yet, waiting in the review queue (LIBRARY-MOVE-5a)."""
 
@@ -132,9 +186,22 @@ class MoveConflict(BaseModel):
     decided_by: str | None = None
     decided_at: datetime | None = None
     changeset_id: str | None = Field(default=None, description="The FileChangeSet a retry applied")
+    rename: MoveRenameOffer | None = Field(
+        default=None, description="Rename-and-retry actions; none on older conflicts"
+    )
 
     def hold_key(self) -> str:
         return self.album_id
+
+    def rename_title(self, rename: MoveRename) -> str | None:
+        """The card's title of the album ``rename`` names; ``None`` when the card doesn't
+        offer renaming it (EDITION-RENAMES-10)."""
+        offer = self.rename
+        if offer is not None and rename.album_id == self.album_id:
+            return offer.album
+        if offer is not None and offer.blocker and rename.album_id == offer.blocker.album_id:
+            return offer.blocker.album
+        return None
 
 
 def album_folder(paths: Iterable[str]) -> str:

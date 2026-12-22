@@ -14,6 +14,11 @@ human review.
   can be undone.
 - An album that needs a decision waits in the review queue. Other albums in the
   same run keep going.
+- When a library move finds its destination folder taken, the move conflict card
+  can change an album title and retry in one step: **Rename this album and retry**,
+  or **Rename the album in the way and retry**, which also moves that other album to
+  the folder for its new title. Both changes are journaled, so **Undo this run**
+  puts titles and folders back.
 - In Library → Browse, tick albums or tracks and choose **Edit…**. Switch between
   grid columns and all fields with a value, or add a flexible attribute. Shared
   values include pending edits. Clearing text sets an empty string. **Remove field**

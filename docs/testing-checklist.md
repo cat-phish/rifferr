@@ -127,3 +127,9 @@ Pending testing promotion.
 Pending testing promotion.
 
 - [ ] In Library → Browse, tick two albums and open Edit…. Change two fields, remove a third and switch field lists. Check that edits survive, shared lists have separate entries and untouched mixed fields stay unchanged. Apply once and undo. Repeat with Move files to match in a temporary profile. Accept one review per album, check each folder moves once and undo the run. In Items, select all matching tracks across pages and verify a single run proposes changes only to matching tracks. (79423ea, 2026-12-21)
+
+## 2026-12-21 — dev (F-EDITION-RENAMES PR 5)
+
+Pending testing promotion.
+
+- [ ] Move conflict rename and retry (EDITION-RENAMES-9 .. -12). In a temporary profile, move two copies of one album (same artist and title) into the library so the second waits as a move conflict. Use **Rename this album and retry** and check the album moves to the folder for its new title with no extra review. Repeat with a third copy and **Rename the album in the way and retry**: the existing album gets the new title and folder first, then the waiting album moves. Rename onto a title whose folder is also taken and check the card stays with "Retried 1×" and the new title. Undo the runs and check titles and folders return. On an Unraid profile with a move conflict that was already waiting, retry it once and check the rename actions appear.

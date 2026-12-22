@@ -17,7 +17,7 @@ from beets.library import Album, Item, Library
 from rifferr.backends import localfs
 from rifferr.backends.base import TemplateError
 from rifferr.backends.beets import templates
-from rifferr.backends.beets.snapshots import album_id, item_id, parse_id
+from rifferr.backends.beets.snapshots import ALBUM_PREFIX, album_id, item_id, parse_id
 from rifferr.core.changeset import FileEffect, FileMode, TargetRef
 from rifferr.core.moves import (
     ArtifactRule,
@@ -142,3 +142,24 @@ def set_paths(lib: Library, effects: Sequence[FileEffect]) -> None:
                 assert kind == "album"
                 obj.artpath = os.fsencode(e.dst)
             obj.store()
+
+
+def albums_in(lib: Library, folder: str) -> list[str]:
+    """Albums with an item file inside ``folder`` (EDITION-RENAMES-9). beets stores paths
+    as bytes, relative to the library directory for files inside it."""
+    music = os.path.normpath(os.fsdecode(lib.directory))
+    real = os.path.realpath(folder)
+    prefixes = {os.fsencode(os.path.join(p, "")) for p in (folder, real)}
+    for p in (folder, real):
+        rel = os.path.relpath(p, music)
+        if rel != "." and not rel.startswith(".."):
+            prefixes.add(os.fsencode(os.path.join(rel, "")))
+    # shortcut: prefix match on stored paths; an item reached through a linked parent
+    # folder isn't found, so the card offers only the first rename. Upgrade if needed.
+    where = " OR ".join("substr(path, 1, ?) = ?" for _ in prefixes)
+    args = [x for prefix in sorted(prefixes) for x in (len(prefix), prefix)]
+    with lib.transaction() as tx:
+        rows = tx.query(
+            f"SELECT DISTINCT album_id FROM items WHERE album_id IS NOT NULL AND ({where})", args
+        )
+    return sorted(f"{ALBUM_PREFIX}{row[0]}" for row in rows)

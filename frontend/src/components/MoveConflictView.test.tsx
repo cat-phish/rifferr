@@ -94,3 +94,73 @@ test("LIBRARY_MOVE_5a Fail album, and errors show", async () => {
     expect(bodies(calls)).toEqual([{ decision: "fail" }]);
   });
 });
+
+const OFFER: S["MoveRenameOffer"] = {
+  album: "Abbey Road",
+  blocker: { album_id: "album:2", label: "The Beatles - Abbey Road", album: "Abbey Road" },
+  blocker_reason: null,
+};
+
+test("EDITION_RENAMES_9 both rename actions are prefilled and retry with a rename", async () => {
+  const { calls } = setup(conflict({ rename: OFFER }));
+  renderApp("/review?profile=main");
+  const card = await screen.findByTestId("move-conflict");
+  const own = within(card).getByLabelText("This album's title");
+  const other = within(card).getByLabelText(
+    "Title of the album in the way (The Beatles - Abbey Road)",
+  );
+  expect(own).toHaveValue("Abbey Road");
+  expect(other).toHaveValue("Abbey Road");
+  fireEvent.change(other, { target: { value: "Abbey Road (Remaster) " } });
+  fireEvent.click(
+    within(card).getByRole("button", { name: "Rename the album in the way and retry" }),
+  );
+  await waitFor(() => {
+    expect(bodies(calls)).toEqual([
+      { decision: "retry", rename: { album_id: "album:2", album: "Abbey Road (Remaster)" } },
+    ]);
+  });
+});
+
+test("EDITION_RENAMES_9 this album's rename; blank titles can't be sent", async () => {
+  const { calls } = setup(conflict({ rename: OFFER }));
+  renderApp("/review?profile=main");
+  const card = await screen.findByTestId("move-conflict");
+  const own = within(card).getByLabelText("This album's title");
+  const button = within(card).getByRole("button", { name: "Rename this album and retry" });
+  fireEvent.change(own, { target: { value: "  " } });
+  expect(button).toBeDisabled();
+  fireEvent.change(own, { target: { value: "Abbey Road (Deluxe)" } });
+  fireEvent.click(button);
+  await waitFor(() => {
+    expect(bodies(calls)).toEqual([
+      { decision: "retry", rename: { album_id: "album:1", album: "Abbey Road (Deluxe)" } },
+    ]);
+  });
+});
+
+test("EDITION_RENAMES_9 an unavailable album in the way shows why", async () => {
+  setup(
+    conflict({
+      rename: { album: "Abbey Road", blocker: null, blocker_reason: "no library album is in /x" },
+    }),
+  );
+  renderApp("/review?profile=main");
+  const card = await screen.findByTestId("move-conflict");
+  expect(within(card).getByTestId("blocker-reason")).toHaveTextContent(
+    "The album in the way can't be renamed here: no library album is in /x.",
+  );
+  expect(
+    within(card).queryByRole("button", { name: "Rename the album in the way and retry" }),
+  ).toBeNull();
+  expect(within(card).getByRole("button", { name: "Rename this album and retry" })).toBeEnabled();
+});
+
+test("EDITION_RENAMES_9 an older card offers plain Retry and says how to get renames", async () => {
+  setup(conflict());
+  renderApp("/review?profile=main");
+  const card = await screen.findByTestId("move-conflict");
+  expect(within(card).queryByTestId("move-renames")).toBeNull();
+  expect(within(card).getByTestId("no-rename-offer")).toHaveTextContent("Retry once to get them.");
+  expect(within(card).getByRole("button", { name: "Retry" })).toBeEnabled();
+});

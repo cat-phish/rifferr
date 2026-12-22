@@ -14,13 +14,22 @@ import pytest
 from rifferr.backends.beets import BeetsBackend
 from rifferr.backends.localfs import TMP_SUFFIX, remove_emptied_folders
 from rifferr.core.changeset import ChangeSet, ChangeSource, JournalEntry
-from rifferr.core.moves import ArtifactRule, MovePlan, PathFormat
+from rifferr.core.moves import (
+    ArtifactRule,
+    MoveBlocker,
+    MoveConflict,
+    MovePlan,
+    MoveRenameOffer,
+    MoveSettings,
+    PathFormat,
+)
 from rifferr.core.selection import Selection
 from rifferr.core.workflow import load_workflow
 from rifferr.engine import InMemoryJournal
 from rifferr.engine.changesets import ApplyOutcome, InMemoryChangeSetStore, apply_changeset
 from rifferr.engine.recovery import recover_pending
 from rifferr.engine.undo import UndoContext, undo_entry
+from rifferr.steps import move_renames
 from tests.backends.beets.conftest import BeetsEnv
 
 RUN = "01RUNLIBRARYMOVE000000001"
@@ -388,3 +397,84 @@ def test_LIBRARY_MOVE_6c_beets_multidisc_art_in_subfolders_and_colliding_art_und
     assert not (dst / "Disc 1" / "cover.jpg").exists()
     assert not (dst / "Disc 2" / "cover.jpg").exists()
     assert not dst.exists()
+
+
+def test_EDITION_RENAMES_9_beets_albums_in_finds_stored_relative_and_absolute_paths(
+    env: Env,
+) -> None:
+    [album] = env.backend.query(Selection(run_id=RUN))
+    assert env.backend.albums_in(str(env.folder)) == [album.id]  # absolute, outside the library
+    assert env.backend.albums_in(str(env.folder / "nothing")) == []
+    outcome = env.apply(env.plan(directory=None))  # into beets' own directory: stored relative
+    assert outcome.state == "applied", outcome.error
+    folder = os.path.dirname(env.paths()[0])
+    assert env.backend.albums_in(folder) == [album.id]
+    assert env.backend.albums_in(os.path.dirname(folder)) == [album.id]
+    assert env.backend.albums_in(folder + " (Deluxe)") == []  # a prefix of the name only
+
+
+def test_EDITION_RENAMES_11_beets_title_and_folder_move_in_one_undoable_changeset(
+    env: Env,
+) -> None:
+    assert env.apply(env.plan()).state == "applied"
+    [album] = env.backend.query(Selection(run_id=RUN))
+    before = env.paths()
+    settings = MoveSettings(directory=str(env.library))
+    conflict = MoveConflict(
+        id="m1",
+        profile="test",
+        run_id=RUN,
+        step_id="into",
+        album_id="album-0",
+        label="another Abbey Road",
+        conflicts=[],
+        dst_dir=os.path.dirname(before[0]),
+        settings=settings,
+        created_at=env.now(),
+    )
+    conflict = conflict.model_copy(
+        update={"rename": MoveRenameOffer(album="", blocker=MoveBlocker(
+            album_id=album.id, label="The Beatles - Abbey Road", album="Abbey Road"))}
+    )  # fmt: skip
+    entries: list[str] = []
+
+    def apply(cs: ChangeSet) -> str | None:
+        env.store.add(cs)
+        outcome = apply_changeset(
+            cs,
+            backend=env.backend,
+            journal=env.journal,
+            store=env.store,
+            new_id=env.new_id,
+            now=env.now,
+            emit=lambda type, data: None,
+        )
+        assert outcome.entry is not None
+        entries.append(outcome.entry.id)
+        return outcome.error or (None if outcome.state == "applied" else outcome.state)
+
+    rename = {"album_id": album.id, "album": "Abbey Road (Remaster)"}
+    with pytest.MonkeyPatch.context() as mp:  # the run album: elsewhere, not in the way
+        mp.setattr(move_renames, "_recheck", lambda *a: (env.plan(), None))
+        assert move_renames.rename_first(env.backend, conflict, rename, set(), apply) is None
+    assert len(entries) == 2  # the title, then the folder move with the retagged files
+    root = os.path.realpath(env.library)
+    assert next(os.path.relpath(p, root) for p in env.paths()) == (
+        "Beatles, The/(1969) Abbey Road (Remaster) [FLAC]/01. Come Together.flac"
+    )
+    [renamed] = env.backend.query(Selection(run_id=RUN))
+    assert renamed.fields["album"] == "Abbey Road (Remaster)"
+    ctx = UndoContext(
+        backend=env.backend,
+        journal=env.journal,
+        store=env.store,
+        new_id=env.new_id,
+        now=env.now,
+        emitter_for=env.emitter_for,
+    )
+    for entry_id in reversed(entries):  # as Undo this run does: newest first
+        outcome = undo_entry(entry_id, ctx)
+        assert outcome.undone, outcome
+    assert env.paths() == before
+    [restored] = env.backend.query(Selection(run_id=RUN))
+    assert restored.fields["album"] == "Abbey Road"

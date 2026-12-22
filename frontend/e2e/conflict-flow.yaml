@@ -1,0 +1,24 @@
+# Workflow for the move conflict e2e test (F-EDITION-RENAMES EDITION-RENAMES-9 .. -12):
+# import an album where it is, then move it into the library at once. A second copy of
+# the same album finds its folder taken and waits as a move conflict.
+name: conflict-flow
+description: Import in place, then move into the library; a repeat copy conflicts.
+vars:
+  inbox:
+    description: Folder with an album to import
+  library:
+    description: Folder to move the album into
+steps:
+  - id: import
+    uses: beets.import
+    with:
+      path: "{{ vars.inbox }}"
+      set: { albumartist: Clash Artist, album: Clash Sessions }
+      options: { copy: false, move: false, duplicate_action: keep }
+  - id: into-library
+    uses: library.move
+    apply: auto
+    with:
+      directory: "{{ vars.library }}"
+      paths:
+        - { query: default, format: "$albumartist/$album/$track. $title" }
