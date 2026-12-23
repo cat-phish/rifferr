@@ -51,7 +51,7 @@ hold. This spec gives them the hook they need (LANES-14) but not the decisions.
   `RunSummary` MUST carry lane counts by state.
 - LANES-10: RUN-5 per lane: when a step fails for a target (`ctx.fail_target`):
   - `on_error: stop` ends that album's lane `failed`, and other lanes continue;
-  - `skip` and `continue` mark the step failed for that lane, and the lane continues with the next step.
+  - `skip` and `continue` mark the step failed for that lane, and the lane continues with the next step. If a required Edition review cannot be opened (EDITION-RENAMES-2), that lane MUST end as failed even under these settings.
 
   A failure with no target ends the pass. Under `stop` it ends the run and every active lane is `failed`; under `skip`/`continue` the lanes of that pass move on.
 - LANES-11: Rejecting a review gate MUST end only the gate's albums' lanes `rejected`. Its `proposed` ChangeSets for those albums become `rejected`, and with `on_reject: undo` only those albums' applied ChangeSets of this run are undone (newest first, JOURNAL-6 per album). Other lanes are unaffected (open question 4). Rejecting an `apply: review` ChangeSet resolves that hold and the lane continues (CHANGESET-9 unchanged).

@@ -196,9 +196,10 @@ class LibraryEditionsStep:
                     ctx.log(f"{label(album)}: no other copy in the library", target=album.id)
                     continue
                 await self._review(ctx, params, rules, [album, *found], counts)
-            except Exception as exc:  # one album's trouble is a warning (LIBRARY-EDITIONS-6)
-                counts["warnings"] += 1
-                ctx.log(f"{label(album)}: {type(exc).__name__}: {exc}", "error", album.id)
+            except Exception as exc:
+                ctx.fail_target(
+                    album.id, f"{label(album)}: {type(exc).__name__}: {exc}", stop_lane=True
+                )
         ctx.log(
             f"{counts['reviews']} Edition review(s), {counts['passed']} album(s) with no "
             f"other copy, {counts['warnings']} warning(s)"
@@ -215,10 +216,15 @@ class LibraryEditionsStep:
     ) -> None:
         """One Edition review for ``albums[0]``, the run album (EDITION-RENAMES-2, -3)."""
         album = albums[0]
-        copies = [ctx.backend.edition_facts(a, rules) for a in albums]
-        verdict = compare(copies, rules)
-        if params.ai == "always" or (params.ai == "unsure" and not verdict.sure):
-            verdict = await self._ask_ai(ctx, copies, rules, verdict, label(album), counts)
+        try:
+            copies = [ctx.backend.edition_facts(a, rules) for a in albums]
+            verdict = compare(copies, rules)
+            if params.ai == "always" or (params.ai == "unsure" and not verdict.sure):
+                verdict = await self._ask_ai(ctx, copies, rules, verdict, label(album), counts)
+        except Exception as exc:
+            counts["warnings"] += 1
+            copies = [EditionFacts(copy=a.id, label=label(a), fields=a.fields) for a in albums]
+            verdict = EditionVerdict(error=f"{type(exc).__name__}: {exc}")
         request = EditionRequest(
             album_id=album.id,
             label=label(album),
@@ -231,7 +237,7 @@ class LibraryEditionsStep:
         )
         ctx.request_edition(request)
         counts["reviews"] += 1
-        state = "sure" if verdict.sure else f"unsure ({verdict.reason})"
+        state = "sure" if verdict.sure else f"unsure ({verdict.error or verdict.reason})"
         ctx.log(f"{label(album)}: {len(albums) - 1} other copy(ies), {state}", target=album.id)
 
     def _rules_path(self, ctx: StepContext, params: EditionsParams) -> str | None:

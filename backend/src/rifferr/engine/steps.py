@@ -613,11 +613,11 @@ class StepContext:
             raise ValueError("a review gate needs at least one album")
         return self._open_gate(list(requests), options or GateOptions(), self._snapshots)
 
-    def fail_target(self, target: str, message: str) -> None:
+    def fail_target(self, target: str, message: str, *, stop_lane: bool = False) -> None:
         """Record a failed target (an album or item id) and return, so the step goes on
         with its other targets. After the pass the engine applies the step's ``on_error``
-        to that album's lane (C-LANES LANES-10)."""
-        self.failed_targets.append(FailedTarget(target, message))
+        to that album's lane unless a required review failed and stop_lane is set."""
+        self.failed_targets.append(FailedTarget(target, message, stop_lane))
         self.log(f"{target}: {message}", stream="error")
 
     def hold(self, key: str, kind: str, ref: str, label: str | None = None) -> None:

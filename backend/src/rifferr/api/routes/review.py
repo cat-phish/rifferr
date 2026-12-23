@@ -678,18 +678,18 @@ async def decide_choice(review_id: str, body: ChoiceDecisionBody, state: State) 
     responses=ERROR_RESPONSES,
 )
 async def decide_run(run_id: str, body: RunDecision, state: State) -> JobsQueued:
-    """Decide every proposed ChangeSet of the run the same way, one job each; conflicted
-    ones are left alone (REVIEW-QUEUE-7)."""
+    """Decide proposals except moves that rename library albums (REVIEW-QUEUE-7)."""
     if state.db.job_for_run(run_id) is None:
         raise not_found(f"run {run_id}")
     job_ids: list[str] = []
     for stored in AppChangeSets(state.db).for_run(run_id, "proposed"):
+        if stored.changeset.library_renames():
+            continue
         try:
-            job_ids.append(
-                await state.supervisor.decide(
-                    stored.changeset.id, accept=body.decision == "accept", by=DECIDER
-                )
+            job = await state.supervisor.decide(
+                stored.changeset.id, accept=body.decision == "accept", by=DECIDER
             )
+            job_ids.append(job)
         except ValueError:  # decided meanwhile
             continue
     return JobsQueued(job_ids=job_ids)

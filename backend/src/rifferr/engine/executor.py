@@ -215,7 +215,7 @@ class RunBook:
 @dataclass(frozen=True)
 class _PassResult:
     stop_run: bool
-    failed_albums: set[str]
+    failed_albums: dict[str, bool]
     selected: dict[str, str] | None = None
 
 
@@ -606,17 +606,24 @@ class Engine:
             if lane.state == "active" and not lane.pending and lane.key not in present:
                 self._end_lane(state, lane, "gone")
 
+    def _failed_albums(self, ctx: StepContext) -> dict[str, bool]:
+        """Map failed albums to whether they must stop regardless of on_error."""
+        failed: dict[str, bool] = {}
+        for failure in ctx.failed_targets:
+            key = ctx._snapshots.album_for(failure.target) or failure.target  # pyright: ignore[reportPrivateUsage]
+            failed[key] = failure.stop_lane or failed.get(key, False)
+        return failed
+
     def _advance(
         self,
         state: RunBook,
         spec: StepSpec,
         record: StepRecord,
         pass_lanes: list[Lane],
-        failed: set[str],
+        failed: dict[str, bool],
         nxt: str | None,
     ) -> None:
-        """After a pass: failed lanes end or go on (LANES-10), held lanes wait (LANES-5),
-        the others move to the next step."""
+        """End failed lanes, keep held lanes waiting and advance the rest (LANES-5, -10)."""
         number = len(record.passes)
         held = state.lane_holds
         state.lane_holds = {}
@@ -629,7 +636,7 @@ class Engine:
             lane.passes[spec.id] = number
             if lane.key in failed:
                 lane.steps[spec.id] = "failed"
-                if spec.on_error == "stop":
+                if spec.on_error == "stop" or failed[lane.key]:
                     self._end_lane(state, lane, "failed")
                     continue
             else:
@@ -985,14 +992,8 @@ class Engine:
             and is_selecting(self.registry.step_type(spec.uses), spec.with_)
         ):
             selected = dict(result.selected)
-        failed_albums: set[str] = set()
-        if ctx is not None:
-            record.failed_targets = list(ctx.failed_targets)
-            for failure in ctx.failed_targets:
-                album = ctx._snapshots.album_for(failure.target)  # pyright: ignore[reportPrivateUsage]
-                failed_albums.add(album or failure.target)
-        else:
-            record.failed_targets = []
+        failed_albums = self._failed_albums(ctx) if ctx is not None else {}
+        record.failed_targets = list(ctx.failed_targets) if ctx is not None else []
         if record.error is not None and record.status == "failed":
             record.outputs = {}
         record.finished_at = self.clock.now()

@@ -65,7 +65,7 @@ class _Attempt:
     album_outputs: dict[str, dict[str, int]] | None = None
     error: str | None = None
     refused: bool = False
-    failed_albums: set[str] = field(default_factory=set[str])
+    failed_albums: dict[str, bool] = field(default_factory=dict[str, bool])
 
     def add(self, more: _Attempt) -> None:
         """Add one album's call (a failed chunk run again album by album, -13)."""
@@ -258,7 +258,7 @@ class BatchEngine(Engine):
             )
             alone = await self._attempt(book, specs[book.run.id], params, one)
             if alone.error is not None:
-                out[book.run.id].failed_albums.add(key)
+                out[book.run.id].failed_albums[key] = False
                 self._log(book, specs[book.run.id].id, f"{key}: {alone.error}", "error", key)
             else:
                 out[book.run.id].add(alone)
@@ -283,9 +283,7 @@ class BatchEngine(Engine):
         except Exception as exc:  # a bug in a step: still a step failure, never a crash
             attempt = _Attempt(error=f"{type(exc).__name__}: {exc}")
         if ctx is not None:
-            for failure in ctx.failed_targets:
-                album = ctx._snapshots.album_for(failure.target)  # pyright: ignore[reportPrivateUsage]
-                attempt.failed_albums.add(album or failure.target)
+            attempt.failed_albums = self._failed_albums(ctx)
         return attempt
 
     def _finish_pass(
@@ -301,7 +299,11 @@ class BatchEngine(Engine):
         move on, wait on a ChangeSet, or fail under ``on_error`` (-13, -15)."""
         attempt = attempts[book.run.id]
         keys = {ln.key for ln in lanes}
-        failed = keys if attempt.error is not None else attempt.failed_albums & keys
+        failed = (
+            dict.fromkeys(keys, False)
+            if attempt.error is not None
+            else {k: v for k, v in attempt.failed_albums.items() if k in keys}
+        )
         record.status = "failed" if failed else "succeeded"
         record.error = attempt.error
         record.outputs = attempt.run_outputs(keys) if attempt.error is None else {}

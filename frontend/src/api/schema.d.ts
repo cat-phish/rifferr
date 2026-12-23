@@ -2125,8 +2125,7 @@ export interface paths {
         put?: never;
         /**
          * Decide Run
-         * @description Decide every proposed ChangeSet of the run the same way, one job each; conflicted
-         *     ones are left alone (REVIEW-QUEUE-7).
+         * @description Decide proposals except moves that rename library albums (REVIEW-QUEUE-7).
          */
         post: operations["decide_run_api_runs__run_id__decisions_post"];
         delete?: never;

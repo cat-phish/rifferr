@@ -23386,7 +23386,7 @@
     },
     "/api/runs/{run_id}/decisions": {
       "post": {
-        "description": "Decide every proposed ChangeSet of the run the same way, one job each; conflicted\nones are left alone (REVIEW-QUEUE-7).",
+        "description": "Decide proposals except moves that rename library albums (REVIEW-QUEUE-7).",
         "operationId": "decide_run_api_runs__run_id__decisions_post",
         "parameters": [
           {

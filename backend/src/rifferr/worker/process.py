@@ -1918,6 +1918,7 @@ class Worker:
             try:  # the retry is the review (LIBRARY-MOVE-5a), so it confirms the renames too
                 cs = library_renames.editions_first(self, cs, emit, decider)
             except ValueError as exc:
+                self.changesets.set_state(cs.id, "rejected", resolved_by=decider)
                 conflict.conflicts, conflict.attempts = [str(exc)], conflict.attempts + 1
                 self.moves.release(conflict)
                 self._finish_job(job, "failed", str(exc))

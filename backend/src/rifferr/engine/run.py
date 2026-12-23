@@ -53,6 +53,7 @@ class InvalidTransitionError(RuntimeError):
 class FailedTarget:
     target: str
     message: str
+    stop_lane: bool = False
 
 
 @dataclass

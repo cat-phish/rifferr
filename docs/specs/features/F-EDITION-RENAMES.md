@@ -29,6 +29,8 @@ Approved by the author on 2026-12-20.
   run album, even when the rules are sure or only a possible duplicate is found
   (LIBRARY-EDITIONS-8). It holds only that album's lane, persists the comparison and
   suffix choices across restart, and sends `review.needed` as other review items do.
+  If comparison fails, show the error on the card. If the review cannot be opened,
+  end that lane as failed even under `on_error: skip` or `continue` (LANES-10).
   `apply: auto` is invalid in run scope. Other lanes continue.
 - EDITION-RENAMES-3: The card MUST reuse the duplicate card's Edition panel
   (EDITION-COMPARE-4, -7, -10), with each copy's signals and evidence, Compare again,
