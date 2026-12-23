@@ -173,6 +173,7 @@ are **not** part of the current task. Append here instead of acting on them.
 - B-269 [debt] [low] (2026-12-22, from slop-audit) Quick fix: Update the Done notes for B-246, B-225, B-227 and B-258 to reflect the implemented specs (BACKLOG.md:182,184-186).
 - B-270 [debt] [medium] (2026-12-22, from slop-audit) Keep destination conflicts visible for copy mode and unrelated folder names. Only ignore the exact paths a pending edition move will vacate (backend/src/rifferr/steps/edition_moves.py:88).
 - B-271 [debt] [medium] (2026-12-22, from slop-audit) Quick fix: After Compare again, restrict saved and typed suffixes to current copies so a removed album cannot block Apply renames (backend/src/rifferr/worker/editions.py:276, frontend/src/components/EditionReviewView.tsx:25).
+- B-272 [debt] [medium] (2026-12-22, from retro) In the sandbox, the Keep both worker test hangs in asyncio teardown and the combined backend run exceeds its time limit despite pytest-timeout 120; both batches pass outside the sandbox. Find the unclosed task or loop so the suite finishes in the sandbox (backend/tests/worker/test_keep_both_review.py).
 
 ## Questions
 - B-038 [question] (2026-11-12, from S-REVIEW) Cancelling a waiting run sets its gates to `cancelled` (REVIEW-10) but emits no gate event, only `run.finished`. Should F-REVIEW-QUEUE get a `review.cancelled` event (or `review.resolved` with decision `cancelled`) so an open queue drops the gate live?
