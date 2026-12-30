@@ -152,6 +152,8 @@ def _report(wf: Workflow, beets_plugins: frozenset[str] = frozenset()) -> Safety
                     "(files are not touched)",
                 )
             )
+        if step.uses == "library.editions":  # B-274
+            findings += _editions_findings(step.id, step.with_)
         if step.uses == "files.cleanup":
             findings += _cleanup_findings(step.id, step.with_)
             continue
@@ -469,6 +471,43 @@ def _is_local_script(word: str) -> bool:
 
 #: Fields whose values are file paths: sending them reveals the folder layout (AI-CORE-20).
 PATH_FIELDS: frozenset[str] = frozenset({"path", "artpath"})
+
+
+def _editions_findings(step_id: str, params: dict[str, Any]) -> list[Finding]:
+    """A ``library.editions`` step's ``ai`` is a mode, not a block, and its Edition review
+    offers Ask AI in every mode, so the step always may send data (AI-CORE-20). With
+    ``move_with`` the named move also renames library albums (EDITION-RENAMES-6)."""
+    mode = params.get("ai", "off")
+    when = {
+        "always": "for every group",
+        "unsure": "for groups the rules can't tell apart",
+    }.get(str(mode), "")
+    asks = f"{when}, and when a reviewer uses Ask AI" if when else "when a reviewer uses Ask AI"
+    out = [
+        Finding(
+            step_id=step_id,
+            kind="ai_request",
+            detail=f"sends every copy's album fields, folder, file names and rip-log text to "
+            f"the profile's default provider {asks}; it leaves this machine unless the "
+            "provider's host is local",
+        ),
+        Finding(
+            step_id=step_id,
+            kind="path_sent",
+            detail="sends each copy's folder and file names to the AI provider",
+        ),
+    ]
+    move_with = params.get("move_with")
+    if isinstance(move_with, str) and move_with:
+        out.append(
+            Finding(
+                step_id=step_id,
+                kind="file_move",
+                detail=f"approved renames retitle and move other albums already in the "
+                f"library, at step '{move_with}'",
+            )
+        )
+    return out
 
 
 def _ai_findings(step_id: str, uses: str, params: Mapping[str, Any]) -> list[Finding]:
